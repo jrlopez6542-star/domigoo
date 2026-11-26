@@ -34,7 +34,22 @@ export class PrivacyRepository {
     try {
       const result = await this.database.pool.query<LegalDocument>(
         `INSERT INTO legal_documents (id, kind, version, "contentHash", content, "publishedAt")
-         VALUES (gen_random_uuid(), $1::"LegalDocumentKind", $2, $3, $4, now())
+         VALUES (
+           gen_random_uuid(),
+           $1::"LegalDocumentKind",
+           $2,
+           $3,
+           $4,
+           GREATEST(
+             clock_timestamp(),
+             COALESCE(
+               (SELECT MAX("publishedAt") + interval '1 millisecond'
+                FROM legal_documents
+                WHERE kind = $1::"LegalDocumentKind"),
+               clock_timestamp()
+             )
+           )
+         )
          RETURNING id, kind::text AS kind, version, "contentHash"`,
         [input.kind, input.version, contentHash, input.content],
       );
@@ -166,12 +181,38 @@ export class PrivacyRepository {
   }
 
   async revoke(id: string, userId: string): Promise<boolean> {
-    const result = await this.database.pool.query(
-      `UPDATE consent_records SET "revokedAt" = now()
-       WHERE id = $1 AND "userId" = $2 AND "revokedAt" IS NULL`,
-      [id, userId],
-    );
-    return (result.rowCount ?? 0) > 0;
+    try {
+      const result = await this.database.pool.query<{ id: string }>(
+        `WITH target AS (
+           UPDATE consent_records SET "revokedAt" = now()
+           WHERE id = $1 AND "userId" = $2 AND "revokedAt" IS NULL
+           RETURNING id, purpose::text AS purpose
+         ),
+         revoke_siblings AS (
+           UPDATE consent_records SET "revokedAt" = now()
+           WHERE "userId" = $2
+             AND purpose = 'GEOLOCATION'
+             AND id <> $1
+             AND "revokedAt" IS NULL
+             AND EXISTS (SELECT 1 FROM target WHERE purpose = 'GEOLOCATION')
+         ),
+         offline_courier AS (
+           UPDATE courier_availabilities
+           SET state = 'OFFLINE', "updatedAt" = now()
+           WHERE "courierId" IN (SELECT id FROM couriers WHERE "userId" = $2)
+             AND state <> 'OFFLINE'
+             AND EXISTS (SELECT 1 FROM target WHERE purpose = 'GEOLOCATION')
+         )
+         SELECT id FROM target`,
+        [id, userId],
+      );
+      return (result.rowCount ?? 0) > 0;
+    } catch (error) {
+      if (pgCode(error) === "22P02") {
+        return false;
+      }
+      throw error;
+    }
   }
 
   async findCurrentConsentId(userId: string, purpose: string): Promise<string | null> {
@@ -217,7 +258,12 @@ export class PrivacyRepository {
     id: string;
     actorUserId: string;
     action: "COMPLETE" | "DENY";
-  }): Promise<{ id: string; status: string; anonymizedOrders: number } | "missing" | "forbidden"> {
+  }): Promise<
+    | { id: string; status: string; anonymizedOrders: number }
+    | "missing"
+    | "forbidden"
+    | "already_processed"
+  > {
     const adminQ = await this.database.pool.query<{ role: string }>(
       `SELECT role::text AS role FROM admin_profiles WHERE "userId" = $1`,
       [input.actorUserId],
@@ -249,6 +295,11 @@ export class PrivacyRepository {
       if (!isPrivacyAdmin && !canSelfRevoke) {
         await client.query("ROLLBACK");
         return "forbidden";
+      }
+
+      if (dsr.status !== "OPEN") {
+        await client.query("ROLLBACK");
+        return "already_processed";
       }
 
       const nextStatus = input.action === "COMPLETE" ? "COMPLETED" : "DENIED";

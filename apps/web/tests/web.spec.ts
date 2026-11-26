@@ -280,6 +280,7 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
     await expect(page).toHaveURL(/\/restaurante$/);
 
     await page.getByRole("button", { name: "Cerrar sesión" }).click();
+    await expect(page.getByTestId("tab-login")).toBeVisible();
 
     // 3. Domiciliario: login en móvil (barra inferior) y entrega en curso
     await page.setViewportSize({ width: 390, height: 844 });
@@ -452,6 +453,7 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
     );
 
     await page.getByRole("button", { name: "Cerrar sesión" }).click();
+    await expect(page.getByTestId("tab-login")).toBeVisible();
 
     // 2. Domiciliario: ve la oferta en tarjeta y la acepta directo hacia Entrega en curso
     await page.setViewportSize({ width: 390, height: 844 });
@@ -468,7 +470,10 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
 
     await page.getByTestId("courier-accept-offer-33333333-3333-4333-8333-333333333333").click();
     await expect(page).toHaveURL(/\/domiciliario\/entrega$/);
-    await expect(page.getByText("44444444-4444-4444-8444-444444444444")).toBeVisible();
+    // ORDEN 021: nunca se expone el UUID crudo del pedido; se muestra código de referencia, estado y entrega
+    await expect(page.getByText(/#DMG-049/)).toBeVisible();
+    await expect(page.getByText(/Vereda Canavita Km 2/)).toBeVisible();
+    await expect(page.getByText("44444444-4444-4444-8444-444444444444")).toHaveCount(0);
   });
 
   test("cada rol permite registro e ingreso contra la API local", async ({ page, request }) => {

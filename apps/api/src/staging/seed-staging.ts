@@ -64,10 +64,10 @@ async function ensureLegalDocument(
   }
   const contentHash = createHash("sha256").update(content, "utf8").digest("hex");
   const inserted = await client.query<{ id: string }>(
-    `INSERT INTO legal_documents (id, kind, version, "contentHash", "publishedAt")
-     VALUES (gen_random_uuid(), $1::"LegalDocumentKind", $2, $3, now())
+    `INSERT INTO legal_documents (id, kind, version, "contentHash", content, "publishedAt")
+     VALUES (gen_random_uuid(), $1::"LegalDocumentKind", $2, $3, $4, now())
      RETURNING id`,
-    [kind, version, contentHash],
+    [kind, version, contentHash, content],
   );
   return String(inserted.rows[0]?.id);
 }

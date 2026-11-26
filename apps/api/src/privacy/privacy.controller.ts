@@ -54,6 +54,12 @@ export class PrivacyController {
     if (parsed === null) {
       throw new NotFoundException();
     }
+    if (parsed.version.length > 20) {
+      throw new HttpException(
+        { message: "La versión del documento legal no puede superar 20 caracteres" },
+        422,
+      );
+    }
     const document = await this.privacy.insertDocument(parsed);
     if (document === "conflict") {
       throw new HttpException(
@@ -191,6 +197,9 @@ export class PrivacyController {
     }
     if (result === "forbidden") {
       throw new ForbiddenException();
+    }
+    if (result === "already_processed") {
+      throw new HttpException({ message: "La solicitud de habeas data ya fue procesada" }, 409);
     }
     return result;
   }

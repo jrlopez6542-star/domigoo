@@ -312,7 +312,11 @@ export class CourierApiClient {
 
   async revokeGeolocationConsent(consentId: string): Promise<{ revoked: true }> {
     try {
-      return await this.request<{ revoked: true }>(`/v1/consents/${consentId}/revoke`, "POST", {});
+      return await this.request<{ revoked: true }>(
+        `/v1/consents/${encodeURIComponent(consentId)}/revoke`,
+        "POST",
+        {},
+      );
     } catch (err) {
       if (err instanceof CourierApiError) {
         if (err.status === 404) {
@@ -367,7 +371,7 @@ export class CourierApiClient {
 
   async acceptOffer(offerId: string, idempotencyKey: string): Promise<{ status: string }> {
     return this.request<{ status: string }>(
-      `/v1/offers/${offerId}/accept`,
+      `/v1/offers/${encodeURIComponent(offerId)}/accept`,
       "POST",
       {},
       { "idempotency-key": idempotencyKey },
@@ -375,23 +379,39 @@ export class CourierApiClient {
   }
 
   async declineOffer(offerId: string): Promise<{ status: string }> {
-    return this.request<{ status: string }>(`/v1/offers/${offerId}/decline`, "POST", {});
+    return this.request<{ status: string }>(
+      `/v1/offers/${encodeURIComponent(offerId)}/decline`,
+      "POST",
+      {},
+    );
   }
 
   async advanceStep(
     orderId: string,
     action: "arrive-pickup" | "at-pickup" | "at-dropoff",
   ): Promise<{ status: string }> {
-    return this.request<{ status: string }>(`/v1/orders/${orderId}/${action}`, "POST", {});
+    return this.request<{ status: string }>(
+      `/v1/orders/${encodeURIComponent(orderId)}/${action}`,
+      "POST",
+      {},
+    );
   }
 
   async submitPickupPin(orderId: string, pin: string): Promise<{ status: string }> {
-    return this.request<{ status: string }>(`/v1/orders/${orderId}/pickup-pin`, "POST", { pin });
+    return this.request<{ status: string }>(
+      `/v1/orders/${encodeURIComponent(orderId)}/pickup-pin`,
+      "POST",
+      { pin },
+    );
   }
 
   async submitDeliveryPin(orderId: string, pin: string): Promise<{ status: string }> {
-    return this.request<{ status: string }>(`/v1/orders/${orderId}/delivery-pin`, "POST", {
-      pin,
-    });
+    return this.request<{ status: string }>(
+      `/v1/orders/${encodeURIComponent(orderId)}/delivery-pin`,
+      "POST",
+      {
+        pin,
+      },
+    );
   }
 }

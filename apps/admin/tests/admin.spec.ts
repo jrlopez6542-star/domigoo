@@ -1,9 +1,59 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Admin de verificación y suscripciones (M31)", () => {
-  test("muestra reconocimiento de declaración y no ofrece cobro de tarjeta", async ({ page }) => {
+  test("muestra reconocimiento de declaración tras ingreso admin y no ofrece cobro de tarjeta", async ({
+    page,
+  }) => {
+    await page.route("**/api/proxy/**", async (route) => {
+      const url = route.request().url();
+      if (url.endsWith("/auth/login")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            id: "usr-admin-1",
+            email: "admin-m31@example.invalid",
+          }),
+        });
+        return;
+      }
+      if (url.endsWith("/admin/stats")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ordersByStatus: {},
+            eligibleCouriers: 0,
+            medianAcceptSeconds: null,
+            openIncidents: 0,
+          }),
+        });
+        return;
+      }
+      if (url.includes("/admin/verification-cases")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ cases: [] }),
+        });
+        return;
+      }
+      await route.fulfill({ status: 204, body: "" });
+    });
+
     await page.goto("/");
     await expect(page).toHaveTitle(/Panel Administrativo/i);
+    // ORDEN 009: antes de iniciar sesión no se muestran acciones operativas
+    await expect(page.getByRole("button", { name: "Reconocer declaración de pago" })).toHaveCount(
+      0,
+    );
+    await expect(page.getByText(/cobrar tarjeta/i)).toHaveCount(0);
+
+    await page.getByLabel(/Correo o teléfono/i).fill("admin-m31@example.invalid");
+    await page.getByLabel(/Contraseña/i).fill("ClavePruebaDomigoo2026");
+    await page.getByRole("button", { name: "Entrar" }).click();
+
+    await expect(page.getByTestId("admin-session")).toBeVisible();
     await expect(page.getByRole("button", { name: "Reconocer declaración de pago" })).toBeVisible();
     await expect(page.getByText(/cobrar tarjeta/i)).toHaveCount(0);
   });

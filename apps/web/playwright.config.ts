@@ -38,7 +38,12 @@ export default defineConfig({
         }
       : {}),
     launchOptions: {
-      args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+      args: [
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+      ],
       ...(process.env["PLAYWRIGHT_EXECUTABLE_PATH"]
         ? { executablePath: process.env["PLAYWRIGHT_EXECUTABLE_PATH"] }
         : {}),

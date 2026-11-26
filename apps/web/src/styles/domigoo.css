@@ -6,8 +6,12 @@
 
 html {
   scroll-padding-top: 76px;
-  scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: 12px;
   overflow-x: clip;
+}
+
+html:has(.dg-role-main-pad) {
+  scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 html,
@@ -40,6 +44,14 @@ textarea,
 button,
 .dg-field {
   scroll-margin-top: 76px;
+  scroll-margin-bottom: 12px;
+}
+
+.dg-role-main-pad input,
+.dg-role-main-pad select,
+.dg-role-main-pad textarea,
+.dg-role-main-pad button,
+.dg-role-main-pad .dg-field {
   scroll-margin-bottom: 104px;
 }
 
@@ -962,27 +974,53 @@ button,
 
 @media (max-width: 767px) {
   .dg-card:has(.dg-auth-form) {
-    padding: 12px;
+    padding: 10px 12px;
+  }
+
+  .dg-card:has(.dg-auth-form) .dg-tabs {
+    margin-bottom: 8px;
   }
 
   .dg-auth-form.dg-stack,
   .dg-auth-form .dg-grid-2 {
-    gap: 8px;
-  }
-
-  .dg-auth-form .dg-field {
     gap: 4px;
   }
 
+  .dg-auth-form .dg-field {
+    gap: 2px;
+    font-size: 0.84rem;
+  }
+
+  .dg-auth-form .dg-input {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .dg-auth-form .dg-btn {
+    min-height: 44px;
+    padding: 10px 16px;
+  }
+
   .dg-auth-form .dg-check-group {
-    gap: 6px;
-    padding: 8px 10px;
+    gap: 2px;
+    padding: 6px 8px;
   }
 
   .dg-auth-form .dg-check-row {
-    font-size: 0.84rem;
-    line-height: 1.35;
-    gap: 8px;
+    font-size: 0.8rem;
+    line-height: 1.22;
+    gap: 6px;
+    padding: 1px 0;
+  }
+
+  .dg-auth-form .dg-check-row .dg-muted {
+    font-size: 0.75rem;
+  }
+
+  .dg-auth-form .dg-inline-link {
+    display: inline;
+    padding: 15px 0;
+    line-height: 1.3;
   }
 }
 

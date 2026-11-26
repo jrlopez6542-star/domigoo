@@ -90,12 +90,18 @@ export default function App() {
 
   async function onAllowGeolocation() {
     setFeedback("");
+    if (loadingGeoDoc || geoDocument === null) {
+      setFeedback(
+        "Debes consultar primero la versión vigente del Consentimiento de geolocalización.",
+      );
+      return;
+    }
     if (!geoConsentBox) {
       setFeedback("Debes marcar la autorización de ubicación antes de permitirla.");
       return;
     }
     try {
-      const { consentId } = await client.grantGeolocationConsent(geoDocument?.id);
+      const { consentId } = await client.grantGeolocationConsent(geoDocument.id);
       setState((prev) => ({
         ...prev,
         hasGeolocationConsent: true,
@@ -157,6 +163,9 @@ export default function App() {
       );
     } catch (err) {
       if (err instanceof CourierApiError && err.status === 404) {
+        if (state.available) {
+          await client.setAvailability("OFFLINE").catch(() => undefined);
+        }
         setGeoConsentBox(false);
         setState((prev) => ({
           ...prev,
@@ -382,6 +391,7 @@ export default function App() {
               <Button
                 title="Permitir"
                 color={BRAND_COLORS.indigo}
+                disabled={loadingGeoDoc || geoDocument === null}
                 onPress={() => void onAllowGeolocation()}
               />
               <Button

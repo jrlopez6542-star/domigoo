@@ -212,10 +212,11 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
         firstName: string;
         lastName: string;
       }>("couriers/me", "GET");
-      setCourierId(data.id);
-      setFirstName(data.firstName);
-      setLastName(data.lastName);
-      setCourierStatus(data.status);
+      const raw: Partial<typeof data> = data;
+      setCourierId(typeof raw.id === "string" ? raw.id : "");
+      setFirstName(typeof raw.firstName === "string" ? raw.firstName : "");
+      setLastName(typeof raw.lastName === "string" ? raw.lastName : "");
+      setCourierStatus(typeof raw.status === "string" ? raw.status : "");
     } catch (err) {
       if (err instanceof Error && "status" in err && (err as { status?: unknown }).status === 404) {
         setCourierId("");
@@ -418,7 +419,12 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
             `orders/${encodeURIComponent(data.orderId)}`,
             "GET",
           );
-          setOrderView(loaded);
+          setOrderView({
+            ...loaded,
+            ...(!loaded.referenceCode && matchedOffer?.referenceCode
+              ? { referenceCode: matchedOffer.referenceCode }
+              : {}),
+          });
         } catch {
           setOrderView({
             id: data.orderId,

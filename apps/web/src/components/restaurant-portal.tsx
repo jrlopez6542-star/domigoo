@@ -419,6 +419,10 @@ export function RestaurantPortalShell({
     setOrderView(null);
     setEvents([]);
     setTrackingUrl("");
+    setGeoConsentId(null);
+    setGeoConsentChecked(false);
+    setShowGeoConsent(false);
+    setGeoConsentDoc(null);
   }, []);
 
   const handleLogout = useCallback(async () => {
@@ -509,11 +513,16 @@ export function RestaurantPortalShell({
   }, [showGeoConsent, loadGeoConsentDocument]);
 
   async function handleAllowGeoConsent() {
+    if (busyAction === "geo-consent") {
+      return;
+    }
     setErrorMessage("");
     if (!geoConsentChecked) {
       setErrorMessage("Marca la casilla de autorización de geolocalización antes de continuar.");
       return;
     }
+    setBusyAction("geo-consent");
+    let grantedSuccessfully = false;
     try {
       if (sessionUser) {
         let geoDoc = geoConsentDoc;
@@ -535,8 +544,8 @@ export function RestaurantPortalShell({
         });
         setGeoConsentId(granted.id);
       }
+      grantedSuccessfully = true;
       setShowGeoConsent(false);
-      requestBrowserLocation("dropoff");
     } catch (err) {
       const resolved = resolveGeolocationConsentError(err);
       if (resolved.shouldUncheckConsent) {
@@ -546,6 +555,11 @@ export function RestaurantPortalShell({
         await loadGeoConsentDocument();
       }
       setErrorMessage(resolved.message);
+    } finally {
+      setBusyAction((current) => (current === "geo-consent" ? null : current));
+    }
+    if (grantedSuccessfully) {
+      requestBrowserLocation("dropoff");
     }
   }
 
@@ -1877,11 +1891,12 @@ export function RestaurantNuevoDomicilioScreen() {
                     type="button"
                     data-testid="geo-consent-allow"
                     className="dg-btn"
+                    disabled={busyAction === "geo-consent" || loadingGeoDoc}
                     onClick={() => {
                       void handleAllowGeoConsent();
                     }}
                   >
-                    Permitir
+                    {busyAction === "geo-consent" ? "Guardando..." : "Permitir"}
                   </button>
                   <button
                     type="button"

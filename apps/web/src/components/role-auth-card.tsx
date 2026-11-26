@@ -197,7 +197,9 @@ export function RoleAuthCard({
             const fallbackDocs = extractCurrentDocumentsFromError(err);
             if (fallbackDocs.length > 0) {
               setLegalDocs(fallbackDocs);
-              setLegalDocsError("");
+              if (buildRegistrationDocumentsForRole(accountRole, fallbackDocs).ok) {
+                setLegalDocsError("");
+              }
             }
           }
         }

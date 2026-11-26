@@ -330,6 +330,11 @@ export function parseRegistrationInput(body: unknown): RegistrationInput {
     if (sensitiveDataAccepted) {
       requiredKinds.push("DOCUMENT_PROCESSING");
     }
+    for (const key of Object.keys(parsedDocs)) {
+      if (!requiredKinds.includes(key as RegistrationDocumentKind)) {
+        throw new AuthError(422, "Los documentos legales enviados no son válidos");
+      }
+    }
     for (const kind of requiredKinds) {
       if (parsedDocs[kind] === undefined) {
         throw new AuthError(422, "Faltan documentos legales requeridos para completar el registro");
