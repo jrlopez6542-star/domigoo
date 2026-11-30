@@ -504,7 +504,7 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
     }
   });
 
-  it("cancela ofertas PENDING DIRECT y OPEN al suspender domiciliario, impide aceptarlas incluso tras reinstate y no altera pedidos ACCEPTED", async () => {
+  it("cancela ofertas PENDING DIRECT y OPEN al suspender domiciliario, impide aceptarlas incluso tras reinstate y cancela pedidos ACCEPTED no recogidos (D01c)", async () => {
     const pool = new Pool({ connectionString: databaseUrl });
     try {
       await seedTariffAndPolicy(pool);
@@ -757,7 +757,8 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
       );
       expect(orderDirectCheck.rows[0]?.assignedCourierId).toBeNull();
 
-      // Un pedido ACCEPTED antes de la suspensión permanece intacto
+      // Regla D01c (ORDEN 030): un pedido ACCEPTED aún no recogido se cancela a CANCELLED_ADMIN
+      // y su oferta ACCEPTED se cierra al suspender al domiciliario
       const courier2 = await onboardApprovedCourier({
         adminCookie,
         docLegalId: String(record(docLegal.body)["id"]),
@@ -813,19 +814,22 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
       const acceptedOrderRow = await pool.query<{
         status: string;
         assignedCourierId: string | null;
-      }>(`SELECT status::text AS status, "assignedCourierId" FROM orders WHERE id = $1`, [
-        orderAcceptedId,
-      ]);
+        cancelReason: string | null;
+      }>(
+        `SELECT status::text AS status, "assignedCourierId", "cancelReason" FROM orders WHERE id = $1`,
+        [orderAcceptedId],
+      );
       expect(acceptedOrderRow.rows[0]).toEqual({
-        status: "ACCEPTED",
+        status: "CANCELLED_ADMIN",
         assignedCourierId: courier2.courierId,
+        cancelReason: "courier_suspended",
       });
 
       const acceptedOfferRow = await pool.query<{ status: string }>(
         `SELECT status::text AS status FROM dispatch_offers WHERE id = $1`,
         [offerAcceptedId],
       );
-      expect(acceptedOfferRow.rows[0]?.status).toBe("ACCEPTED");
+      expect(acceptedOfferRow.rows[0]?.status).toBe("CANCELLED");
 
       const auditCourier2 = await pool.query<{ diff: Record<string, unknown> }>(
         `SELECT diff
@@ -835,7 +839,8 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
          LIMIT 1`,
         [courier2.courierId],
       );
-      expect(auditCourier2.rows[0]?.diff["offersCancelled"]).toBe(0);
+      expect(auditCourier2.rows[0]?.diff["offersCancelled"]).toBe(1);
+      expect(auditCourier2.rows[0]?.diff["ordersCancelled"]).toBe(1);
     } finally {
       await pool.end();
     }

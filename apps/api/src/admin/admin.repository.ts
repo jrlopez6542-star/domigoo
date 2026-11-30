@@ -9,6 +9,8 @@ export type AdminStats = {
   openIncidents: number;
 };
 
+export const COURIER_SUSPENDED_CANCEL_REASON = "courier_suspended";
+
 @Injectable()
 export class AdminRepository {
   constructor(private readonly database: Database) {}
@@ -47,6 +49,7 @@ export class AdminRepository {
         [input.courierId, target],
       );
       let offersCancelled = 0;
+      let ordersCancelled = 0;
       if (input.suspend) {
         await client.query(
           `UPDATE courier_availabilities SET state = 'OFFLINE', "updatedAt" = now()
@@ -60,11 +63,73 @@ export class AdminRepository {
           [input.courierId],
         );
         offersCancelled = cancelledOffers.rowCount ?? 0;
+
+        // D01c: cancelar pedidos asignados aún no recogidos (ACCEPTED, ARRIVING_PICKUP, AT_PICKUP).
+        // Los pedidos ya PICKED_UP o posteriores no se tocan para que el domiciliario los termine.
+        const prePickupOrders = await client.query<{ id: string; status: string }>(
+          `SELECT id, status::text AS status
+           FROM orders
+           WHERE "assignedCourierId" = $1
+             AND status IN ('ACCEPTED', 'ARRIVING_PICKUP', 'AT_PICKUP')
+           ORDER BY id ASC
+           FOR UPDATE`,
+          [input.courierId],
+        );
+
+        for (const order of prePickupOrders.rows) {
+          await client.query(
+            `UPDATE orders
+             SET status = 'CANCELLED_ADMIN'::"OrderStatus",
+                 "cancelledAt" = now(),
+                 "cancelReason" = $2,
+                 "updatedAt" = now()
+             WHERE id = $1`,
+            [order.id, COURIER_SUSPENDED_CANCEL_REASON],
+          );
+
+          const closedOffers = await client.query(
+            `UPDATE dispatch_offers
+             SET status = 'CANCELLED', "respondedAt" = now()
+             WHERE "orderId" = $1 AND status IN ('ACCEPTED', 'PENDING')`,
+            [order.id],
+          );
+          offersCancelled += closedOffers.rowCount ?? 0;
+
+          await client.query(
+            `INSERT INTO order_events (
+               id, "orderId", "fromStatus", "toStatus", "actorKind", "actorId", reason, "createdAt"
+             ) VALUES (
+               gen_random_uuid(), $1, $2::"OrderStatus", 'CANCELLED_ADMIN', 'ADMIN', $3, $4, now()
+             )`,
+            [order.id, order.status, input.userId, COURIER_SUSPENDED_CANCEL_REASON],
+          );
+
+          const orderDiff = redactDiff({
+            from: order.status,
+            to: "CANCELLED_ADMIN",
+            reason: COURIER_SUSPENDED_CANCEL_REASON,
+            courierId: input.courierId,
+            adminReason: input.reason,
+          });
+          await client.query(
+            `INSERT INTO audit_logs
+              (id, "actorId", "actorKind", action, "entityType", "entityId", reason, diff, "createdAt")
+             VALUES (gen_random_uuid(), $1, 'ADMIN', 'order.cancelled', 'order', $2, $3, $4::jsonb, now())`,
+            [input.userId, order.id, COURIER_SUSPENDED_CANCEL_REASON, JSON.stringify(orderDiff)],
+          );
+          ordersCancelled += 1;
+        }
       }
 
       const diff = redactDiff(
         input.suspend
-          ? { from: cur.status, to: target, reason: input.reason, offersCancelled }
+          ? {
+              from: cur.status,
+              to: target,
+              reason: input.reason,
+              offersCancelled,
+              ordersCancelled,
+            }
           : { from: cur.status, to: target, reason: input.reason },
       );
       await client.query(

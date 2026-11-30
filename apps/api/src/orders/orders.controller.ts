@@ -329,6 +329,16 @@ export class OrdersController {
     if (result === "forbidden") {
       throw new ForbiddenException();
     }
+    if (result === "courier_suspended") {
+      throw new HttpException(
+        {
+          code: "COURIER_SUSPENDED",
+          message:
+            "Tu cuenta de domiciliario está suspendida y no puedes avanzar entregas pendientes de recogida",
+        },
+        409,
+      );
+    }
     if (result === "invalid_transition") {
       throw new HttpException({ message: "Transición de estado no permitida" }, 422);
     }
@@ -360,6 +370,16 @@ export class OrdersController {
     }
     if (result.kind === "forbidden") {
       throw new ForbiddenException();
+    }
+    if (result.kind === "courier_suspended") {
+      throw new HttpException(
+        {
+          code: "COURIER_SUSPENDED",
+          message:
+            "Tu cuenta de domiciliario está suspendida y no puedes confirmar la recogida de pedidos",
+        },
+        409,
+      );
     }
     if (result.kind === "invalid_transition") {
       throw new HttpException({ message: "Transición de estado no permitida" }, 422);

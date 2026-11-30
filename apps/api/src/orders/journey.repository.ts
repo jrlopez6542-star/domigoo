@@ -18,6 +18,7 @@ export type VerifyPinResult =
   | { kind: "ok"; id: string; fromStatus: string; toStatus: string; status: string }
   | { kind: "missing" }
   | { kind: "forbidden" }
+  | { kind: "courier_suspended" }
   | { kind: "invalid_transition" }
   | { kind: "locked"; attempts: number; maxAttempts: number }
   | { kind: "invalid_pin"; attempts: number; maxAttempts: number; lockedOut: boolean };
@@ -37,7 +38,9 @@ export class JourneyRepository {
     orderId: string;
     userId: string;
     targetStatus: JourneyStatus;
-  }): Promise<JourneyTransitionResult | "missing" | "forbidden" | "invalid_transition"> {
+  }): Promise<
+    JourneyTransitionResult | "missing" | "forbidden" | "courier_suspended" | "invalid_transition"
+  > {
     const client = await this.database.pool.connect();
     try {
       await client.query("BEGIN");
@@ -58,14 +61,22 @@ export class JourneyRepository {
         return "missing";
       }
 
-      const courierQuery = await client.query<{ id: string }>(
-        `SELECT id FROM couriers WHERE "userId" = $1`,
+      const courierQuery = await client.query<{ id: string; status?: string }>(
+        `SELECT id, status::text AS status FROM couriers WHERE "userId" = $1`,
         [input.userId],
       );
       const courier = courierQuery.rows[0];
       if (courier === undefined || order.assignedCourierId !== courier.id) {
         await client.query("ROLLBACK");
         return "forbidden";
+      }
+
+      // D01c: un domiciliario suspendido no puede avanzar ningún paso previo a la recogida.
+      const isPrePickupStep =
+        input.targetStatus === "ARRIVING_PICKUP" || input.targetStatus === "AT_PICKUP";
+      if (isPrePickupStep && courier.status === "SUSPENDED") {
+        await client.query("ROLLBACK");
+        return "courier_suspended";
       }
 
       if (!canTransition(order.status as OrderStatus, input.targetStatus)) {
@@ -147,14 +158,20 @@ export class JourneyRepository {
         return { kind: "missing" };
       }
 
-      const courierQuery = await client.query<{ id: string }>(
-        `SELECT id FROM couriers WHERE "userId" = $1`,
+      const courierQuery = await client.query<{ id: string; status?: string }>(
+        `SELECT id, status::text AS status FROM couriers WHERE "userId" = $1`,
         [input.userId],
       );
       const courier = courierQuery.rows[0];
       if (courier === undefined || order.assignedCourierId !== courier.id) {
         await client.query("ROLLBACK");
         return { kind: "forbidden" };
+      }
+
+      // D01c: el PIN de recogida es paso previo a PICKED_UP -> bloqueado si está SUSPENDED.
+      if (input.kind === "PICKUP" && courier.status === "SUSPENDED") {
+        await client.query("ROLLBACK");
+        return { kind: "courier_suspended" };
       }
 
       if (order.status !== expectedFrom || !canTransition(expectedFrom, targetStatus)) {
@@ -207,12 +224,14 @@ export class JourneyRepository {
              WHERE id = $1`,
             [order.id],
           );
-          await client.query(
-            `UPDATE courier_availabilities
-             SET state = 'AVAILABLE', "updatedAt" = now()
-             WHERE "courierId" = $1 AND state = 'ON_SERVICE'`,
-            [courier.id],
-          );
+          if (courier.status !== "SUSPENDED") {
+            await client.query(
+              `UPDATE courier_availabilities
+               SET state = 'AVAILABLE', "updatedAt" = now()
+               WHERE "courierId" = $1 AND state = 'ON_SERVICE'`,
+              [courier.id],
+            );
+          }
         }
 
         await client.query(
