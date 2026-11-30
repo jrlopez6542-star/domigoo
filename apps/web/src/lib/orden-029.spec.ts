@@ -10,14 +10,18 @@ import {
   buildWhatsAppUrl,
   canEditBranchPublicPhone,
   clearBranchPublicPhone,
+  createPublicPhoneEditorState,
   fetchPublicDirectoryPage,
   normalizeAndValidateClientPublicPhone,
   PUBLIC_DIRECTORY_EMPTY_MESSAGE,
   PUBLIC_DIRECTORY_ERROR_MESSAGE,
   PUBLIC_DIRECTORY_RATE_LIMIT_MESSAGE,
+  PUBLIC_PHONE_CLEARED_MESSAGE,
   PUBLIC_PHONE_FORBIDDEN_MESSAGE,
   PUBLIC_PHONE_HELPER_TEXT,
   PUBLIC_PHONE_INVALID_MESSAGE,
+  PUBLIC_PHONE_SAVED_MESSAGE,
+  publicPhoneEditorReducer,
   resolvePublicDirectoryError,
   resolvePublicPhoneSaveError,
   saveBranchPublicPhone,
@@ -543,5 +547,98 @@ describe("ORDEN 029 — Directorio público web (/cliente/pedir), Mi negocio (Wh
     expect(css).toMatch(/\.dg-directory-wa-btn\s*\{[^}]*min-height:\s*48px/);
     expect(css).toMatch(/\.dg-directory-card\s*\{[^}]*min-width:\s*0/);
     expect(css).toMatch(/\.dg-directory-card\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  });
+
+  it("8) ORDEN 029b — guardar un número distinto y Quitar conservan la confirmación tras refrescar branches/mine; editar o cambiar de sucursal limpia los mensajes", () => {
+    // 1. Estado inicial de la sucursal b-1 sin WhatsApp público
+    let state = createPublicPhoneEditorState("branch-1", "");
+    state = publicPhoneEditorReducer(state, { type: "input_change", value: "+57 300 444 5566" });
+    state = publicPhoneEditorReducer(state, { type: "save_start" });
+    state = publicPhoneEditorReducer(state, {
+      type: "save_success",
+      publicPhone: "+573004445566",
+    });
+    // Simula el efecto disparado cuando loadMyBranches() actualiza activeBranch.publicPhone al valor NUEVO
+    state = publicPhoneEditorReducer(state, {
+      type: "sync_branch",
+      branchId: "branch-1",
+      publicPhone: "+573004445566",
+    });
+
+    expect(state.inputValue).toBe("+573004445566");
+    expect(state.errorMessage).toBe("");
+    expect(state.successMessage).toBe(PUBLIC_PHONE_SAVED_MESSAGE);
+
+    const savedHtml = renderToStaticMarkup(
+      createElement(BranchPublicPhoneView, {
+        branchName: "Principal",
+        publicPhone: "+573004445566",
+        membershipRole: "OWNER",
+        inputValue: state.inputValue,
+        saving: state.saving,
+        clearing: state.clearing,
+        errorMessage: state.errorMessage,
+        successMessage: state.successMessage,
+        onInputChange: noop,
+        onSubmit: noop,
+        onClear: noop,
+      }),
+    );
+    expect(savedHtml).toContain('role="status"');
+    expect(savedHtml).toContain("WhatsApp público guardado correctamente.");
+
+    // 2. Quitar el número: loadMyBranches() devuelve publicPhone vacío para la misma sucursal -> conserva confirmación
+    state = publicPhoneEditorReducer(state, { type: "clear_start" });
+    state = publicPhoneEditorReducer(state, { type: "clear_success" });
+    state = publicPhoneEditorReducer(state, {
+      type: "sync_branch",
+      branchId: "branch-1",
+      publicPhone: "",
+    });
+
+    expect(state.inputValue).toBe("");
+    expect(state.errorMessage).toBe("");
+    expect(state.successMessage).toBe(PUBLIC_PHONE_CLEARED_MESSAGE);
+
+    const clearedHtml = renderToStaticMarkup(
+      createElement(BranchPublicPhoneView, {
+        branchName: "Principal",
+        publicPhone: null,
+        membershipRole: "OWNER",
+        inputValue: state.inputValue,
+        saving: state.saving,
+        clearing: state.clearing,
+        errorMessage: state.errorMessage,
+        successMessage: state.successMessage,
+        onInputChange: noop,
+        onSubmit: noop,
+        onClear: noop,
+      }),
+    );
+    expect(clearedHtml).toContain('role="status"');
+    expect(clearedHtml).toContain(
+      "WhatsApp público quitado. Esta sucursal ya no aparece en el directorio.",
+    );
+
+    // 3. Al editar el campo, se limpia el mensaje de confirmación anterior
+    state = publicPhoneEditorReducer(state, { type: "input_change", value: "+573159998877" });
+    expect(state.successMessage).toBe("");
+    expect(state.errorMessage).toBe("");
+
+    // 4. Al cambiar a otra sucursal (branch-2), se reinicia input y se limpian mensajes de éxito/error
+    state = publicPhoneEditorReducer(state, {
+      type: "save_success",
+      publicPhone: "+573159998877",
+    });
+    expect(state.successMessage).toBe(PUBLIC_PHONE_SAVED_MESSAGE);
+    state = publicPhoneEditorReducer(state, {
+      type: "sync_branch",
+      branchId: "branch-2",
+      publicPhone: "+573101112233",
+    });
+    expect(state.branchId).toBe("branch-2");
+    expect(state.inputValue).toBe("+573101112233");
+    expect(state.successMessage).toBe("");
+    expect(state.errorMessage).toBe("");
   });
 });

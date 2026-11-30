@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useReducer,
   useRef,
   useState,
   type FormEvent,
@@ -40,7 +41,9 @@ import {
 } from "@/lib/portal-helpers";
 import {
   clearBranchPublicPhone,
+  createPublicPhoneEditorState,
   normalizeAndValidateClientPublicPhone,
+  publicPhoneEditorReducer,
   resolvePublicPhoneSaveError,
   saveBranchPublicPhone,
 } from "@/lib/public-directory";
@@ -1200,16 +1203,18 @@ export function RestaurantNegocioScreen() {
   const activeBranch = selectedBranch;
   const activeBranchId = activeBranch?.id;
   const activeBranchPublicPhone = activeBranch?.publicPhone ?? "";
-  const [publicPhoneInput, setPublicPhoneInput] = useState(activeBranchPublicPhone);
-  const [savingPublicPhone, setSavingPublicPhone] = useState(false);
-  const [clearingPublicPhone, setClearingPublicPhone] = useState(false);
-  const [publicPhoneError, setPublicPhoneError] = useState("");
-  const [publicPhoneSuccess, setPublicPhoneSuccess] = useState("");
+  const [publicPhoneState, dispatchPublicPhone] = useReducer(
+    publicPhoneEditorReducer,
+    undefined,
+    () => createPublicPhoneEditorState(activeBranchId, activeBranchPublicPhone),
+  );
 
   useEffect(() => {
-    setPublicPhoneInput(activeBranchPublicPhone);
-    setPublicPhoneError("");
-    setPublicPhoneSuccess("");
+    dispatchPublicPhone({
+      type: "sync_branch",
+      branchId: activeBranchId,
+      publicPhone: activeBranchPublicPhone,
+    });
   }, [activeBranchId, activeBranchPublicPhone]);
 
   async function handleSavePublicPhone(e: FormEvent) {
@@ -1217,27 +1222,22 @@ export function RestaurantNegocioScreen() {
     if (!activeBranch) {
       return;
     }
-    setPublicPhoneError("");
-    setPublicPhoneSuccess("");
-    const validated = normalizeAndValidateClientPublicPhone(publicPhoneInput);
+    const validated = normalizeAndValidateClientPublicPhone(publicPhoneState.inputValue);
     if (!validated.ok) {
-      setPublicPhoneError(validated.message);
+      dispatchPublicPhone({ type: "save_error", message: validated.message });
       return;
     }
-    setSavingPublicPhone(true);
+    dispatchPublicPhone({ type: "save_start" });
     try {
       const updated = await saveBranchPublicPhone({
         restaurantId: activeBranch.restaurantId,
         branchId: activeBranch.id,
         publicPhone: validated.value,
       });
-      setPublicPhoneInput(updated.publicPhone ?? "");
       await loadMyBranches();
-      setPublicPhoneSuccess("WhatsApp público guardado correctamente.");
+      dispatchPublicPhone({ type: "save_success", publicPhone: updated.publicPhone ?? "" });
     } catch (err) {
-      setPublicPhoneError(resolvePublicPhoneSaveError(err));
-    } finally {
-      setSavingPublicPhone(false);
+      dispatchPublicPhone({ type: "save_error", message: resolvePublicPhoneSaveError(err) });
     }
   }
 
@@ -1245,23 +1245,16 @@ export function RestaurantNegocioScreen() {
     if (!activeBranch) {
       return;
     }
-    setPublicPhoneError("");
-    setPublicPhoneSuccess("");
-    setClearingPublicPhone(true);
+    dispatchPublicPhone({ type: "clear_start" });
     try {
       await clearBranchPublicPhone({
         restaurantId: activeBranch.restaurantId,
         branchId: activeBranch.id,
       });
-      setPublicPhoneInput("");
       await loadMyBranches();
-      setPublicPhoneSuccess(
-        "WhatsApp público quitado. Esta sucursal ya no aparece en el directorio.",
-      );
+      dispatchPublicPhone({ type: "clear_success" });
     } catch (err) {
-      setPublicPhoneError(resolvePublicPhoneSaveError(err));
-    } finally {
-      setClearingPublicPhone(false);
+      dispatchPublicPhone({ type: "clear_error", message: resolvePublicPhoneSaveError(err) });
     }
   }
 
@@ -1440,12 +1433,14 @@ export function RestaurantNegocioScreen() {
             branchName={activeBranch.name}
             publicPhone={activeBranch.publicPhone}
             membershipRole={activeBranch.membershipRole}
-            inputValue={publicPhoneInput}
-            saving={savingPublicPhone}
-            clearing={clearingPublicPhone}
-            errorMessage={publicPhoneError}
-            successMessage={publicPhoneSuccess}
-            onInputChange={setPublicPhoneInput}
+            inputValue={publicPhoneState.inputValue}
+            saving={publicPhoneState.saving}
+            clearing={publicPhoneState.clearing}
+            errorMessage={publicPhoneState.errorMessage}
+            successMessage={publicPhoneState.successMessage}
+            onInputChange={(value) => {
+              dispatchPublicPhone({ type: "input_change", value });
+            }}
             onSubmit={(e) => {
               void handleSavePublicPhone(e);
             }}

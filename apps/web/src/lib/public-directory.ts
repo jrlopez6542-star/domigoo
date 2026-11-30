@@ -29,6 +29,116 @@ export const PUBLIC_PHONE_INVALID_MESSAGE =
   "El teléfono público de WhatsApp debe tener formato +57 seguido de 10 dígitos";
 export const PUBLIC_PHONE_FORBIDDEN_MESSAGE =
   "Solo el dueño del restaurante puede cambiar el WhatsApp público de la sucursal.";
+export const PUBLIC_PHONE_SAVED_MESSAGE = "WhatsApp público guardado correctamente.";
+export const PUBLIC_PHONE_CLEARED_MESSAGE =
+  "WhatsApp público quitado. Esta sucursal ya no aparece en el directorio.";
+
+export type PublicPhoneEditorState = {
+  branchId: string | undefined;
+  inputValue: string;
+  saving: boolean;
+  clearing: boolean;
+  errorMessage: string;
+  successMessage: string;
+};
+
+export type PublicPhoneEditorAction =
+  | { type: "sync_branch"; branchId: string | undefined; publicPhone: string }
+  | { type: "input_change"; value: string }
+  | { type: "save_start" }
+  | { type: "save_error"; message: string }
+  | { type: "save_success"; publicPhone: string }
+  | { type: "clear_start" }
+  | { type: "clear_error"; message: string }
+  | { type: "clear_success" };
+
+export function createPublicPhoneEditorState(
+  branchId: string | undefined,
+  publicPhone: string,
+): PublicPhoneEditorState {
+  return {
+    branchId,
+    inputValue: publicPhone,
+    saving: false,
+    clearing: false,
+    errorMessage: "",
+    successMessage: "",
+  };
+}
+
+export function publicPhoneEditorReducer(
+  state: PublicPhoneEditorState,
+  action: PublicPhoneEditorAction,
+): PublicPhoneEditorState {
+  switch (action.type) {
+    case "sync_branch":
+      if (action.branchId !== state.branchId) {
+        return {
+          branchId: action.branchId,
+          inputValue: action.publicPhone,
+          saving: false,
+          clearing: false,
+          errorMessage: "",
+          successMessage: "",
+        };
+      }
+      return {
+        ...state,
+        inputValue: action.publicPhone,
+      };
+    case "input_change":
+      return {
+        ...state,
+        inputValue: action.value,
+        errorMessage: "",
+        successMessage: "",
+      };
+    case "save_start":
+      return {
+        ...state,
+        saving: true,
+        errorMessage: "",
+        successMessage: "",
+      };
+    case "save_error":
+      return {
+        ...state,
+        saving: false,
+        errorMessage: action.message,
+        successMessage: "",
+      };
+    case "save_success":
+      return {
+        ...state,
+        saving: false,
+        inputValue: action.publicPhone,
+        errorMessage: "",
+        successMessage: PUBLIC_PHONE_SAVED_MESSAGE,
+      };
+    case "clear_start":
+      return {
+        ...state,
+        clearing: true,
+        errorMessage: "",
+        successMessage: "",
+      };
+    case "clear_error":
+      return {
+        ...state,
+        clearing: false,
+        errorMessage: action.message,
+        successMessage: "",
+      };
+    case "clear_success":
+      return {
+        ...state,
+        clearing: false,
+        inputValue: "",
+        errorMessage: "",
+        successMessage: PUBLIC_PHONE_CLEARED_MESSAGE,
+      };
+  }
+}
 
 export function buildPublicDirectoryPath(options: {
   q?: string;

@@ -116,7 +116,8 @@ describe("sistema", () => {
             path.startsWith("/v1/devices") ||
             path.startsWith("/v1/incidents") ||
             path.startsWith("/v1/data-subject-requests") ||
-            path.startsWith("/v1/tariffs"),
+            path.startsWith("/v1/tariffs") ||
+            path === "/v1/public/restaurants",
         ),
       ).toBe(true);
     } finally {
