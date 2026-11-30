@@ -9,6 +9,7 @@ const DEFAULT_AUTH_SESSION_MAX = 600;
 const DEFAULT_TRACKING_MAX = 120;
 const DEFAULT_ORDERS_MAX = 60;
 const DEFAULT_SENSITIVE_MAX = 30;
+const DEFAULT_PUBLIC_DIRECTORY_MAX = 60;
 
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -121,6 +122,14 @@ export function resolvePolicy(
   ) {
     const limit = readPositiveInt(process.env["RATE_LIMIT_SENSITIVE_MAX"], DEFAULT_SENSITIVE_MAX);
     return { bucket: "sensitive", limit, windowMs };
+  }
+
+  if (method === "GET" && path === "/v1/public/restaurants") {
+    const limit = readPositiveInt(
+      process.env["RATE_LIMIT_PUBLIC_DIRECTORY_MAX"],
+      DEFAULT_PUBLIC_DIRECTORY_MAX,
+    );
+    return { bucket: "public_directory", limit, windowMs };
   }
 
   return null;

@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { APP_ENV, type AppEnv } from "../config/env.js";
 import { Database } from "../database.js";
 import { InvalidNitError, normalizeNit } from "./nit.js";
+import { escapeLikePattern } from "./public-phone.js";
 
 export type VisibleRestaurant = {
   id: string;
@@ -23,8 +24,23 @@ export type MyBranchItem = {
   establishmentName: string;
   name: string;
   addressLine: string;
+  publicPhone: string | null;
   status: string;
   hours: MyBranchHourItem[];
+};
+
+export type PublicDirectoryItem = {
+  tradeName: string;
+  branchName: string;
+  neighborhood: string | null;
+  whatsapp: string;
+};
+
+export type PublicDirectoryPage = {
+  items: PublicDirectoryItem[];
+  total: number;
+  limit: number;
+  offset: number;
 };
 
 @Injectable()
@@ -350,6 +366,7 @@ export class RestaurantRepository {
          e.name AS "establishmentName",
          b.name,
          b."addressLine",
+         b."publicPhone",
          b.status::text AS status,
          COALESCE(
            (
@@ -376,6 +393,111 @@ export class RestaurantRepository {
       [userId],
     );
     return result.rows;
+  }
+
+  async updateBranchPublicPhone(input: {
+    restaurantId: string;
+    branchId: string;
+    actorId: string;
+    publicPhone: string | null;
+  }): Promise<{ branchId: string; hadPublicPhone: boolean; publicPhone: string | null } | null> {
+    try {
+      const result = await this.database.pool.query<{
+        branchId: string;
+        hadPublicPhone: boolean;
+        publicPhone: string | null;
+      }>(
+        `WITH target AS (
+           SELECT b.id, (b."publicPhone" IS NOT NULL) AS "hadPublicPhone"
+           FROM branches b
+           JOIN establishments e ON e.id = b."establishmentId"
+           JOIN restaurant_memberships m ON m."restaurantId" = e."restaurantId"
+           WHERE b.id = $1
+             AND e."restaurantId" = $2
+             AND m."userId" = $3
+             AND m.role = 'OWNER'
+             AND m.status = 'ACTIVE'
+           FOR UPDATE OF b
+         )
+         UPDATE branches b
+         SET "publicPhone" = $4, "updatedAt" = now()
+         FROM target t
+         WHERE b.id = t.id
+         RETURNING b.id AS "branchId", t."hadPublicPhone", b."publicPhone"`,
+        [input.branchId, input.restaurantId, input.actorId, input.publicPhone],
+      );
+      return result.rows[0] ?? null;
+    } catch (error) {
+      if (pgCode(error) === "22P02") {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async listPublicRestaurants(input: {
+    q: string | null;
+    limit: number;
+    offset: number;
+  }): Promise<PublicDirectoryPage> {
+    const whereClauses = [
+      `r.status = 'ACTIVE'`,
+      `b.status = 'ACTIVE'`,
+      `b."publicPhone" IS NOT NULL`,
+      `b."publicPhone" <> ''`,
+    ];
+    const filterParams: unknown[] = [];
+    if (input.q !== null) {
+      filterParams.push(`%${escapeLikePattern(input.q)}%`);
+      const idx = String(filterParams.length);
+      whereClauses.push(
+        `(r."tradeName" ILIKE $${idx} ESCAPE '\\' OR b.name ILIKE $${idx} ESCAPE '\\' OR COALESCE(b.neighborhood, '') ILIKE $${idx} ESCAPE '\\')`,
+      );
+    }
+    const whereSql = whereClauses.join(" AND ");
+
+    const countResult = await this.database.pool.query<{ total: number }>(
+      `SELECT COUNT(*)::int AS total
+       FROM branches b
+       JOIN establishments e ON e.id = b."establishmentId"
+       JOIN restaurants r ON r.id = e."restaurantId"
+       WHERE ${whereSql}`,
+      filterParams,
+    );
+    const total = countResult.rows[0]?.total ?? 0;
+
+    const limitParam = String(filterParams.length + 1);
+    const offsetParam = String(filterParams.length + 2);
+    const rowsResult = await this.database.pool.query<PublicDirectoryItem>(
+      `SELECT
+         r."tradeName" AS "tradeName",
+         b.name AS "branchName",
+         b.neighborhood AS "neighborhood",
+         b."publicPhone" AS "whatsapp"
+       FROM branches b
+       JOIN establishments e ON e.id = b."establishmentId"
+       JOIN restaurants r ON r.id = e."restaurantId"
+       WHERE ${whereSql}
+       ORDER BY lower(r."tradeName") ASC, lower(b.name) ASC, b.id ASC
+       LIMIT $${limitParam} OFFSET $${offsetParam}`,
+      [...filterParams, input.limit, input.offset],
+    );
+
+    // Lista blanca estricta: nunca se exponen ids internos, NIT, correo, razón social,
+    // phoneE164 privado, dirección exacta, coordenadas, horarios ni estados.
+    const items: PublicDirectoryItem[] = rowsResult.rows.map((row) => ({
+      tradeName: row.tradeName,
+      branchName: row.branchName,
+      neighborhood: row.neighborhood,
+      whatsapp: row.whatsapp,
+    }));
+
+    return {
+      items,
+      total,
+      limit: input.limit,
+      offset: input.offset,
+    };
   }
 }
 

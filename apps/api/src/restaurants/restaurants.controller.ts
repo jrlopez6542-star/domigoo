@@ -20,6 +20,7 @@ import {
   type RestaurantRequest,
 } from "./restaurant.guard.js";
 import { INVALID_NIT_MESSAGE, normalizeNit } from "./nit.js";
+import { parsePublicPhoneInput } from "./public-phone.js";
 import { RestaurantRepository } from "./restaurant.repository.js";
 
 @ApiTags("restaurantes")
@@ -151,6 +152,50 @@ export class RestaurantsController {
       throw new NotFoundException();
     }
     return { status: "PENDING_REVIEW" };
+  }
+
+  @Patch(":id/branches/:branchId/public-phone")
+  @UseGuards(SessionGuard)
+  @ApiOperation({
+    summary: "Fija o limpia el teléfono público de WhatsApp de una sucursal. Solo el dueño.",
+  })
+  async updatePublicPhone(
+    @Param("id") restaurantId: string,
+    @Param("branchId") branchId: string,
+    @Body() body: unknown,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<{ publicPhone: string | null }> {
+    const actorId = request.auth?.userId;
+    if (actorId === undefined) {
+      throw new NotFoundException();
+    }
+    const parsed = parsePublicPhoneInput(body);
+    if (!parsed.ok) {
+      throw new HttpException({ message: parsed.message }, 422);
+    }
+    const updated = await this.restaurants.updateBranchPublicPhone({
+      restaurantId,
+      branchId,
+      actorId,
+      publicPhone: parsed.value,
+    });
+    if (updated === null) {
+      throw new NotFoundException();
+    }
+    await this.audit.record({
+      actorId,
+      actorKind: "RESTAURANT",
+      action: "branch.public_phone_updated",
+      entityType: "branch",
+      entityId: updated.branchId,
+      diff: {
+        publicPhone: {
+          from: updated.hadPublicPhone ? "configured" : null,
+          to: updated.publicPhone !== null ? "configured" : null,
+        },
+      },
+    });
+    return { publicPhone: updated.publicPhone };
   }
 }
 

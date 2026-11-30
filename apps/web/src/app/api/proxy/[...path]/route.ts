@@ -50,6 +50,9 @@ function isAllowedWebProxyPath(segments: string[], method: string): boolean {
     return false;
   }
   const joined = segments.join("/");
+  if (joined === "public/restaurants") {
+    return method === "GET";
+  }
   if (ALLOWED_EXACT_ROUTES.has(joined)) {
     return true;
   }

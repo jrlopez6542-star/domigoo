@@ -230,6 +230,8 @@ model Branch {
   establishmentId String     @db.Uuid
   name          String       @db.VarChar(200)
   phoneE164     String?      @db.VarChar(20)
+  /// Número público de WhatsApp (E.164 Colombia) para el directorio público (D13 opción A).
+  publicPhone   String?      @db.VarChar(20)
   addressLine   String       @db.VarChar(300)
   neighborhood  String?      @db.VarChar(120)
   city          String       @default("Tocancipá") @db.VarChar(120)

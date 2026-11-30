@@ -77,6 +77,7 @@ describe("extractClientIp", () => {
 describe("resolvePolicy", () => {
   const originalTrackingMax = process.env["RATE_LIMIT_TRACKING_MAX"];
   const originalOrdersMax = process.env["RATE_LIMIT_ORDERS_MAX"];
+  const originalPublicDirectoryMax = process.env["RATE_LIMIT_PUBLIC_DIRECTORY_MAX"];
 
   afterEach(() => {
     if (originalTrackingMax === undefined) {
@@ -88,6 +89,11 @@ describe("resolvePolicy", () => {
       delete process.env["RATE_LIMIT_ORDERS_MAX"];
     } else {
       process.env["RATE_LIMIT_ORDERS_MAX"] = originalOrdersMax;
+    }
+    if (originalPublicDirectoryMax === undefined) {
+      delete process.env["RATE_LIMIT_PUBLIC_DIRECTORY_MAX"];
+    } else {
+      process.env["RATE_LIMIT_PUBLIC_DIRECTORY_MAX"] = originalPublicDirectoryMax;
     }
   });
 
@@ -121,5 +127,18 @@ describe("resolvePolicy", () => {
     process.env["RATE_LIMIT_ORDERS_MAX"] = "90";
     expect(resolvePolicy("/v1/orders", "POST")?.limit).toBe(90);
     expect(resolvePolicy("/v1/orders/ord-123/publish", "POST")?.limit).toBe(90);
+  });
+
+  it("aplica rate limit a GET /v1/public/restaurants con bucket public_directory y default 60", () => {
+    delete process.env["RATE_LIMIT_PUBLIC_DIRECTORY_MAX"];
+    const policy = resolvePolicy("/v1/public/restaurants", "GET");
+    expect(policy).not.toBeNull();
+    expect(policy?.bucket).toBe("public_directory");
+    expect(policy?.limit).toBe(60);
+
+    process.env["RATE_LIMIT_PUBLIC_DIRECTORY_MAX"] = "25";
+    expect(resolvePolicy("/v1/public/restaurants", "GET")?.limit).toBe(25);
+    expect(resolvePolicy("/v1/public/restaurants", "POST")).toBeNull();
+    expect(resolvePolicy("/v1/public/restaurants/abc", "GET")).toBeNull();
   });
 });
