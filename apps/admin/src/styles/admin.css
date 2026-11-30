@@ -116,10 +116,14 @@ h3 {
   min-width: 44px;
   padding: 10px 12px;
   border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
   color: #c0c6d4;
   text-decoration: none;
+  font-family: var(--domigoo-font-ui);
   font-size: 0.88rem;
   font-weight: 600;
+  cursor: pointer;
 }
 
 .adm-nav-item:hover {
@@ -127,9 +131,27 @@ h3 {
   color: #f5f7fa;
 }
 
+.adm-nav-item--active,
+.adm-nav-item--active:hover {
+  background: rgba(121, 213, 208, 0.16);
+  color: #f5f7fa;
+  border-color: rgba(121, 213, 208, 0.45);
+}
+
 .adm-nav-item svg {
   color: #79d5d0;
   flex-shrink: 0;
+}
+
+.adm-role-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: #29243e;
+  color: #79d5d0;
 }
 
 .adm-content {

@@ -705,6 +705,12 @@ describe("matriz conservadora de roles admin SUPERADMIN/OPERATIONS/SECURITY/REVI
       const dsr2Id = String(record(dsr2.body)["id"]);
 
       for (const denied of [operations, reviewer]) {
+        const listDenied = await request(server())
+          .get("/v1/admin/data-subject-requests")
+          .set("Cookie", denied.cookie)
+          .expect(403);
+        expectForbiddenRole(listDenied.body);
+
         const r = await request(server())
           .post(`/v1/data-subject-requests/${dsr1Id}/process`)
           .set("Cookie", denied.cookie)
@@ -712,6 +718,15 @@ describe("matriz conservadora de roles admin SUPERADMIN/OPERATIONS/SECURITY/REVI
           .expect(403);
         expectForbiddenRole(r.body);
       }
+      const secList = await request(server())
+        .get("/v1/admin/data-subject-requests")
+        .set("Cookie", security.cookie)
+        .expect(200);
+      expect((secList.body as unknown[]).map((row) => String(record(row)["id"]))).toContain(dsr1Id);
+      await request(server())
+        .get("/v1/admin/data-subject-requests")
+        .set("Cookie", superadmin.cookie)
+        .expect(200);
       await request(server())
         .post(`/v1/data-subject-requests/${dsr1Id}/process`)
         .set("Cookie", security.cookie)

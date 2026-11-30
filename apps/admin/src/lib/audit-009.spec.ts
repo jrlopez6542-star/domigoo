@@ -134,11 +134,16 @@ describe("ORDEN 009 - Admin SEC-05, SEC-03, UI-02, UI-03", () => {
     expect(authRes.headers.get("x-middleware-request-" + ADMIN_SESSION_HEADER)).toBe("1");
   });
 
-  test("SEC-03: AdminPortal solo muestra secciones operativas cuando adminUserId esta autenticado", () => {
+  test("SEC-03: AdminPortal solo muestra secciones operativas cuando adminUserId y adminRole estan autenticados", () => {
     const tsx = readFileSync(adminPortalPath, "utf8");
     expect(tsx).toContain("hasSessionCookie = false");
-    expect(tsx).toMatch(/\{adminUserId \? \(\s*<>\s*<a href="#admin-verificacion"/);
-    expect(tsx).toMatch(/\{adminUserId \? \(\s*<>\s*<section id="admin-verificacion"/);
+    expect(tsx).toContain(
+      "const isAuthenticatedAdmin = adminUserId !== null && adminRole !== null",
+    );
+    expect(tsx).toMatch(/\{isAuthenticatedAdmin\s*\?\s*allowedSections\.map\(/);
+    expect(tsx).toMatch(
+      /\{isAuthenticatedAdmin \? allowedSections\.map\(\(section\) => renderSection\(section\)\) : null\}/,
+    );
   });
 
   test("UI-02 y UI-03: admin.css cumple objetivos tactiles >= 44px y evita desbordes a 360px", () => {

@@ -276,6 +276,7 @@ describe("matriz declarativa de roles admin @AdminRoles + AdminGuard/PlatformRol
       },
       { ctrl: VerificationAdminController, method: "list", allowed: ["SUPERADMIN", "REVIEWER"] },
       { ctrl: VerificationAdminController, method: "decide", allowed: ["SUPERADMIN", "REVIEWER"] },
+      { ctrl: PrivacyController, method: "listAdminDsr", allowed: ["SUPERADMIN", "SECURITY"] },
     ];
 
     for (const item of platformGuardCases) {

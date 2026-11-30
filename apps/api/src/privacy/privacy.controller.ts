@@ -12,7 +12,7 @@ import {
 } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { AdminRoles, forbiddenAdminRole } from "../identity/admin-roles.js";
-import { AdminGuard } from "../identity/admin.guard.js";
+import { AdminGuard, PlatformRolesGuard } from "../identity/admin.guard.js";
 import { SessionGuard, type AuthenticatedRequest } from "../identity/session.guard.js";
 import { PrivacyRepository } from "./privacy.repository.js";
 
@@ -168,6 +168,25 @@ export class PrivacyController {
       throw new HttpException({ message: "Tipo de solicitud de habeas data inválido" }, 422);
     }
     return this.privacy.createDataSubjectRequest({ userId, ...parsed });
+  }
+
+  @Get("admin/data-subject-requests")
+  @UseGuards(PlatformRolesGuard)
+  @AdminRoles("SUPERADMIN", "SECURITY")
+  @ApiOperation({
+    summary: "Lista las solicitudes de habeas data para seguridad o superadmin sin exponer PII",
+  })
+  async listAdminDsr(): Promise<
+    Array<{
+      id: string;
+      type: string;
+      status: string;
+      note: string | null;
+      openedAt: string;
+      closedAt: string | null;
+    }>
+  > {
+    return this.privacy.listDataSubjectRequests();
   }
 
   @Post("data-subject-requests/:id/process")

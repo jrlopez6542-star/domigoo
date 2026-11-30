@@ -254,6 +254,44 @@ export class PrivacyRepository {
     return { id: row.id, type: row.type, status: "OPEN" };
   }
 
+  async listDataSubjectRequests(): Promise<
+    Array<{
+      id: string;
+      type: string;
+      status: string;
+      note: string | null;
+      openedAt: string;
+      closedAt: string | null;
+    }>
+  > {
+    const res = await this.database.pool.query<{
+      id: string;
+      type: string;
+      status: string;
+      note: string | null;
+      openedAt: Date | string;
+      closedAt: Date | string | null;
+    }>(
+      `SELECT id, type::text AS type, status::text AS status, note, "openedAt", "closedAt"
+       FROM data_subject_requests
+       ORDER BY (status = 'OPEN') DESC, "openedAt" DESC
+       LIMIT 100`,
+    );
+    return res.rows.map((row) => ({
+      id: row.id,
+      type: row.type,
+      status: row.status,
+      note: row.note,
+      openedAt: row.openedAt instanceof Date ? row.openedAt.toISOString() : row.openedAt,
+      closedAt:
+        row.closedAt === null
+          ? null
+          : row.closedAt instanceof Date
+            ? row.closedAt.toISOString()
+            : row.closedAt,
+    }));
+  }
+
   async processDataSubjectRequest(input: {
     id: string;
     actorUserId: string;

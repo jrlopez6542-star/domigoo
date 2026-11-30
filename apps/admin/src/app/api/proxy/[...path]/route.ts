@@ -1,9 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAdminServerConfig } from "../../../../lib/env";
 
-const ALLOWED_EXACT_ROUTES = new Set(["auth/me", "auth/login", "auth/logout", "admin/stats"]);
+const ALLOWED_EXACT_ROUTES = new Set([
+  "auth/me",
+  "auth/login",
+  "auth/logout",
+  "admin/me",
+  "admin/stats",
+]);
 
-const ALLOWED_PREFIXES = ["admin/verification-cases", "admin/declarations"];
+const ALLOWED_PREFIXES = [
+  "admin/verification-cases",
+  "admin/declarations",
+  "admin/data-subject-requests",
+  "data-subject-requests",
+];
 
 function hasUnsafeSegment(segment: string): boolean {
   let decoded: string;

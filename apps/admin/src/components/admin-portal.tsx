@@ -1,7 +1,23 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { BarChart3, CreditCard, FileCheck2, LogIn, ShieldCheck } from "lucide-react";
+import { BarChart3, CreditCard, FileCheck2, Lock, LogIn, ShieldCheck } from "lucide-react";
+import {
+  ADMIN_SECTION_META,
+  adminRoleLabel,
+  canAccessSection,
+  canLoadAdminStats,
+  dsrActionLabel,
+  dsrStatusLabel,
+  dsrTypeLabel,
+  formatAdminApiError,
+  getAdminSectionsForRole,
+  getInitialSectionForRole,
+  parseAdminRole,
+  type AdminRole,
+  type AdminSectionId,
+  type DataSubjectRequestAction,
+} from "@/lib/admin-roles";
 import {
   buildAdminLoginPayload,
   buildVerificationDecisionPayload,
@@ -31,6 +47,15 @@ type AdminStats = {
   openIncidents: number;
 };
 
+type DataSubjectRequestItem = {
+  id: string;
+  type: string;
+  status: string;
+  note: string | null;
+  openedAt: string;
+  closedAt: string | null;
+};
+
 async function callProxy<T>(path: string, method: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/proxy/${path}`, {
     method,
@@ -49,16 +74,22 @@ async function callProxy<T>(path: string, method: string, body?: unknown): Promi
     }
   }
   if (!res.ok) {
-    const msg =
-      typeof parsed === "object" &&
-      parsed !== null &&
-      "message" in parsed &&
-      typeof parsed.message === "string"
-        ? (parsed as { message: string }).message
-        : `Error ${String(res.status)}`;
-    throw new Error(msg);
+    throw new Error(formatAdminApiError(res.status, parsed));
   }
   return parsed as T;
+}
+
+function sectionIcon(section: AdminSectionId) {
+  switch (section) {
+    case "stats":
+      return <BarChart3 size={18} aria-hidden="true" />;
+    case "verification":
+      return <FileCheck2 size={18} aria-hidden="true" />;
+    case "subscriptions":
+      return <CreditCard size={18} aria-hidden="true" />;
+    case "privacy":
+      return <Lock size={18} aria-hidden="true" />;
+  }
 }
 
 export function AdminPortal({
@@ -73,25 +104,70 @@ export function AdminPortal({
   const [checkingSession, setCheckingSession] = useState(hasSessionCookie);
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
 
-  // 1. Login admin (correo o teléfono E.164)
+  // 1. Login admin (correo o teléfono E.164) y rol resuelto vía GET /v1/admin/me
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [adminUserId, setAdminUserId] = useState<string | null>(null);
+  const [adminRole, setAdminRole] = useState<AdminRole | null>(null);
   const [adminSessionLabel, setAdminSessionLabel] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<AdminSectionId | null>(null);
 
-  // 2. Verificación
+  // 2. Verificación (SUPERADMIN, REVIEWER)
   const [cases, setCases] = useState<VerificationCase[]>([]);
   const [caseId, setCaseId] = useState("");
   const [outcome, setOutcome] = useState<VerificationOutcome>("APPROVED");
   const [reasonCode, setReasonCode] = useState("DOCS_VERIFIED");
   const [comment, setComment] = useState("");
 
-  // 3. Reconocimiento de declaración de suscripción
+  // 3. Reconocimiento de declaración de suscripción (SUPERADMIN, OPERATIONS, REVIEWER)
   const [declarationId, setDeclarationId] = useState("");
   const [ackReference, setAckReference] = useState("");
 
-  // 4. Estadísticas
+  // 4. Estadísticas (SUPERADMIN, OPERATIONS)
   const [stats, setStats] = useState<AdminStats | null>(null);
+
+  // 5. Privacidad / Habeas data (SUPERADMIN, SECURITY)
+  const [dsrList, setDsrList] = useState<DataSubjectRequestItem[]>([]);
+  const [dsrId, setDsrId] = useState("");
+  const [dsrAction, setDsrAction] = useState<DataSubjectRequestAction>("COMPLETE");
+
+  const isAuthenticatedAdmin = adminUserId !== null && adminRole !== null;
+  const allowedSections = isAuthenticatedAdmin ? getAdminSectionsForRole(adminRole) : [];
+
+  async function loadInitialDataForRole(role: AdminRole, isActive: () => boolean): Promise<void> {
+    if (canLoadAdminStats(role)) {
+      const statsData = await callProxy<AdminStats>("admin/stats", "GET");
+      if (!isActive()) return;
+      setStats(statsData);
+      return;
+    }
+    if (role === "REVIEWER") {
+      const data = await callProxy<{ cases?: VerificationCase[] } | VerificationCase[]>(
+        "admin/verification-cases",
+        "GET",
+      );
+      if (!isActive()) return;
+      const list = Array.isArray(data) ? data : (data.cases ?? []);
+      setCases(list);
+      const firstPending = list.find((c) => c.status === "PENDING_HUMAN");
+      if (firstPending) {
+        setCaseId(firstPending.id);
+      }
+      return;
+    }
+    if (role === "SECURITY") {
+      const data = await callProxy<
+        { requests?: DataSubjectRequestItem[] } | DataSubjectRequestItem[]
+      >("admin/data-subject-requests", "GET");
+      if (!isActive()) return;
+      const list = Array.isArray(data) ? data : (data.requests ?? []);
+      setDsrList(list);
+      const firstOpen = list.find((item) => item.status === "OPEN");
+      if (firstOpen) {
+        setDsrId(firstOpen.id);
+      }
+    }
+  }
 
   useEffect(() => {
     if (!hasSessionCookie) {
@@ -99,20 +175,37 @@ export function AdminPortal({
       return;
     }
     let active = true;
+    const isActive = () => active;
     async function rehydrate() {
       try {
         const me = await callProxy<{ id?: string } | null>("auth/me", "GET");
-        const statsData = await callProxy<AdminStats>("admin/stats", "GET");
-        if (!active) return;
+        const adminMe = await callProxy<{ role?: unknown } | null>("admin/me", "GET");
+        const role = parseAdminRole(adminMe?.role);
+        if (role === null) {
+          throw new Error("Esta cuenta no tiene permisos administrativos.");
+        }
+        if (!isActive()) return;
         setAdminUserId(me?.id ?? "activo");
+        setAdminRole(role);
         setAdminSessionLabel(formatAdminSessionLabel(me));
-        setStats(statsData);
+        setActiveSection(getInitialSectionForRole(role));
+        try {
+          await loadInitialDataForRole(role, isActive);
+        } catch (err) {
+          if (isActive()) {
+            setErrorMessage(
+              err instanceof Error ? err.message : "No se pudieron cargar los datos iniciales.",
+            );
+          }
+        }
       } catch {
-        if (!active) return;
+        if (!isActive()) return;
         setAdminUserId(null);
+        setAdminRole(null);
         setAdminSessionLabel(null);
+        setActiveSection(null);
       } finally {
-        if (active) {
+        if (isActive()) {
           setCheckingSession(false);
         }
       }
@@ -135,19 +228,40 @@ export function AdminPortal({
         "POST",
         payload,
       );
+      let role: AdminRole | null = null;
       try {
-        const statsData = await callProxy<AdminStats>("admin/stats", "GET");
-        setStats(statsData);
+        const adminMe = await callProxy<{ role?: unknown } | null>("admin/me", "GET");
+        role = parseAdminRole(adminMe?.role);
       } catch {
+        role = null;
+      }
+      if (role === null) {
         await callProxy<unknown>("auth/logout", "POST").catch(() => undefined);
         setAdminUserId(null);
+        setAdminRole(null);
         setAdminSessionLabel(null);
+        setActiveSection(null);
+        setStats(null);
+        setCases([]);
+        setDsrList([]);
         setErrorMessage("Esta cuenta no tiene permisos administrativos.");
         return;
       }
       setAdminUserId(data.id ?? data.user?.id ?? "activo");
+      setAdminRole(role);
       setAdminSessionLabel(formatAdminSessionLabel(data.user ?? data, identifier));
+      setActiveSection(getInitialSectionForRole(role));
+      setStats(null);
+      setCases([]);
+      setDsrList([]);
       setStatusMessage("Sesión administrativa iniciada.");
+      try {
+        await loadInitialDataForRole(role, () => true);
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : "No se pudieron cargar los datos iniciales.",
+        );
+      }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "No se pudo iniciar sesión.");
     } finally {
@@ -165,9 +279,14 @@ export function AdminPortal({
       // Limpiamos el estado local aunque falle el cierre remoto.
     } finally {
       setAdminUserId(null);
+      setAdminRole(null);
       setAdminSessionLabel(null);
+      setActiveSection(null);
       setCases([]);
+      setCaseId("");
       setStats(null);
+      setDsrList([]);
+      setDsrId("");
       setStatusMessage("Sesión administrativa cerrada.");
       setLoadingAction(null);
     }
@@ -263,6 +382,464 @@ export function AdminPortal({
     }
   }
 
+  async function handleLoadDsr(silentStatus = false) {
+    setErrorMessage("");
+    if (!silentStatus) {
+      setStatusMessage("");
+    }
+    setLoadingAction("dsr-list");
+    try {
+      const data = await callProxy<
+        { requests?: DataSubjectRequestItem[] } | DataSubjectRequestItem[]
+      >("admin/data-subject-requests", "GET");
+      const list = Array.isArray(data) ? data : (data.requests ?? []);
+      setDsrList(list);
+      const firstOpen = list.find((item) => item.status === "OPEN");
+      if (firstOpen) {
+        setDsrId(firstOpen.id);
+      }
+      if (!silentStatus) {
+        setStatusMessage(`Solicitudes de habeas data cargadas: ${String(list.length)}`);
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "No se pudieron cargar las solicitudes de privacidad.",
+      );
+    } finally {
+      setLoadingAction(null);
+    }
+  }
+
+  async function handleProcessDsr(e: FormEvent) {
+    e.preventDefault();
+    setErrorMessage("");
+    setStatusMessage("");
+    setLoadingAction("dsr-process");
+    try {
+      const res = await callProxy<{ id: string; status: string; anonymizedOrders?: number }>(
+        `data-subject-requests/${encodeURIComponent(dsrId.trim())}/process`,
+        "POST",
+        { action: dsrAction },
+      );
+      await handleLoadDsr(true);
+      setStatusMessage(`Solicitud de habeas data actualizada: ${dsrStatusLabel(res.status)}`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "No se pudo procesar la solicitud de habeas data.",
+      );
+    } finally {
+      setLoadingAction(null);
+    }
+  }
+
+  function renderSection(section: AdminSectionId) {
+    if (!canAccessSection(adminRole, section)) {
+      return null;
+    }
+
+    if (section === "stats") {
+      return (
+        <section
+          key="stats"
+          id="admin-estadisticas"
+          data-testid="section-stats"
+          className="adm-card"
+        >
+          <h2 className="adm-card-title">
+            <BarChart3 size={20} aria-hidden="true" />
+            Estadísticas operativas
+          </h2>
+          <button
+            type="button"
+            className="adm-btn"
+            disabled={loadingAction !== null}
+            onClick={() => {
+              void handleLoadStats();
+            }}
+          >
+            {loadingAction === "stats" ? "Consultando..." : "Consultar estadísticas"}
+          </button>
+          {stats ? (
+            <div data-testid="admin-stats">
+              <div className="adm-stats-grid">
+                <div className="adm-stat-box">
+                  <div className="adm-stat-value">{stats.eligibleCouriers}</div>
+                  <div>Domiciliarios aprobados y disponibles</div>
+                </div>
+                <div className="adm-stat-box">
+                  <div className="adm-stat-value">{stats.openIncidents}</div>
+                  <div>Incidentes abiertos</div>
+                </div>
+                <div className="adm-stat-box">
+                  <div className="adm-stat-value">
+                    {stats.medianAcceptSeconds !== null
+                      ? `${String(stats.medianAcceptSeconds)} s`
+                      : "—"}
+                  </div>
+                  <div>Mediana de aceptación</div>
+                </div>
+              </div>
+              <div style={{ marginTop: "14px" }} data-testid="admin-stats-by-status">
+                <h3 style={{ margin: "0 0 8px", fontSize: "0.95rem" }}>Pedidos por estado</h3>
+                <ul className="adm-case-list">
+                  {Object.entries(stats.ordersByStatus).map(([statusKey, count]) => (
+                    <li key={statusKey} className="adm-case-item">
+                      <strong>{orderStatusLabel(statusKey)}</strong>: {count}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      );
+    }
+
+    if (section === "verification") {
+      return (
+        <section
+          key="verification"
+          id="admin-verificacion"
+          data-testid="section-verification"
+          className="adm-card"
+        >
+          <h2 className="adm-card-title">
+            <FileCheck2 size={20} aria-hidden="true" />
+            Bandeja de verificación de domiciliarios
+          </h2>
+          <button
+            type="button"
+            className="adm-btn"
+            disabled={loadingAction !== null}
+            onClick={() => {
+              void handleLoadCases();
+            }}
+          >
+            {loadingAction === "cases" ? "Cargando..." : "Cargar casos"}
+          </button>
+
+          {cases.length > 0 ? (
+            <ul data-testid="verification-cases-list" className="adm-case-list">
+              {cases.map((c) => {
+                const isSelected = caseId === c.id;
+                return (
+                  <li
+                    key={c.id}
+                    className="adm-case-item"
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "10px",
+                    }}
+                  >
+                    <span>
+                      Domiciliario: <strong>{c.courierName?.trim() || "Domiciliario"}</strong> ·
+                      Enviado: {formatBogotaDateTime(c.submittedAt)} — Estado:{" "}
+                      <strong>{verificationCaseStatusLabel(c.status)}</strong>
+                      {c.reason ? <span> — Motivo: {c.reason}</span> : null}
+                    </span>
+                    <button
+                      type="button"
+                      className="adm-btn"
+                      onClick={() => {
+                        setCaseId(c.id);
+                      }}
+                    >
+                      {isSelected ? "Seleccionado" : "Seleccionar"}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+
+          <form
+            onSubmit={(e) => {
+              void handleDecideCase(e);
+            }}
+            className="adm-form"
+            style={{ marginTop: "1rem" }}
+          >
+            <label className="adm-field">
+              Caso a decidir
+              {cases.length > 0 ? (
+                <select
+                  className="adm-select"
+                  name="caseId"
+                  value={caseId}
+                  onChange={(e) => {
+                    setCaseId(e.target.value);
+                  }}
+                  required
+                >
+                  {cases.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.courierName?.trim() || "Domiciliario"} ·{" "}
+                      {formatBogotaDateTime(c.submittedAt)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  className="adm-input"
+                  name="caseId"
+                  value={caseId}
+                  onChange={(e) => {
+                    setCaseId(e.target.value);
+                  }}
+                  placeholder="Carga los casos pendientes arriba"
+                  required
+                />
+              )}
+            </label>
+            <label className="adm-field">
+              Resultado
+              <select
+                className="adm-select"
+                name="outcome"
+                value={outcome}
+                onChange={(e) => {
+                  setOutcome(e.target.value as VerificationOutcome);
+                }}
+              >
+                <option value="APPROVED">{verificationOutcomeActionLabel("APPROVED")}</option>
+                <option value="REJECTED">{verificationOutcomeActionLabel("REJECTED")}</option>
+                <option value="NEEDS_CHANGES">
+                  {verificationOutcomeActionLabel("NEEDS_CHANGES")}
+                </option>
+              </select>
+            </label>
+            <label className="adm-field">
+              Código de motivo
+              <input
+                className="adm-input"
+                name="reasonCode"
+                value={reasonCode}
+                onChange={(e) => {
+                  setReasonCode(e.target.value);
+                }}
+                pattern="[A-Za-z0-9_]{1,64}"
+                required
+              />
+            </label>
+            <label className="adm-field">
+              Comentario
+              <input
+                className="adm-input"
+                name="comment"
+                maxLength={2000}
+                value={comment}
+                onChange={(e) => {
+                  setComment(e.target.value);
+                }}
+                required
+              />
+            </label>
+            <div>
+              <button type="submit" className="adm-btn" disabled={loadingAction !== null}>
+                {loadingAction === "decide" ? "Registrando..." : "Registrar decisión"}
+              </button>
+            </div>
+          </form>
+        </section>
+      );
+    }
+
+    if (section === "subscriptions") {
+      return (
+        <section
+          key="subscriptions"
+          id="admin-suscripciones"
+          data-testid="section-subscriptions"
+          className="adm-card"
+        >
+          <h2 className="adm-card-title">
+            <CreditCard size={20} aria-hidden="true" />
+            Reconocimiento de declaración de suscripción
+          </h2>
+          <p style={{ color: "var(--dg-text-muted)", fontSize: "0.9rem", marginTop: 0 }}>
+            DOMIGOO no procesa pagos electrónicos desde este panel. Aquí únicamente se reconoce una
+            declaración de transferencia o pago reportada por el restaurante.
+          </p>
+          <form
+            onSubmit={(e) => {
+              void handleAcknowledgeDeclaration(e);
+            }}
+            className="adm-form"
+          >
+            <label className="adm-field">
+              ID de declaración
+              <input
+                className="adm-input"
+                name="declarationId"
+                value={declarationId}
+                onChange={(e) => {
+                  setDeclarationId(e.target.value);
+                }}
+                required
+              />
+            </label>
+            <label className="adm-field">
+              Referencia o nota de verificación
+              <input
+                className="adm-input"
+                name="ackReference"
+                maxLength={200}
+                value={ackReference}
+                onChange={(e) => {
+                  setAckReference(e.target.value);
+                }}
+                required
+              />
+            </label>
+            <div>
+              <button type="submit" className="adm-btn" disabled={loadingAction !== null}>
+                {loadingAction === "ack" ? "Reconociendo..." : "Reconocer declaración de pago"}
+              </button>
+            </div>
+          </form>
+        </section>
+      );
+    }
+
+    return (
+      <section
+        key="privacy"
+        id="admin-privacidad"
+        data-testid="section-privacy"
+        className="adm-card"
+      >
+        <h2 className="adm-card-title">
+          <Lock size={20} aria-hidden="true" />
+          Privacidad y solicitudes de habeas data
+        </h2>
+        <p style={{ color: "var(--dg-text-muted)", fontSize: "0.9rem", marginTop: 0 }}>
+          Bandeja de solicitudes de derechos de privacidad. Desde aquí puedes consultar y procesar
+          solicitudes de acceso, corrección, supresión o revocatoria.
+        </p>
+        <button
+          type="button"
+          className="adm-btn"
+          disabled={loadingAction !== null}
+          onClick={() => {
+            void handleLoadDsr();
+          }}
+        >
+          {loadingAction === "dsr-list" ? "Cargando..." : "Cargar solicitudes"}
+        </button>
+
+        {dsrList.length > 0 ? (
+          <ul data-testid="dsr-list" className="adm-case-list">
+            {dsrList.map((item) => {
+              const isSelected = dsrId === item.id;
+              return (
+                <li
+                  key={item.id}
+                  className="adm-case-item"
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "10px",
+                  }}
+                >
+                  <span>
+                    Tipo: <strong>{dsrTypeLabel(item.type)}</strong> · Abierta:{" "}
+                    {formatBogotaDateTime(item.openedAt)} — Estado:{" "}
+                    <strong>{dsrStatusLabel(item.status)}</strong>
+                    {item.note ? <span> — Nota: {item.note}</span> : null}
+                  </span>
+                  {item.status === "OPEN" ? (
+                    <button
+                      type="button"
+                      className="adm-btn"
+                      onClick={() => {
+                        setDsrId(item.id);
+                      }}
+                    >
+                      {isSelected ? "Seleccionada" : "Seleccionar"}
+                    </button>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p
+            data-testid="dsr-empty"
+            style={{ color: "var(--dg-text-muted)", fontSize: "0.88rem", marginTop: "12px" }}
+          >
+            No hay solicitudes de habeas data pendientes en este momento.
+          </p>
+        )}
+
+        <form
+          onSubmit={(e) => {
+            void handleProcessDsr(e);
+          }}
+          className="adm-form"
+          style={{ marginTop: "1rem" }}
+        >
+          <label className="adm-field">
+            Solicitud a procesar
+            {dsrList.some((item) => item.status === "OPEN") ? (
+              <select
+                className="adm-select"
+                name="dsrId"
+                value={dsrId}
+                onChange={(e) => {
+                  setDsrId(e.target.value);
+                }}
+                required
+              >
+                {dsrList
+                  .filter((item) => item.status === "OPEN")
+                  .map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {dsrTypeLabel(item.type)} · {formatBogotaDateTime(item.openedAt)}
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <input
+                className="adm-input"
+                name="dsrId"
+                value={dsrId}
+                onChange={(e) => {
+                  setDsrId(e.target.value);
+                }}
+                placeholder="Carga las solicitudes abiertas arriba"
+                required
+              />
+            )}
+          </label>
+          <label className="adm-field">
+            Acción
+            <select
+              className="adm-select"
+              name="dsrAction"
+              value={dsrAction}
+              onChange={(e) => {
+                setDsrAction(e.target.value as DataSubjectRequestAction);
+              }}
+            >
+              <option value="COMPLETE">{dsrActionLabel("COMPLETE")}</option>
+              <option value="DENY">{dsrActionLabel("DENY")}</option>
+            </select>
+          </label>
+          <div>
+            <button type="submit" className="adm-btn" disabled={loadingAction !== null}>
+              {loadingAction === "dsr-process" ? "Procesando..." : "Procesar solicitud"}
+            </button>
+          </div>
+        </form>
+      </section>
+    );
+  }
+
   return (
     <div className="adm-shell">
       <header className="adm-topbar">
@@ -281,7 +858,7 @@ export function AdminPortal({
             </span>
           </div>
           <span style={{ color: "#C0C6D4", fontSize: "0.85rem" }}>
-            Verificación documental, suscripciones y operación
+            Verificación documental, suscripciones, privacidad y operación
           </span>
         </div>
       </header>
@@ -290,27 +867,36 @@ export function AdminPortal({
         <nav className="adm-sidebar" aria-label="Secciones administrativas">
           <a href="#admin-ingreso" className="adm-nav-item">
             <LogIn size={18} aria-hidden="true" />
-            1. Ingreso
+            Ingreso
           </a>
-          {adminUserId ? (
-            <>
-              <a href="#admin-verificacion" className="adm-nav-item">
-                <FileCheck2 size={18} aria-hidden="true" />
-                2. Verificación
-              </a>
-              <a href="#admin-suscripciones" className="adm-nav-item">
-                <CreditCard size={18} aria-hidden="true" />
-                3. Suscripciones
-              </a>
-              <a href="#admin-estadisticas" className="adm-nav-item">
-                <BarChart3 size={18} aria-hidden="true" />
-                4. Estadísticas
-              </a>
-            </>
-          ) : null}
+          {isAuthenticatedAdmin
+            ? allowedSections.map((sectionId) => {
+                const meta = ADMIN_SECTION_META[sectionId];
+                const isActive = activeSection === sectionId;
+                return (
+                  <a
+                    key={sectionId}
+                    href={`#${meta.anchor}`}
+                    data-testid={`nav-${sectionId}`}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`adm-nav-item${isActive ? " adm-nav-item--active" : ""}`}
+                    onClick={() => {
+                      setActiveSection(sectionId);
+                    }}
+                  >
+                    {sectionIcon(sectionId)}
+                    {meta.navLabel}
+                  </a>
+                );
+              })
+            : null}
         </nav>
 
-        <main className="adm-content">
+        <main
+          className="adm-content"
+          data-admin-role={adminRole ?? undefined}
+          data-active-section={activeSection ?? undefined}
+        >
           {statusMessage ? (
             <div role="status" className="adm-alert adm-alert--success">
               {statusMessage}
@@ -326,14 +912,14 @@ export function AdminPortal({
           <section id="admin-ingreso" className="adm-card">
             <h1 className="adm-card-title" style={{ fontSize: "1.25rem" }}>
               <LogIn size={20} aria-hidden="true" />
-              1. Ingreso administrativo
+              Ingreso administrativo
             </h1>
             {checkingSession ? (
               <p style={{ color: "var(--dg-text-muted)", fontSize: "0.9rem", marginTop: 0 }}>
                 Verificando sesión administrativa...
               </p>
             ) : null}
-            {adminUserId ? (
+            {isAuthenticatedAdmin ? (
               <div
                 data-testid="admin-session"
                 className="adm-alert adm-alert--success"
@@ -345,7 +931,14 @@ export function AdminPortal({
                   gap: "12px",
                 }}
               >
-                <span>{adminSessionLabel ?? "Sesión activa"}</span>
+                <div
+                  style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}
+                >
+                  <span>{adminSessionLabel ?? "Sesión activa"}</span>
+                  <span data-testid="admin-role-badge" className="adm-role-pill">
+                    {adminRoleLabel(adminRole)}
+                  </span>
+                </div>
                 <button
                   type="button"
                   className="adm-btn"
@@ -357,296 +950,53 @@ export function AdminPortal({
                   {loadingAction === "logout" ? "Cerrando..." : "Cerrar sesión"}
                 </button>
               </div>
-            ) : null}
-            <form
-              onSubmit={(e) => {
-                void handleLogin(e);
-              }}
-              className="adm-form"
-            >
-              <label className="adm-field">
-                Correo o teléfono (+57...)
-                <input
-                  className="adm-input"
-                  name="identifier"
-                  value={identifier}
-                  onChange={(e) => {
-                    setIdentifier(e.target.value);
-                  }}
-                  placeholder="admin@ejemplo.com o +573001112233"
-                  required
-                />
-              </label>
-              <label className="adm-field">
-                Contraseña
-                <input
-                  className="adm-input"
-                  name="password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                  }}
-                  required
-                />
-              </label>
-              <div>
-                <button
-                  type="submit"
-                  className="adm-btn"
-                  disabled={checkingSession || loadingAction !== null}
-                >
-                  {loadingAction === "login" ? "Entrando..." : "Entrar"}
-                </button>
-              </div>
-            </form>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  void handleLogin(e);
+                }}
+                className="adm-form"
+              >
+                <label className="adm-field">
+                  Correo o teléfono (+57...)
+                  <input
+                    className="adm-input"
+                    name="identifier"
+                    value={identifier}
+                    onChange={(e) => {
+                      setIdentifier(e.target.value);
+                    }}
+                    placeholder="admin@ejemplo.com o +573001112233"
+                    required
+                  />
+                </label>
+                <label className="adm-field">
+                  Contraseña
+                  <input
+                    className="adm-input"
+                    name="password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                    }}
+                    required
+                  />
+                </label>
+                <div>
+                  <button
+                    type="submit"
+                    className="adm-btn"
+                    disabled={checkingSession || loadingAction !== null}
+                  >
+                    {loadingAction === "login" ? "Entrando..." : "Entrar"}
+                  </button>
+                </div>
+              </form>
+            )}
           </section>
 
-          {adminUserId ? (
-            <>
-              <section id="admin-verificacion" className="adm-card">
-                <h2 className="adm-card-title">
-                  <FileCheck2 size={20} aria-hidden="true" />
-                  2. Bandeja de verificación de domiciliarios
-                </h2>
-                <button
-                  type="button"
-                  className="adm-btn"
-                  disabled={loadingAction !== null}
-                  onClick={() => {
-                    void handleLoadCases();
-                  }}
-                >
-                  {loadingAction === "cases" ? "Cargando..." : "Cargar casos"}
-                </button>
-
-                {cases.length > 0 ? (
-                  <ul data-testid="verification-cases-list" className="adm-case-list">
-                    {cases.map((c) => {
-                      const isSelected = caseId === c.id;
-                      return (
-                        <li
-                          key={c.id}
-                          className="adm-case-item"
-                          style={{
-                            display: "flex",
-                            flexWrap: "wrap",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: "10px",
-                          }}
-                        >
-                          <span>
-                            Domiciliario: <strong>{c.courierName?.trim() || "Domiciliario"}</strong>{" "}
-                            · Enviado: {formatBogotaDateTime(c.submittedAt)} — Estado:{" "}
-                            <strong>{verificationCaseStatusLabel(c.status)}</strong>
-                            {c.reason ? <span> — Motivo: {c.reason}</span> : null}
-                          </span>
-                          <button
-                            type="button"
-                            className="adm-btn"
-                            onClick={() => {
-                              setCaseId(c.id);
-                            }}
-                          >
-                            {isSelected ? "Seleccionado" : "Seleccionar"}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : null}
-
-                <form
-                  onSubmit={(e) => {
-                    void handleDecideCase(e);
-                  }}
-                  className="adm-form"
-                  style={{ marginTop: "1rem" }}
-                >
-                  <label className="adm-field">
-                    Caso a decidir
-                    {cases.length > 0 ? (
-                      <select
-                        className="adm-select"
-                        name="caseId"
-                        value={caseId}
-                        onChange={(e) => {
-                          setCaseId(e.target.value);
-                        }}
-                        required
-                      >
-                        {cases.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.courierName?.trim() || "Domiciliario"} ·{" "}
-                            {formatBogotaDateTime(c.submittedAt)}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        className="adm-input"
-                        name="caseId"
-                        value={caseId}
-                        onChange={(e) => {
-                          setCaseId(e.target.value);
-                        }}
-                        placeholder="Carga los casos pendientes arriba"
-                        required
-                      />
-                    )}
-                  </label>
-                  <label className="adm-field">
-                    Resultado
-                    <select
-                      className="adm-select"
-                      name="outcome"
-                      value={outcome}
-                      onChange={(e) => {
-                        setOutcome(e.target.value as VerificationOutcome);
-                      }}
-                    >
-                      <option value="APPROVED">{verificationOutcomeActionLabel("APPROVED")}</option>
-                      <option value="REJECTED">{verificationOutcomeActionLabel("REJECTED")}</option>
-                      <option value="NEEDS_CHANGES">
-                        {verificationOutcomeActionLabel("NEEDS_CHANGES")}
-                      </option>
-                    </select>
-                  </label>
-                  <label className="adm-field">
-                    Código de motivo
-                    <input
-                      className="adm-input"
-                      name="reasonCode"
-                      value={reasonCode}
-                      onChange={(e) => {
-                        setReasonCode(e.target.value);
-                      }}
-                      pattern="[A-Za-z0-9_]{1,64}"
-                      required
-                    />
-                  </label>
-                  <label className="adm-field">
-                    Comentario
-                    <input
-                      className="adm-input"
-                      name="comment"
-                      maxLength={2000}
-                      value={comment}
-                      onChange={(e) => {
-                        setComment(e.target.value);
-                      }}
-                      required
-                    />
-                  </label>
-                  <div>
-                    <button type="submit" className="adm-btn" disabled={loadingAction !== null}>
-                      {loadingAction === "decide" ? "Registrando..." : "Registrar decisión"}
-                    </button>
-                  </div>
-                </form>
-              </section>
-
-              <section id="admin-suscripciones" className="adm-card">
-                <h2 className="adm-card-title">
-                  <CreditCard size={20} aria-hidden="true" />
-                  3. Reconocimiento de declaración de suscripción
-                </h2>
-                <p style={{ color: "var(--dg-text-muted)", fontSize: "0.9rem", marginTop: 0 }}>
-                  DOMIGOO no procesa pagos electrónicos desde este panel. Aquí únicamente se
-                  reconoce una declaración de transferencia o pago reportada por el restaurante.
-                </p>
-                <form
-                  onSubmit={(e) => {
-                    void handleAcknowledgeDeclaration(e);
-                  }}
-                  className="adm-form"
-                >
-                  <label className="adm-field">
-                    ID de declaración
-                    <input
-                      className="adm-input"
-                      name="declarationId"
-                      value={declarationId}
-                      onChange={(e) => {
-                        setDeclarationId(e.target.value);
-                      }}
-                      required
-                    />
-                  </label>
-                  <label className="adm-field">
-                    Referencia o nota de verificación
-                    <input
-                      className="adm-input"
-                      name="ackReference"
-                      maxLength={200}
-                      value={ackReference}
-                      onChange={(e) => {
-                        setAckReference(e.target.value);
-                      }}
-                      required
-                    />
-                  </label>
-                  <div>
-                    <button type="submit" className="adm-btn" disabled={loadingAction !== null}>
-                      {loadingAction === "ack"
-                        ? "Reconociendo..."
-                        : "Reconocer declaración de pago"}
-                    </button>
-                  </div>
-                </form>
-              </section>
-
-              <section id="admin-estadisticas" className="adm-card">
-                <h2 className="adm-card-title">
-                  <BarChart3 size={20} aria-hidden="true" />
-                  4. Estadísticas operativas
-                </h2>
-                <button
-                  type="button"
-                  className="adm-btn"
-                  disabled={loadingAction !== null}
-                  onClick={() => {
-                    void handleLoadStats();
-                  }}
-                >
-                  {loadingAction === "stats" ? "Consultando..." : "Consultar estadísticas"}
-                </button>
-                {stats ? (
-                  <div data-testid="admin-stats">
-                    <div className="adm-stats-grid">
-                      <div className="adm-stat-box">
-                        <div className="adm-stat-value">{stats.eligibleCouriers}</div>
-                        <div>Domiciliarios aprobados y disponibles</div>
-                      </div>
-                      <div className="adm-stat-box">
-                        <div className="adm-stat-value">{stats.openIncidents}</div>
-                        <div>Incidentes abiertos</div>
-                      </div>
-                      <div className="adm-stat-box">
-                        <div className="adm-stat-value">
-                          {stats.medianAcceptSeconds !== null
-                            ? `${String(stats.medianAcceptSeconds)} s`
-                            : "—"}
-                        </div>
-                        <div>Mediana de aceptación</div>
-                      </div>
-                    </div>
-                    <div style={{ marginTop: "14px" }} data-testid="admin-stats-by-status">
-                      <h3 style={{ margin: "0 0 8px", fontSize: "0.95rem" }}>Pedidos por estado</h3>
-                      <ul className="adm-case-list">
-                        {Object.entries(stats.ordersByStatus).map(([statusKey, count]) => (
-                          <li key={statusKey} className="adm-case-item">
-                            <strong>{orderStatusLabel(statusKey)}</strong>: {count}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                ) : null}
-              </section>
-            </>
-          ) : null}
+          {isAuthenticatedAdmin ? allowedSections.map((section) => renderSection(section)) : null}
         </main>
       </div>
     </div>
