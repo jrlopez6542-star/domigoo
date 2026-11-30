@@ -67,6 +67,24 @@ function isAllowedWebProxyPath(segments: string[], method: string): boolean {
       return ID_SEGMENT.test(id);
     }
   }
+  // Forma exacta con dos segmentos de id (ORDEN 029): WhatsApp público por sucursal.
+  if (segments.length === 5) {
+    const [collection, restaurantId, subcollection, branchId, action] = segments as [
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    if (
+      method === "PATCH" &&
+      collection === "restaurants" &&
+      subcollection === "branches" &&
+      action === "public-phone"
+    ) {
+      return ID_SEGMENT.test(restaurantId) && ID_SEGMENT.test(branchId);
+    }
+  }
   return ALLOWED_PREFIXES.some(
     (prefix) =>
       joined === prefix || joined.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`),

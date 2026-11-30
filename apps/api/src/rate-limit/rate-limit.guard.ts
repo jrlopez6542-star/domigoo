@@ -77,24 +77,34 @@ function safeEquals(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
+export function normalizeRateLimitPath(rawPath: string): string {
+  const withoutQuery = rawPath.split(/[?#]/, 1)[0] ?? "";
+  const withoutTrailing = withoutQuery.replace(/\/+$/, "");
+  return (withoutTrailing === "" ? "/" : withoutTrailing).toLowerCase();
+}
+
 export function resolvePolicy(
   path: string,
   method: string,
 ): { bucket: string; limit: number; windowMs: number } | null {
+  const normalizedPath = normalizeRateLimitPath(path);
   const windowSeconds = readPositiveInt(
     process.env["RATE_LIMIT_WINDOW_SECONDS"],
     DEFAULT_WINDOW_SECONDS,
   );
   const windowMs = windowSeconds * 1000;
 
-  if (method === "POST" && (path === "/v1/auth/login" || path === "/v1/auth/register")) {
+  if (
+    method === "POST" &&
+    (normalizedPath === "/v1/auth/login" || normalizedPath === "/v1/auth/register")
+  ) {
     const limit = readPositiveInt(process.env["RATE_LIMIT_AUTH_MAX"], DEFAULT_AUTH_MAX);
     return { bucket: "auth", limit, windowMs };
   }
 
   if (
-    (method === "GET" && path === "/v1/auth/me") ||
-    (method === "POST" && path === "/v1/auth/logout")
+    (method === "GET" && normalizedPath === "/v1/auth/me") ||
+    (method === "POST" && normalizedPath === "/v1/auth/logout")
   ) {
     const limit = readPositiveInt(
       process.env["RATE_LIMIT_AUTH_SESSION_MAX"],
@@ -103,28 +113,31 @@ export function resolvePolicy(
     return { bucket: "auth_session", limit, windowMs };
   }
 
-  if (method === "GET" && /^\/v1\/tracking\/[^/]+$/.test(path)) {
+  if (method === "GET" && /^\/v1\/tracking\/[^/]+$/.test(normalizedPath)) {
     const limit = readPositiveInt(process.env["RATE_LIMIT_TRACKING_MAX"], DEFAULT_TRACKING_MAX);
     return { bucket: "tracking", limit, windowMs };
   }
 
-  if (method === "POST" && (path === "/v1/orders" || /^\/v1\/orders\/[^/]+\/publish$/.test(path))) {
+  if (
+    method === "POST" &&
+    (normalizedPath === "/v1/orders" || /^\/v1\/orders\/[^/]+\/publish$/.test(normalizedPath))
+  ) {
     const limit = readPositiveInt(process.env["RATE_LIMIT_ORDERS_MAX"], DEFAULT_ORDERS_MAX);
     return { bucket: "orders", limit, windowMs };
   }
 
   if (
     method === "POST" &&
-    (path === "/v1/couriers/me/documents" ||
-      path === "/v1/data-subject-requests" ||
-      /^\/v1\/courier-invitations\/[^/]+\/accept$/.test(path) ||
-      /^\/v1\/orders\/[^/]+\/(pickup-pin|delivery-pin)$/.test(path))
+    (normalizedPath === "/v1/couriers/me/documents" ||
+      normalizedPath === "/v1/data-subject-requests" ||
+      /^\/v1\/courier-invitations\/[^/]+\/accept$/.test(normalizedPath) ||
+      /^\/v1\/orders\/[^/]+\/(pickup-pin|delivery-pin)$/.test(normalizedPath))
   ) {
     const limit = readPositiveInt(process.env["RATE_LIMIT_SENSITIVE_MAX"], DEFAULT_SENSITIVE_MAX);
     return { bucket: "sensitive", limit, windowMs };
   }
 
-  if (method === "GET" && path === "/v1/public/restaurants") {
+  if (method === "GET" && normalizedPath === "/v1/public/restaurants") {
     const limit = readPositiveInt(
       process.env["RATE_LIMIT_PUBLIC_DIRECTORY_MAX"],
       DEFAULT_PUBLIC_DIRECTORY_MAX,

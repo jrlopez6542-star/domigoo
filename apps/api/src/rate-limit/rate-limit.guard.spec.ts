@@ -141,4 +141,34 @@ describe("resolvePolicy", () => {
     expect(resolvePolicy("/v1/public/restaurants", "POST")).toBeNull();
     expect(resolvePolicy("/v1/public/restaurants/abc", "GET")).toBeNull();
   });
+
+  it("normaliza barras finales, mayúsculas y query string para todas las políticas", () => {
+    delete process.env["RATE_LIMIT_PUBLIC_DIRECTORY_MAX"];
+    delete process.env["RATE_LIMIT_TRACKING_MAX"];
+    delete process.env["RATE_LIMIT_ORDERS_MAX"];
+
+    // public_directory
+    expect(resolvePolicy("/v1/public/restaurants/", "GET")?.bucket).toBe("public_directory");
+    expect(resolvePolicy("/v1/public/restaurants///", "GET")?.bucket).toBe("public_directory");
+    expect(resolvePolicy("/V1/PUBLIC/RESTAURANTS", "GET")?.bucket).toBe("public_directory");
+    expect(resolvePolicy("/V1/Public/Restaurants/?q=asados", "GET")?.bucket).toBe(
+      "public_directory",
+    );
+
+    // auth y auth_session
+    expect(resolvePolicy("/V1/AUTH/LOGIN/", "POST")?.bucket).toBe("auth");
+    expect(resolvePolicy("/v1/auth/register///", "POST")?.bucket).toBe("auth");
+    expect(resolvePolicy("/V1/AUTH/ME/", "GET")?.bucket).toBe("auth_session");
+    expect(resolvePolicy("/V1/AUTH/LOGOUT///", "POST")?.bucket).toBe("auth_session");
+
+    // tracking, orders y sensitive
+    expect(resolvePolicy("/V1/TRACKING/AbC123/", "GET")?.bucket).toBe("tracking");
+    expect(resolvePolicy("/V1/ORDERS/", "POST")?.bucket).toBe("orders");
+    expect(resolvePolicy("/V1/ORDERS/ord-123/PUBLISH/", "POST")?.bucket).toBe("orders");
+    expect(resolvePolicy("/V1/COURIERS/ME/DOCUMENTS/", "POST")?.bucket).toBe("sensitive");
+    expect(resolvePolicy("/V1/COURIER-INVITATIONS/tok-1/ACCEPT/", "POST")?.bucket).toBe(
+      "sensitive",
+    );
+    expect(resolvePolicy("/V1/ORDERS/ord-123/DELIVERY-PIN/", "POST")?.bucket).toBe("sensitive");
+  });
 });

@@ -437,6 +437,32 @@ describe("ORDEN 028 — Directorio público de restaurantes y WhatsApp (PostGIS)
         expect.objectContaining({
           id: restA.branchId,
           publicPhone: "+573004445566",
+          membershipRole: "OWNER",
+        }),
+      ]);
+
+      // MANAGER y OPERATOR reciben únicamente su propio membershipRole en GET /v1/branches/mine
+      const managerMine = await request(server())
+        .get("/v1/branches/mine")
+        .set("Cookie", managerA.cookie)
+        .expect(200);
+      expect(record(managerMine.body)["branches"]).toEqual([
+        expect.objectContaining({
+          id: restA.branchId,
+          publicPhone: "+573004445566",
+          membershipRole: "MANAGER",
+        }),
+      ]);
+
+      const operatorMine = await request(server())
+        .get("/v1/branches/mine")
+        .set("Cookie", operatorA.cookie)
+        .expect(200);
+      expect(record(operatorMine.body)["branches"]).toEqual([
+        expect.objectContaining({
+          id: restA.branchId,
+          publicPhone: "+573004445566",
+          membershipRole: "OPERATOR",
         }),
       ]);
 
@@ -616,7 +642,7 @@ describe("ORDEN 028 — Directorio público de restaurantes y WhatsApp (PostGIS)
     }
   });
 
-  it("5) rate limit en GET /v1/public/restaurants responde 429 con Retry-After", async () => {
+  it("5) rate limit en GET /v1/public/restaurants responde 429 con Retry-After incluso con barra final o mayúsculas", async () => {
     const previousMax = process.env["RATE_LIMIT_PUBLIC_DIRECTORY_MAX"];
     process.env["RATE_LIMIT_PUBLIC_DIRECTORY_MAX"] = "3";
     try {
@@ -633,6 +659,16 @@ describe("ORDEN 028 — Directorio público de restaurantes y WhatsApp (PostGIS)
         .expect(429);
       expect(blocked.headers["retry-after"]).toBeDefined();
       expect(record(blocked.body)["message"]).toBe("Demasiadas solicitudes. Intenta más tarde.");
+
+      // ORDEN 029 ítem 7: barra final y mayúsculas no evaden el límite
+      await request(server())
+        .get("/v1/public/restaurants/")
+        .set("X-Forwarded-For", clientIp)
+        .expect(429);
+      await request(server())
+        .get("/V1/PUBLIC/RESTAURANTS")
+        .set("X-Forwarded-For", clientIp)
+        .expect(429);
     } finally {
       if (previousMax === undefined) {
         delete process.env["RATE_LIMIT_PUBLIC_DIRECTORY_MAX"];

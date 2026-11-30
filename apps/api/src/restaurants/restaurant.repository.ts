@@ -25,6 +25,7 @@ export type MyBranchItem = {
   name: string;
   addressLine: string;
   publicPhone: string | null;
+  membershipRole: "OWNER" | "MANAGER" | "OPERATOR";
   status: string;
   hours: MyBranchHourItem[];
 };
@@ -367,6 +368,7 @@ export class RestaurantRepository {
          b.name,
          b."addressLine",
          b."publicPhone",
+         m.role::text AS "membershipRole",
          b.status::text AS status,
          COALESCE(
            (

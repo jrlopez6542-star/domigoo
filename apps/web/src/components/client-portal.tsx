@@ -22,6 +22,13 @@ import {
   ROLE_BASE_PATH,
   setStoredActiveRole,
 } from "@/lib/role-session";
+import {
+  fetchPublicDirectoryPage,
+  PUBLIC_DIRECTORY_PAGE_SIZE,
+  resolvePublicDirectoryError,
+  type PublicRestaurantItem,
+} from "@/lib/public-directory";
+import { PublicRestaurantDirectoryView } from "@/lib/public-directory-views";
 import { RoleAuthCard, type SessionUser } from "./role-auth-card";
 import { RolePanelShell, type RoleNavItem } from "./role-panel-shell";
 
@@ -416,6 +423,69 @@ export function ClientHomeScreen() {
 }
 
 export function ClientPedirScreen() {
+  const [searchInput, setSearchInput] = useState("");
+  const [activeQuery, setActiveQuery] = useState("");
+  const [items, setItems] = useState<PublicRestaurantItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+
+  const loadDirectory = useCallback(async (queryText: string, offset: number, append: boolean) => {
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
+    }
+    setErrorMessage("");
+    try {
+      const page = await fetchPublicDirectoryPage({
+        q: queryText,
+        limit: PUBLIC_DIRECTORY_PAGE_SIZE,
+        offset,
+      });
+      setTotal(page.total);
+      setItems((prev) => (append ? [...prev, ...page.items] : page.items));
+    } catch (err) {
+      setErrorMessage(resolvePublicDirectoryError(err));
+      if (!append) {
+        setItems([]);
+        setTotal(0);
+      }
+    } finally {
+      if (append) {
+        setLoadingMore(false);
+      } else {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDirectory("", 0, false);
+  }, [loadDirectory]);
+
+  function handleSearchSubmit(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = searchInput.trim();
+    setActiveQuery(trimmed);
+    void loadDirectory(trimmed, 0, false);
+  }
+
+  function handleClearSearch() {
+    setSearchInput("");
+    setActiveQuery("");
+    void loadDirectory("", 0, false);
+  }
+
+  function handleRetry() {
+    void loadDirectory(activeQuery, 0, false);
+  }
+
+  function handleLoadMore() {
+    void loadDirectory(activeQuery, items.length, true);
+  }
+
   return (
     <div className="dg-stack" data-testid="cliente-pedir-screen">
       <section className="dg-card" aria-labelledby="client-pedir-title">
@@ -449,6 +519,21 @@ export function ClientPedirScreen() {
           </Link>
         </div>
       </section>
+
+      <PublicRestaurantDirectoryView
+        searchInput={searchInput}
+        activeQuery={activeQuery}
+        items={items}
+        total={total}
+        loading={loading}
+        loadingMore={loadingMore}
+        errorMessage={errorMessage}
+        onSearchInputChange={setSearchInput}
+        onSearchSubmit={handleSearchSubmit}
+        onClearSearch={handleClearSearch}
+        onRetry={handleRetry}
+        onLoadMore={handleLoadMore}
+      />
     </div>
   );
 }
