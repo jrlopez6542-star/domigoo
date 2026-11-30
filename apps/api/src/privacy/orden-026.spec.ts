@@ -44,14 +44,11 @@ describe("Misión 026 — Endurecimiento de seguridad D19 (API)", () => {
     } as unknown as PrivacyRepository);
 
     await expect(
-      controller.publish(
-        {
-          kind: "TERMS",
-          version: "2026-version-muy-larga-12345",
-          content: "Texto legal de prueba",
-        },
-        { adminRole: "SUPERADMIN" } as never,
-      ),
+      controller.publish({
+        kind: "TERMS",
+        version: "2026-version-muy-larga-12345",
+        content: "Texto legal de prueba",
+      }),
     ).rejects.toMatchObject({ status: 422 });
     expect(insertCalled).toBe(false);
   });

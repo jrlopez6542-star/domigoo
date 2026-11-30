@@ -1,6 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import { Database } from "../database.js";
 import { redactDiff } from "../audit/redact-diff.js";
+import { hasAllowedAdminRole, type PlatformRole } from "../identity/admin-roles.js";
+
+const INCIDENT_ADMIN_ROLES: readonly PlatformRole[] = ["SUPERADMIN", "OPERATIONS"];
 
 const INCIDENT_TYPES = new Set([
   "COURIER_NO_SHOW",
@@ -100,7 +103,7 @@ export class IncidentsRepository {
           `SELECT role::text AS role FROM admin_profiles WHERE "userId" = $1`,
           [input.userId],
         );
-        if (adminQ.rows[0] === undefined) {
+        if (!hasAllowedAdminRole(adminQ.rows[0]?.role, INCIDENT_ADMIN_ROLES)) {
           await client.query("ROLLBACK");
           return "forbidden";
         }
@@ -157,7 +160,7 @@ export class IncidentsRepository {
     }
   }
 
-  async getIncident(id: string, userId: string): Promise<IncidentView | "missing"> {
+  async getIncident(id: string, userId: string): Promise<IncidentView | "missing" | "forbidden"> {
     const res = await this.database.pool.query<{
       id: string;
       orderId: string | null;
@@ -182,9 +185,9 @@ export class IncidentsRepository {
       return "missing";
     }
 
-    const canSee = await this.canViewIncident(inc, userId);
-    if (!canSee) {
-      return "missing";
+    const access = await this.checkIncidentViewAccess(inc, userId);
+    if (access !== "ok") {
+      return access;
     }
 
     const evRes = await this.database.pool.query<{
@@ -226,10 +229,10 @@ export class IncidentsRepository {
     id: string,
     userId: string,
     comment: string,
-  ): Promise<{ id: string; incidentId: string } | "missing"> {
+  ): Promise<{ id: string; incidentId: string } | "missing" | "forbidden"> {
     const inc = await this.getIncident(id, userId);
-    if (inc === "missing") {
-      return "missing";
+    if (inc === "missing" || inc === "forbidden") {
+      return inc;
     }
     const inserted = await this.database.pool.query<{ id: string }>(
       `INSERT INTO incident_events (id, "incidentId", "actorId", kind, payload, "createdAt")
@@ -257,8 +260,7 @@ export class IncidentsRepository {
       `SELECT role::text AS role FROM admin_profiles WHERE "userId" = $1`,
       [userId],
     );
-    const role = adminQ.rows[0]?.role;
-    if (role !== "SUPERADMIN" && role !== "OPERATIONS") {
+    if (!hasAllowedAdminRole(adminQ.rows[0]?.role, INCIDENT_ADMIN_ROLES)) {
       return "forbidden";
     }
 
@@ -328,18 +330,21 @@ export class IncidentsRepository {
       [userId],
     );
     const role = adminQ.rows[0]?.role;
-    if (role === "SUPERADMIN" || role === "OPERATIONS") {
+    if (hasAllowedAdminRole(role, INCIDENT_ADMIN_ROLES)) {
       return "ok";
+    }
+    if (role !== undefined) {
+      return "forbidden";
     }
     return "missing";
   }
 
-  private async canViewIncident(
+  private async checkIncidentViewAccess(
     inc: { reporterId: string; restaurantId: string | null; courierId: string | null },
     userId: string,
-  ): Promise<boolean> {
+  ): Promise<"ok" | "missing" | "forbidden"> {
     if (inc.reporterId === userId) {
-      return true;
+      return "ok";
     }
     if (inc.restaurantId !== null) {
       const m = await this.database.pool.query<{ id: string }>(
@@ -348,7 +353,7 @@ export class IncidentsRepository {
         [inc.restaurantId, userId],
       );
       if (m.rows[0] !== undefined) {
-        return true;
+        return "ok";
       }
     }
     if (inc.courierId !== null) {
@@ -357,13 +362,20 @@ export class IncidentsRepository {
         [inc.courierId, userId],
       );
       if (c.rows[0] !== undefined) {
-        return true;
+        return "ok";
       }
     }
     const a = await this.database.pool.query<{ role: string }>(
       `SELECT role::text AS role FROM admin_profiles WHERE "userId" = $1`,
       [userId],
     );
-    return a.rows[0] !== undefined;
+    const role = a.rows[0]?.role;
+    if (hasAllowedAdminRole(role, INCIDENT_ADMIN_ROLES)) {
+      return "ok";
+    }
+    if (role !== undefined) {
+      return "forbidden";
+    }
+    return "missing";
   }
 }

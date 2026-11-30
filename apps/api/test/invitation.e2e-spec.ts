@@ -11,6 +11,7 @@ import { resetLoginThrottle } from "../src/identity/login-throttle.js";
 import { setupOpenApi } from "../src/openapi.js";
 import { migrateDatabase } from "./migrate.js";
 import { resetDatabase } from "./reset-db.js";
+import { registerSetupSuperadmin } from "./setup-superadmin.js";
 
 const databaseUrl =
   process.env["DATABASE_URL"] ?? "postgresql://domigoo:domigoo@127.0.0.1:5432/domigoo";
@@ -103,9 +104,14 @@ describe("invitación de domiciliario", () => {
       .send({})
       .expect(404);
 
+    const setupSuperadmin = await registerSetupSuperadmin(
+      server(),
+      databaseUrl,
+      "superadmin-invitacion-1@example.invalid",
+    );
     const published = await request(server())
       .post("/v1/legal-documents")
-      .set("Authorization", `Bearer ${admin}`)
+      .set("Authorization", `Bearer ${setupSuperadmin}`)
       .send({
         kind: "DOCUMENT_PROCESSING",
         version: "2026-01",
@@ -183,9 +189,14 @@ describe("invitación de domiciliario", () => {
       [adminUser.rows[0]?.id],
     );
     await pool.end();
+    const setupSuperadmin = await registerSetupSuperadmin(
+      server(),
+      databaseUrl,
+      "superadmin-invitacion-2@example.invalid",
+    );
     const published = await request(server())
       .post("/v1/legal-documents")
-      .set("Authorization", `Bearer ${admin}`)
+      .set("Authorization", `Bearer ${setupSuperadmin}`)
       .send({ kind: "DOCUMENT_PROCESSING", version: "2026-02", content: "Texto sintetico" })
       .expect(201);
     await grantDocuments(guest, String(record(published.body)["id"]));

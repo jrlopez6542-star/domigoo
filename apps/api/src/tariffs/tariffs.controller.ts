@@ -4,13 +4,12 @@ import {
   HttpException,
   NotFoundException,
   Post,
-  Req,
   UseGuards,
 } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { validateTocancipaCoverage } from "../geo/tocancipa-coverage.js";
-import { denyReviewer } from "../identity/admin-roles.js";
-import { AdminGuard, type AdminRequest } from "../identity/admin.guard.js";
+import { AdminRoles } from "../identity/admin-roles.js";
+import { AdminGuard } from "../identity/admin.guard.js";
 import { SessionGuard } from "../identity/session.guard.js";
 import { isValidZonePolygonWkt } from "./polygon-wkt.js";
 import { TariffRepository, type TariffQuote } from "./tariff.repository.js";
@@ -50,16 +49,13 @@ export class TariffQuoteController {
 @ApiTags("tarifas")
 @Controller("v1/admin/tariffs")
 @UseGuards(AdminGuard)
+@AdminRoles("SUPERADMIN", "OPERATIONS")
 export class TariffsController {
   constructor(private readonly tariffs: TariffRepository) {}
 
   @Post("versions")
   @ApiOperation({ summary: "Crea una versión de tarifa en borrador" })
-  async createVersion(
-    @Body() body: unknown,
-    @Req() request: AdminRequest,
-  ): Promise<{ id: string }> {
-    denyReviewer(request.adminRole);
+  async createVersion(@Body() body: unknown): Promise<{ id: string }> {
     const name = readName(body);
     if (name === null) {
       throw new NotFoundException();
@@ -69,8 +65,7 @@ export class TariffsController {
 
   @Post("zones")
   @ApiOperation({ summary: "Agrega un polígono a una versión" })
-  async addZone(@Body() body: unknown, @Req() request: AdminRequest): Promise<{ id: string }> {
-    denyReviewer(request.adminRole);
+  async addZone(@Body() body: unknown): Promise<{ id: string }> {
     const parsed = readZone(body);
     if (parsed === null) {
       throw new NotFoundException();
@@ -93,8 +88,7 @@ export class TariffsController {
 
   @Post("rules")
   @ApiOperation({ summary: "Agrega una regla en pesos enteros" })
-  async addRule(@Body() body: unknown, @Req() request: AdminRequest): Promise<{ created: true }> {
-    denyReviewer(request.adminRole);
+  async addRule(@Body() body: unknown): Promise<{ created: true }> {
     const parsed = readRule(body);
     if (parsed === null) {
       throw new NotFoundException();
@@ -108,8 +102,7 @@ export class TariffsController {
 
   @Post("publish")
   @ApiOperation({ summary: "Publica una versión y retira la anterior" })
-  async publish(@Body() body: unknown, @Req() request: AdminRequest): Promise<{ published: true }> {
-    denyReviewer(request.adminRole);
+  async publish(@Body() body: unknown): Promise<{ published: true }> {
     const versionId = readId(body, "versionId");
     if (versionId === null || !(await this.tariffs.publish(versionId))) {
       throw new NotFoundException();
@@ -119,8 +112,7 @@ export class TariffsController {
 
   @Post("quote")
   @ApiOperation({ summary: "Cotiza el domicilio con la tarifa publicada" })
-  async quote(@Body() body: unknown, @Req() request: AdminRequest): Promise<TariffQuote> {
-    denyReviewer(request.adminRole);
+  async quote(@Body() body: unknown): Promise<TariffQuote> {
     const parsed = readQuote(body);
     if (parsed === null) {
       throw new NotFoundException();

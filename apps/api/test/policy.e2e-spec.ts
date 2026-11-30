@@ -100,7 +100,7 @@ describe("política operativa", () => {
       .post("/v1/admin/policies")
       .set("Authorization", `Bearer ${reviewer}`)
       .send(draft)
-      .expect(404);
+      .expect(403);
 
     const created = await request(server())
       .post("/v1/admin/policies")

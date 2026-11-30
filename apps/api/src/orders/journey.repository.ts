@@ -334,7 +334,9 @@ export class JourneyRepository {
     orderId: string;
     userId: string;
     reason: string;
-  }): Promise<JourneyTransitionResult | "missing" | "forbidden" | "invalid_transition"> {
+  }): Promise<
+    JourneyTransitionResult | "missing" | "forbidden" | "admin_forbidden" | "invalid_transition"
+  > {
     const client = await this.database.pool.connect();
     try {
       await client.query("BEGIN");
@@ -393,6 +395,9 @@ export class JourneyRepository {
           if (role === "SUPERADMIN" || role === "OPERATIONS") {
             actorKind = "ADMIN";
             targetStatus = "CANCELLED_ADMIN";
+          } else if (role !== undefined) {
+            await client.query("ROLLBACK");
+            return "admin_forbidden";
           }
         }
       }

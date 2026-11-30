@@ -10,6 +10,7 @@ import { setupOpenApi } from "../src/openapi.js";
 import { activateRestaurantForTest } from "./activate-restaurant.js";
 import { migrateDatabase } from "./migrate.js";
 import { resetDatabase } from "./reset-db.js";
+import { registerSetupSuperadmin } from "./setup-superadmin.js";
 
 const databaseUrl =
   process.env["DATABASE_URL"] ?? "postgresql://domigoo:domigoo@127.0.0.1:5432/domigoo";
@@ -161,10 +162,15 @@ describe("solicitudes de habeas data (M37)", () => {
         [orderId],
       );
 
-      // Consentimiento de geolocalización para el domiciliario
+      // Consentimiento de geolocalización para el domiciliario (publicar doc legal solo SUPERADMIN, D08a)
+      const setupSuperadmin = await registerSetupSuperadmin(
+        server(),
+        databaseUrl,
+        "superadmin-m37@example.invalid",
+      );
       const legalDoc = await request(server())
         .post("/v1/legal-documents")
-        .set("Authorization", `Bearer ${secToken}`)
+        .set("Authorization", `Bearer ${setupSuperadmin}`)
         .send({
           kind: "GEOLOCATION_CONSENT",
           version: "2026-m37-gps",

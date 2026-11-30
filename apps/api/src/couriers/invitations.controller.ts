@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import { forbiddenAdminRole } from "../identity/admin-roles.js";
 import { SessionGuard, type AuthenticatedRequest } from "../identity/session.guard.js";
 import { PrivacyRepository } from "../privacy/privacy.repository.js";
 import { readCourierProfile } from "./courier-profile.js";
@@ -34,7 +35,11 @@ export class InvitationsController {
     if (userId === undefined || parsed === null) {
       throw new NotFoundException();
     }
-    if (!(await this.couriers.canInvite(userId, parsed.restaurantId))) {
+    const access = await this.couriers.canInvite(userId, parsed.restaurantId);
+    if (access === "forbidden") {
+      throw forbiddenAdminRole();
+    }
+    if (access === "missing") {
       throw new NotFoundException();
     }
     const created = await this.couriers.createInvitation({

@@ -2,7 +2,6 @@ import { HttpException, NotFoundException } from "@nestjs/common";
 import { CourierRepository } from "./couriers/courier.repository.js";
 import { CouriersController } from "./couriers/couriers.controller.js";
 import type { Database } from "./database.js";
-import type { AdminRequest } from "./identity/admin.guard.js";
 import type { AuthenticatedRequest } from "./identity/session.guard.js";
 import type { PrivacyRepository } from "./privacy/privacy.repository.js";
 import { isValidZonePolygonWkt } from "./tariffs/polygon-wkt.js";
@@ -70,35 +69,28 @@ describe("ORDEN 022 - API unitarios: WKT, 23503 -> 404, verification-cases enriq
       },
     } as unknown as Database);
     const ctrl = new TariffsController(repo);
-    const req = { adminRole: "SUPERADMIN" } as AdminRequest;
 
     const badWkt = await catchHttp(() =>
-      ctrl.addZone(
-        {
-          versionId: "00000000-0000-4000-8000-000000000001",
-          code: "BAD",
-          name: "Inválida",
-          polygonWkt: "POLYGON((1 2, 3 4))",
-          priority: 1,
-        },
-        req,
-      ),
+      ctrl.addZone({
+        versionId: "00000000-0000-4000-8000-000000000001",
+        code: "BAD",
+        name: "Inválida",
+        polygonWkt: "POLYGON((1 2, 3 4))",
+        priority: 1,
+      }),
     );
     expect(badWkt.getStatus()).toBe(422);
     expect(badWkt.getResponse()).toEqual({ message: "El polígono de la zona no es válido" });
     expect(dbCalls).toBe(0);
 
     const missingVersion = await catchHttp(() =>
-      ctrl.addZone(
-        {
-          versionId: "00000000-0000-4000-8000-000000000001",
-          code: "CENTRO",
-          name: "Centro",
-          polygonWkt: "POLYGON((-73.92 4.96, -73.90 4.96, -73.90 4.98, -73.92 4.98, -73.92 4.96))",
-          priority: 1,
-        },
-        req,
-      ),
+      ctrl.addZone({
+        versionId: "00000000-0000-4000-8000-000000000001",
+        code: "CENTRO",
+        name: "Centro",
+        polygonWkt: "POLYGON((-73.92 4.96, -73.90 4.96, -73.90 4.98, -73.92 4.98, -73.92 4.96))",
+        priority: 1,
+      }),
     );
     expect(missingVersion).toBeInstanceOf(NotFoundException);
     expect(missingVersion.getStatus()).toBe(404);
@@ -126,21 +118,17 @@ describe("ORDEN 022 - API unitarios: WKT, 23503 -> 404, verification-cases enriq
     ).resolves.toBe("not_found");
 
     const ctrl = new TariffsController(repo);
-    const req = { adminRole: "OPERATIONS" } as AdminRequest;
     const ex = await catchHttp(() =>
-      ctrl.addRule(
-        {
-          versionId: "00000000-0000-4000-8000-000000000001",
-          zoneId: "00000000-0000-4000-8000-000000000002",
-          baseFeeCop: 4000,
-          perKmCop: 1000,
-          minimumFeeCop: 4000,
-          nightMultiplierBps: 10000,
-          nightStartsMinute: 0,
-          nightEndsMinute: 0,
-        },
-        req,
-      ),
+      ctrl.addRule({
+        versionId: "00000000-0000-4000-8000-000000000001",
+        zoneId: "00000000-0000-4000-8000-000000000002",
+        baseFeeCop: 4000,
+        perKmCop: 1000,
+        minimumFeeCop: 4000,
+        nightMultiplierBps: 10000,
+        nightStartsMinute: 0,
+        nightEndsMinute: 0,
+      }),
     );
     expect(ex).toBeInstanceOf(NotFoundException);
     expect(ex.getStatus()).toBe(404);
@@ -172,9 +160,7 @@ describe("ORDEN 022 - API unitarios: WKT, 23503 -> 404, verification-cases enriq
     } as unknown as Database);
 
     const ctrl = new VerificationAdminController(repo);
-    const cases = await ctrl.list({
-      auth: { userId: "reviewer-1", sessionId: "s-1" },
-    } as AuthenticatedRequest);
+    const cases = await ctrl.list();
 
     expect(cases).toEqual([
       {

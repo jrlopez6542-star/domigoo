@@ -14,6 +14,7 @@ import {
 } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { validateTocancipaCoverage } from "../geo/tocancipa-coverage.js";
+import { forbiddenAdminRole } from "../identity/admin-roles.js";
 import { SessionGuard, type AuthenticatedRequest } from "../identity/session.guard.js";
 import { ExpirationRepository } from "./expiration.repository.js";
 import {
@@ -267,6 +268,9 @@ export class OrdersController {
     if (result === "forbidden") {
       throw new ForbiddenException();
     }
+    if (result === "admin_forbidden") {
+      throw forbiddenAdminRole();
+    }
     if (result === "invalid_transition") {
       throw new HttpException({ message: "No se puede cancelar el pedido en este estado" }, 422);
     }
@@ -295,7 +299,7 @@ export class OrdersController {
       throw new NotFoundException();
     }
     if (result === "forbidden") {
-      throw new ForbiddenException();
+      throw forbiddenAdminRole();
     }
     if (result === "needs_critical") {
       throw new HttpException(

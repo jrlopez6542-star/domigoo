@@ -62,23 +62,32 @@ export class CourierRepository {
     }
   }
 
-  async canInvite(userId: string, restaurantId: string | null): Promise<boolean> {
-    const admin = await this.database.pool.query(
-      `SELECT 1 FROM admin_profiles WHERE "userId" = $1`,
+  async canInvite(
+    userId: string,
+    restaurantId: string | null,
+  ): Promise<"ok" | "missing" | "forbidden"> {
+    const admin = await this.database.pool.query<{ role: string }>(
+      `SELECT role::text AS role FROM admin_profiles WHERE "userId" = $1`,
       [userId],
     );
-    if (restaurantId === null) {
-      return (admin.rowCount ?? 0) > 0;
+    const role = admin.rows[0]?.role;
+    if (role === "SUPERADMIN" || role === "OPERATIONS") {
+      return "ok";
     }
-    if ((admin.rowCount ?? 0) > 0) {
-      return true;
+    if (restaurantId !== null) {
+      const member = await this.database.pool.query(
+        `SELECT 1 FROM restaurant_memberships
+         WHERE "restaurantId" = $1 AND "userId" = $2 AND status = 'ACTIVE'`,
+        [restaurantId, userId],
+      );
+      if ((member.rowCount ?? 0) > 0) {
+        return "ok";
+      }
     }
-    const member = await this.database.pool.query(
-      `SELECT 1 FROM restaurant_memberships
-       WHERE "restaurantId" = $1 AND "userId" = $2 AND status = 'ACTIVE'`,
-      [restaurantId, userId],
-    );
-    return (member.rowCount ?? 0) > 0;
+    if (role !== undefined) {
+      return "forbidden";
+    }
+    return "missing";
   }
 
   async createInvitation(input: {

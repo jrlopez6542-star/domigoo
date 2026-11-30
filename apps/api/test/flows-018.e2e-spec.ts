@@ -195,7 +195,8 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
 
       // =========================================================================
       // 1) Endpoints donde REVIEWER recibe 403 sin efecto en BD ni audit_logs
-      //    SUPERADMIN, OPERATIONS y SECURITY conservan comportamiento actual (201)
+      //    Bajo D02b+D08a (ORDEN 031): SUPERADMIN y OPERATIONS operan tarifas/planes/
+      //    suscripciones/activaciones; SECURITY recibe 403; legal-documents solo SUPERADMIN
       // =========================================================================
 
       // 1.1 POST /v1/admin/tariffs/versions
@@ -225,12 +226,11 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
         .expect(201);
       const vOpsId = String(record(vOpsRes.body)["id"]);
 
-      const vSecRes = await request(server())
+      await request(server())
         .post("/v1/admin/tariffs/versions")
         .set("Cookie", security.cookie)
-        .send({ name: "Tarifa 018 Security" })
-        .expect(201);
-      const vSecId = String(record(vSecRes.body)["id"]);
+        .send({ name: "Tarifa 018 Security Bloqueada" })
+        .expect(403);
 
       // 1.2 POST /v1/admin/tariffs/zones
       {
@@ -277,13 +277,13 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
         .post("/v1/admin/tariffs/zones")
         .set("Cookie", security.cookie)
         .send({
-          versionId: vSecId,
+          versionId: vSuperId,
           code: "ZONA_SEC",
           name: "Zona Sec",
           polygonWkt: polygon,
           priority: 10,
         })
-        .expect(201);
+        .expect(403);
 
       // 1.3 POST /v1/admin/tariffs/rules
       const baseRule = {
@@ -320,8 +320,8 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
       await request(server())
         .post("/v1/admin/tariffs/rules")
         .set("Cookie", security.cookie)
-        .send({ versionId: vSecId, ...baseRule })
-        .expect(201);
+        .send({ versionId: vSuperId, ...baseRule })
+        .expect(403);
 
       // 1.4 POST /v1/admin/tariffs/publish
       {
@@ -352,8 +352,8 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
       await request(server())
         .post("/v1/admin/tariffs/publish")
         .set("Cookie", security.cookie)
-        .send({ versionId: vSecId })
-        .expect(201);
+        .send({ versionId: vSuperId })
+        .expect(403);
 
       // 1.5 POST /v1/admin/tariffs/quote
       const quoteBody = {
@@ -386,7 +386,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
         .post("/v1/admin/tariffs/quote")
         .set("Cookie", security.cookie)
         .send(quoteBody)
-        .expect(201);
+        .expect(403);
 
       // 1.6 POST /v1/admin/plans
       {
@@ -439,7 +439,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
         .expect(201);
       const planOpsId = String(record(planOpsRes.body)["id"]);
 
-      const planSecRes = await request(server())
+      await request(server())
         .post("/v1/admin/plans")
         .set("Cookie", security.cookie)
         .send({
@@ -451,8 +451,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
           maxBranches: 2,
           maxConcurrentOrders: 5,
         })
-        .expect(201);
-      const planSecId = String(record(planSecRes.body)["id"]);
+        .expect(403);
 
       // 1.7 POST /v1/admin/subscriptions
       {
@@ -480,8 +479,8 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
       await request(server())
         .post("/v1/admin/subscriptions")
         .set("Cookie", security.cookie)
-        .send({ restaurantId: restSec.restaurantId, planId: planSecId, status: "ACTIVE" })
-        .expect(201);
+        .send({ restaurantId: restSec.restaurantId, planId: planSuperId, status: "ACTIVE" })
+        .expect(403);
 
       // 1.8 POST /v1/admin/subscriptions/advance
       {
@@ -504,7 +503,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
       await request(server())
         .post("/v1/admin/subscriptions/advance")
         .set("Cookie", security.cookie)
-        .expect(201);
+        .expect(403);
 
       // 1.9 POST /v1/admin/restaurants/:id/activate
       {
@@ -533,13 +532,12 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
         .expect(201);
       expect(record(actOps.body)["status"]).toBe("ACTIVE");
 
-      const actSec = await request(server())
+      await request(server())
         .post(`/v1/admin/restaurants/${restSec.restaurantId}/activate`)
         .set("Cookie", security.cookie)
-        .expect(201);
-      expect(record(actSec.body)["status"]).toBe("ACTIVE");
+        .expect(403);
 
-      // 1.10 POST /v1/legal-documents
+      // 1.10 POST /v1/legal-documents (D08a: solo SUPERADMIN)
       {
         const docsBefore = await countRows(pool, "legal_documents");
         const auditsBefore = await countRows(pool, "audit_logs");
@@ -575,7 +573,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
           version: "2026-018-ops",
           content: "Términos operations 018",
         })
-        .expect(201);
+        .expect(403);
       await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", security.cookie)
@@ -584,7 +582,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
           version: "2026-018-sec",
           content: "Privacidad security 018",
         })
-        .expect(201);
+        .expect(403);
 
       // =========================================================================
       // 2) Endpoints del flujo de revisión donde REVIEWER conserva acceso
@@ -685,7 +683,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
         .send({ role: "SECURITY" })
         .expect(404);
 
-      // POST /v1/admin/policies y /v1/admin/policies/publish -> 404
+      // POST /v1/admin/policies y /v1/admin/policies/publish -> 403 (D02b)
       const policyDraftPayload = {
         name: "Politica 018",
         offerRadiusMeters: 3000,
@@ -699,7 +697,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
         .post("/v1/admin/policies")
         .set("Cookie", reviewer.cookie)
         .send(policyDraftPayload)
-        .expect(404);
+        .expect(403);
 
       const policyCreated = await request(server())
         .post("/v1/admin/policies")
@@ -712,7 +710,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
         .post("/v1/admin/policies/publish")
         .set("Cookie", reviewer.cookie)
         .send({ id: policyId })
-        .expect(404);
+        .expect(403);
 
       // POST /v1/admin/couriers/:id/suspend|reinstate y /v1/admin/restaurants/:id/suspend|reinstate -> 403
       await request(server())
@@ -739,7 +737,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
       // GET /v1/admin/stats -> 403
       await request(server()).get("/v1/admin/stats").set("Cookie", reviewer.cookie).expect(403);
 
-      // Crear pedido e incidente para probar POST /v1/incidents/:id/status (403) y POST /v1/orders/:id/cancel (404)
+      // Crear pedido e incidente para probar POST /v1/incidents/:id/status (403) y POST /v1/orders/:id/cancel (403)
       const draftOrder = await request(server())
         .post("/v1/orders")
         .set("Cookie", ownerCookie)
@@ -774,7 +772,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
         .post(`/v1/orders/${orderId}/cancel`)
         .set("Cookie", reviewer.cookie)
         .send({ reason: "Intento cancelación reviewer" })
-        .expect(404);
+        .expect(403);
 
       // POST /v1/data-subject-requests/:id/process -> 403
       const dsrRes = await request(server())

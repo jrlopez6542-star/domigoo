@@ -2,7 +2,6 @@ import {
   Body,
   ConflictException,
   Controller,
-  ForbiddenException,
   Get,
   HttpException,
   NotFoundException,
@@ -13,12 +12,14 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
-import { SessionGuard, type AuthenticatedRequest } from "../identity/session.guard.js";
+import { AdminRoles, forbiddenAdminRole } from "../identity/admin-roles.js";
+import { PlatformRolesGuard, type AdminRequest } from "../identity/admin.guard.js";
 import { AdminRepository, type AdminStats } from "./admin.repository.js";
 
 @ApiTags("administracion")
 @Controller("v1/admin")
-@UseGuards(SessionGuard)
+@UseGuards(PlatformRolesGuard)
+@AdminRoles("SUPERADMIN", "OPERATIONS")
 export class AdminController {
   constructor(private readonly admin: AdminRepository) {}
 
@@ -27,7 +28,7 @@ export class AdminController {
   async suspendCourier(
     @Param("id") id: string,
     @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Req() request: AdminRequest,
   ): Promise<{ id: string; status: string }> {
     return this.runCourierSuspension(id, body, request, true);
   }
@@ -37,7 +38,7 @@ export class AdminController {
   async reinstateCourier(
     @Param("id") id: string,
     @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Req() request: AdminRequest,
   ): Promise<{ id: string; status: string }> {
     return this.runCourierSuspension(id, body, request, false);
   }
@@ -47,7 +48,7 @@ export class AdminController {
   async suspendRestaurant(
     @Param("id") id: string,
     @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Req() request: AdminRequest,
   ): Promise<{ id: string; status: string }> {
     return this.runRestaurantSuspension(id, body, request, true);
   }
@@ -57,7 +58,7 @@ export class AdminController {
   async reinstateRestaurant(
     @Param("id") id: string,
     @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Req() request: AdminRequest,
   ): Promise<{ id: string; status: string }> {
     return this.runRestaurantSuspension(id, body, request, false);
   }
@@ -67,7 +68,7 @@ export class AdminController {
   async getStats(
     @Query("from") rawFrom: string | undefined,
     @Query("to") rawTo: string | undefined,
-    @Req() request: AuthenticatedRequest,
+    @Req() request: AdminRequest,
   ): Promise<AdminStats> {
     const userId = request.auth?.userId;
     if (userId === undefined) {
@@ -82,7 +83,7 @@ export class AdminController {
 
     const stats = await this.admin.getStats({ userId, from, to });
     if (stats === "forbidden") {
-      throw new ForbiddenException();
+      throw forbiddenAdminRole();
     }
     return stats;
   }
@@ -90,7 +91,7 @@ export class AdminController {
   private async runCourierSuspension(
     courierId: string,
     body: unknown,
-    request: AuthenticatedRequest,
+    request: AdminRequest,
     suspend: boolean,
   ): Promise<{ id: string; status: string }> {
     const userId = request.auth?.userId;
@@ -106,7 +107,7 @@ export class AdminController {
       throw new NotFoundException();
     }
     if (res === "forbidden") {
-      throw new ForbiddenException();
+      throw forbiddenAdminRole();
     }
     if (res === "conflict") {
       throw new ConflictException();
@@ -117,7 +118,7 @@ export class AdminController {
   private async runRestaurantSuspension(
     restaurantId: string,
     body: unknown,
-    request: AuthenticatedRequest,
+    request: AdminRequest,
     suspend: boolean,
   ): Promise<{ id: string; status: string }> {
     const userId = request.auth?.userId;
@@ -133,7 +134,7 @@ export class AdminController {
       throw new NotFoundException();
     }
     if (res === "forbidden") {
-      throw new ForbiddenException();
+      throw forbiddenAdminRole();
     }
     if (res === "conflict") {
       throw new ConflictException();

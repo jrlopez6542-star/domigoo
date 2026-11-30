@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   HttpException,
   NotFoundException,
@@ -11,7 +10,8 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
-import { SessionGuard, type AuthenticatedRequest } from "../identity/session.guard.js";
+import { AdminRoles } from "../identity/admin-roles.js";
+import { PlatformRolesGuard, type AdminRequest } from "../identity/admin.guard.js";
 import { VerificationRepository, type PendingVerificationCase } from "./verification.repository.js";
 
 const OUTCOMES = ["APPROVED", "REJECTED", "NEEDS_CHANGES"] as const;
@@ -20,14 +20,14 @@ type DecisionOutcome = (typeof OUTCOMES)[number];
 
 @ApiTags("verificacion")
 @Controller("v1/admin/verification-cases")
-@UseGuards(SessionGuard)
+@UseGuards(PlatformRolesGuard)
+@AdminRoles("SUPERADMIN", "REVIEWER")
 export class VerificationAdminController {
   constructor(private readonly verification: VerificationRepository) {}
 
   @Get()
   @ApiOperation({ summary: "Lista los casos que esperan a una persona" })
-  async list(@Req() request: AuthenticatedRequest): Promise<PendingVerificationCase[]> {
-    await this.assertReviewer(request.auth?.userId);
+  async list(): Promise<PendingVerificationCase[]> {
     return this.verification.listPending();
   }
 
@@ -36,9 +36,12 @@ export class VerificationAdminController {
   async decide(
     @Param("id") id: string,
     @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Req() request: AdminRequest,
   ): Promise<{ decided: true }> {
-    const reviewerId = await this.assertReviewer(request.auth?.userId);
+    const reviewerId = request.auth?.userId;
+    if (reviewerId === undefined) {
+      throw new NotFoundException();
+    }
     const parsed = readDecision(body);
     if (parsed === null) {
       throw new HttpException({ message: "Falta el motivo de la decisión" }, 422);
@@ -48,17 +51,6 @@ export class VerificationAdminController {
       throw new NotFoundException();
     }
     return { decided: true };
-  }
-
-  private async assertReviewer(userId: string | undefined): Promise<string> {
-    if (userId === undefined) {
-      throw new NotFoundException();
-    }
-    const role = await this.verification.platformRole(userId);
-    if (role !== "REVIEWER" && role !== "SUPERADMIN") {
-      throw new ForbiddenException();
-    }
-    return userId;
   }
 }
 

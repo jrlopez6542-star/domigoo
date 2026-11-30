@@ -1,7 +1,6 @@
 import { HttpException } from "@nestjs/common";
 import type { AuditRecorder } from "./audit/audit.service.js";
 import type { Database } from "./database.js";
-import type { AdminRequest } from "./identity/admin.guard.js";
 import type { AuthenticatedRequest } from "./identity/session.guard.js";
 import { DevicesController } from "./notifications/devices.controller.js";
 import { OutboxRepository } from "./notifications/outbox.repository.js";
@@ -104,9 +103,8 @@ describe("ORDEN 021 - Duplicados PG 23505 -> 409 y hours en listBranchesForUser"
     const ctrl = new PrivacyController({
       insertDocument: () => Promise.resolve("conflict"),
     } as unknown as PrivacyRepository);
-    const req = { adminRole: "SUPERADMIN" } as AdminRequest;
     const ex = await catchHttp(() =>
-      ctrl.publish({ kind: "TERMS", version: "2026-02", content: "Texto" }, req),
+      ctrl.publish({ kind: "TERMS", version: "2026-02", content: "Texto" }),
     );
     expect(ex.getStatus()).toBe(409);
     expect(ex.getResponse()).toEqual({
@@ -131,18 +129,14 @@ describe("ORDEN 021 - Duplicados PG 23505 -> 409 y hours en listBranchesForUser"
     const ctrl = new TariffsController({
       addZone: () => Promise.resolve("conflict"),
     } as unknown as TariffRepository);
-    const req = { adminRole: "SUPERADMIN" } as AdminRequest;
     const ex = await catchHttp(() =>
-      ctrl.addZone(
-        {
-          versionId: "ver-1",
-          code: "CENTRO",
-          name: "Centro",
-          polygonWkt: "POLYGON((-73.92 4.96, -73.90 4.96, -73.90 4.98, -73.92 4.98, -73.92 4.96))",
-          priority: 1,
-        },
-        req,
-      ),
+      ctrl.addZone({
+        versionId: "ver-1",
+        code: "CENTRO",
+        name: "Centro",
+        polygonWkt: "POLYGON((-73.92 4.96, -73.90 4.96, -73.90 4.98, -73.92 4.98, -73.92 4.96))",
+        priority: 1,
+      }),
     );
     expect(ex.getStatus()).toBe(409);
     expect(ex.getResponse()).toEqual({

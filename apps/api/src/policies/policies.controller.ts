@@ -1,12 +1,14 @@
 import { Body, Controller, NotFoundException, Post, Req, UseGuards } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { AuditRecorder } from "../audit/audit.service.js";
+import { AdminRoles } from "../identity/admin-roles.js";
 import { AdminGuard, type AdminRequest } from "../identity/admin.guard.js";
 import { PolicyRepository, type PolicyDraft } from "./policy.repository.js";
 
 @ApiTags("politica")
 @Controller("v1/admin/policies")
 @UseGuards(AdminGuard)
+@AdminRoles("SUPERADMIN", "OPERATIONS")
 export class PoliciesController {
   constructor(
     private readonly policies: PolicyRepository,
@@ -15,10 +17,7 @@ export class PoliciesController {
 
   @Post()
   @ApiOperation({ summary: "Crea una política operativa en borrador" })
-  async create(@Body() body: unknown, @Req() request: AdminRequest): Promise<{ id: string }> {
-    if (!canPublish(request.adminRole)) {
-      throw new NotFoundException();
-    }
+  async create(@Body() body: unknown): Promise<{ id: string }> {
     const draft = readDraft(body);
     if (draft === null) {
       throw new NotFoundException();
@@ -29,7 +28,7 @@ export class PoliciesController {
   @Post("publish")
   @ApiOperation({ summary: "Publica la política y retira la anterior" })
   async publish(@Body() body: unknown, @Req() request: AdminRequest): Promise<{ published: true }> {
-    if (!canPublish(request.adminRole) || request.auth === undefined) {
+    if (request.auth === undefined) {
       throw new NotFoundException();
     }
     if (
@@ -53,10 +52,6 @@ export class PoliciesController {
     });
     return { published: true };
   }
-}
-
-function canPublish(role: string | undefined): boolean {
-  return role === "OPERATIONS" || role === "SUPERADMIN";
 }
 
 function readDraft(body: unknown): PolicyDraft | null {

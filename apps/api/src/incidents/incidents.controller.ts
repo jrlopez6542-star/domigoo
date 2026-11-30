@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   HttpException,
   NotFoundException,
@@ -11,6 +10,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import { forbiddenAdminRole } from "../identity/admin-roles.js";
 import { SessionGuard, type AuthenticatedRequest } from "../identity/session.guard.js";
 import { IncidentsRepository, type IncidentView } from "./incidents.repository.js";
 
@@ -39,7 +39,7 @@ export class IncidentsController {
       throw new NotFoundException();
     }
     if (result === "forbidden") {
-      throw new ForbiddenException();
+      throw forbiddenAdminRole();
     }
     if (result === "invalid") {
       throw new HttpException({ message: "Tipo o severidad de incidente inválidos" }, 422);
@@ -60,6 +60,9 @@ export class IncidentsController {
     const inc = await this.incidents.getIncident(id, userId);
     if (inc === "missing") {
       throw new NotFoundException();
+    }
+    if (inc === "forbidden") {
+      throw forbiddenAdminRole();
     }
     return inc;
   }
@@ -82,6 +85,9 @@ export class IncidentsController {
     const added = await this.incidents.addComment(id, userId, comment);
     if (added === "missing") {
       throw new NotFoundException();
+    }
+    if (added === "forbidden") {
+      throw forbiddenAdminRole();
     }
     return added;
   }
@@ -107,7 +113,7 @@ export class IncidentsController {
       throw new NotFoundException();
     }
     if (result === "forbidden") {
-      throw new ForbiddenException();
+      throw forbiddenAdminRole();
     }
     if (result === "invalid") {
       throw new HttpException({ message: "Estado de incidente inválido" }, 422);

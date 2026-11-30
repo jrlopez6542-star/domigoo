@@ -13,11 +13,14 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { AuditRecorder } from "../audit/audit.service.js";
 import { Database } from "../database.js";
 import { RestaurantRepository } from "../restaurants/restaurant.repository.js";
-import { denyReviewer } from "./admin-roles.js";
+import {
+  ALL_ADMIN_ROLES,
+  AdminDenyStatus,
+  AdminRoles,
+  PLATFORM_ROLES,
+  type PlatformRole,
+} from "./admin-roles.js";
 import { AdminGuard, type AdminRequest } from "./admin.guard.js";
-
-const PLATFORM_ROLES = ["SUPERADMIN", "REVIEWER", "OPERATIONS", "SECURITY"] as const;
-type PlatformRole = (typeof PLATFORM_ROLES)[number];
 
 @ApiTags("admin")
 @Controller("v1/admin")
@@ -30,6 +33,7 @@ export class AdminController {
 
   @Get("me")
   @UseGuards(AdminGuard)
+  @AdminRoles(...ALL_ADMIN_ROLES)
   @ApiOperation({ summary: "Confirma el papel de administración de la sesión" })
   me(@Req() request: AdminRequest): { role: string } {
     if (request.adminRole === undefined || request.auth === undefined) {
@@ -40,6 +44,8 @@ export class AdminController {
 
   @Patch("profiles/:userId")
   @UseGuards(AdminGuard)
+  @AdminRoles("SUPERADMIN")
+  @AdminDenyStatus(404)
   @ApiOperation({ summary: "Cambia el papel de un administrador. Solo superadmin." })
   async changeRole(
     @Param("userId") userId: string,
@@ -78,12 +84,12 @@ export class AdminController {
 
   @Post("restaurants/:id/activate")
   @UseGuards(AdminGuard)
+  @AdminRoles("SUPERADMIN", "OPERATIONS")
   @ApiOperation({ summary: "Activa un restaurante que está en revisión" })
   async activateRestaurant(
     @Param("id") restaurantId: string,
     @Req() request: AdminRequest,
   ): Promise<{ status: "ACTIVE" }> {
-    denyReviewer(request.adminRole);
     if (request.auth === undefined) {
       throw new NotFoundException();
     }
