@@ -170,6 +170,7 @@ model Restaurant {
   id        String           @id @default(uuid()) @db.Uuid
   legalName String           @db.VarChar(200)
   tradeName String           @db.VarChar(200)
+  /// NIT normalizado en solo dígitos (5..20, conservando el dígito de verificación; CHECK en migración 027).
   nit       String           @unique @db.VarChar(20)
   email     String           @db.VarChar(254)
   phoneE164 String           @db.VarChar(20)

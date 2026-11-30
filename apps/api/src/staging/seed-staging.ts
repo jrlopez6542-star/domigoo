@@ -7,6 +7,7 @@ import {
   ensureTocancipaCoverageConfig,
 } from "../geo/tocancipa-coverage.js";
 import { hashPassword } from "../identity/password.js";
+import { normalizeNit } from "../restaurants/nit.js";
 import { validateSeedEnv, type SeedConfig } from "./seed-guard.js";
 
 let config: SeedConfig;
@@ -233,8 +234,13 @@ async function main(): Promise<void> {
 
     // 6. Restaurante ficticio activo con sucursal en Tocancipá y suscripción TRIAL
     const ownerUserId = await ensureUser(client, ownerEmail, passwordHash);
+    const stagingNit = normalizeNit("900000901");
+    if (stagingNit === null) {
+      throw new Error("NIT de staging inválido");
+    }
     const existingRest = await client.query<{ id: string }>(
-      `SELECT id FROM restaurants WHERE nit = '900000901' LIMIT 1`,
+      `SELECT id FROM restaurants WHERE nit = $1 LIMIT 1`,
+      [stagingNit],
     );
     let restaurantId = existingRest.rows[0]?.id;
     let branchId: string | undefined;
@@ -244,10 +250,11 @@ async function main(): Promise<void> {
         `INSERT INTO restaurants (
            id, "legalName", "tradeName", nit, email, "phoneE164", status, "createdAt", "updatedAt"
          ) VALUES (
-           gen_random_uuid(), 'Asadero Staging SAS', 'Restaurante Staging', '900000901',
+           gen_random_uuid(), 'Asadero Staging SAS', 'Restaurante Staging', $1,
            'contacto-staging@example.com', '+573000000101', 'ACTIVE', now(), now()
          )
          RETURNING id`,
+        [stagingNit],
       );
       restaurantId = String(restIns.rows[0]?.id);
 

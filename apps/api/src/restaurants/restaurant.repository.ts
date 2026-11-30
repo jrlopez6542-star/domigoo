@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { APP_ENV, type AppEnv } from "../config/env.js";
 import { Database } from "../database.js";
+import { InvalidNitError, normalizeNit } from "./nit.js";
 
 export type VisibleRestaurant = {
   id: string;
@@ -55,6 +56,10 @@ export class RestaurantRepository {
       }
     | "conflict"
   > {
+    const normalizedNit = normalizeNit(input.nit);
+    if (normalizedNit === null) {
+      throw new InvalidNitError();
+    }
     const trialDays = this.env?.subscriptionTrialDays ?? 15;
     const client = await this.database.pool.connect();
     try {
@@ -63,7 +68,7 @@ export class RestaurantRepository {
         `INSERT INTO restaurants (id, "legalName", "tradeName", nit, email, "phoneE164", status, "createdAt", "updatedAt")
          VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'DRAFT', now(), now())
          RETURNING id`,
-        [input.legalName, input.tradeName, input.nit, input.email, input.phoneE164],
+        [input.legalName, input.tradeName, normalizedNit, input.email, input.phoneE164],
       );
       const restaurantId = restaurant.rows[0]?.id;
       if (restaurantId === undefined) {

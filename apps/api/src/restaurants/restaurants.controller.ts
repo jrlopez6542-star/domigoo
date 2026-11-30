@@ -19,6 +19,7 @@ import {
   RestaurantMemberGuard,
   type RestaurantRequest,
 } from "./restaurant.guard.js";
+import { INVALID_NIT_MESSAGE, normalizeNit } from "./nit.js";
 import { RestaurantRepository } from "./restaurant.repository.js";
 
 @ApiTags("restaurantes")
@@ -44,18 +45,24 @@ export class RestaurantsController {
     status: "DRAFT";
   }> {
     const ownerId = request.auth?.userId;
+    if (ownerId === undefined) {
+      throw new NotFoundException();
+    }
     const parsed = readSite(body);
-    if (ownerId === undefined || parsed === null) {
+    if (!parsed.ok) {
+      if (parsed.reason === "invalid-nit") {
+        throw new HttpException({ message: INVALID_NIT_MESSAGE }, 422);
+      }
       throw new NotFoundException();
     }
     const coverage = validateTocancipaCoverage({
-      longitude: parsed.longitude,
-      latitude: parsed.latitude,
+      longitude: parsed.value.longitude,
+      latitude: parsed.value.latitude,
     });
     if (!coverage.ok) {
       throw new HttpException({ code: coverage.code, message: coverage.message }, 422);
     }
-    const created = await this.restaurants.createSite({ ...parsed, ownerId });
+    const created = await this.restaurants.createSite({ ...parsed.value, ownerId });
     if (created === "conflict") {
       throw new HttpException({ message: "Ya existe un restaurante con ese NIT" }, 409);
     }
@@ -147,7 +154,7 @@ export class RestaurantsController {
   }
 }
 
-function readSite(body: unknown): {
+type ParsedSite = {
   legalName: string;
   tradeName: string;
   nit: string;
@@ -158,16 +165,19 @@ function readSite(body: unknown): {
   addressLine: string;
   longitude: number;
   latitude: number;
-} | null {
+};
+
+function readSite(
+  body: unknown,
+): { ok: true; value: ParsedSite } | { ok: false; reason: "invalid-payload" | "invalid-nit" } {
   if (typeof body !== "object" || body === null) {
-    return null;
+    return { ok: false, reason: "invalid-payload" };
   }
   const record = body as Record<string, unknown>;
   const text = (key: string): string | null =>
     typeof record[key] === "string" && record[key].trim() !== "" ? record[key].trim() : null;
   const legalName = text("legalName");
   const tradeName = text("tradeName");
-  const nit = text("nit");
   const email = text("email");
   const phoneE164 = text("phoneE164");
   const establishmentName = text("establishmentName");
@@ -178,7 +188,6 @@ function readSite(body: unknown): {
   if (
     legalName === null ||
     tradeName === null ||
-    nit === null ||
     email === null ||
     phoneE164 === null ||
     establishmentName === null ||
@@ -193,19 +202,29 @@ function readSite(body: unknown): {
     latitude < -90 ||
     latitude > 90
   ) {
-    return null;
+    return { ok: false, reason: "invalid-payload" };
+  }
+  if (!("nit" in record) || record["nit"] === undefined) {
+    return { ok: false, reason: "invalid-payload" };
+  }
+  const normalizedNit = normalizeNit(record["nit"]);
+  if (normalizedNit === null) {
+    return { ok: false, reason: "invalid-nit" };
   }
   return {
-    legalName,
-    tradeName,
-    nit,
-    email,
-    phoneE164,
-    establishmentName,
-    branchName,
-    addressLine,
-    longitude,
-    latitude,
+    ok: true,
+    value: {
+      legalName,
+      tradeName,
+      nit: normalizedNit,
+      email,
+      phoneE164,
+      establishmentName,
+      branchName,
+      addressLine,
+      longitude,
+      latitude,
+    },
   };
 }
 
