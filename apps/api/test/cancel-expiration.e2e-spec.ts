@@ -180,7 +180,12 @@ describe("cancelación y vencimiento (M26)", () => {
       );
       await db.query(
         `UPDATE orders
-         SET status = 'AT_PICKUP', "assignedCourierId" = $2, "acceptedAt" = now(), "updatedAt" = now()
+         SET status = 'AT_PICKUP',
+             "assignedCourierId" = $2,
+             "acceptedAt" = now(),
+             "pickupPinCiphertext" = 'v1:s09:pickup:cipher',
+             "deliveryPinCiphertext" = 'v1:s09:delivery:cipher',
+             "updatedAt" = now()
          WHERE id = $1`,
         [order1Id, courierId],
       );
@@ -191,6 +196,15 @@ describe("cancelación y vencimiento (M26)", () => {
         .send({ reason: "Producto agotado" })
         .expect(201);
       expect(record(cancel1.body)["status"]).toBe("CANCELLED_RESTAURANT");
+
+      const afterCancelCols = await db.query<{
+        pickupPinCiphertext: string | null;
+        deliveryPinCiphertext: string | null;
+      }>(`SELECT "pickupPinCiphertext", "deliveryPinCiphertext" FROM orders WHERE id = $1`, [
+        order1Id,
+      ]);
+      expect(afterCancelCols.rows[0]?.pickupPinCiphertext).toBeNull();
+      expect(afterCancelCols.rows[0]?.deliveryPinCiphertext).toBeNull();
 
       const avail = await db.query<{ state: string }>(
         `SELECT state::text AS state FROM courier_availabilities WHERE "courierId" = $1`,
@@ -215,7 +229,11 @@ describe("cancelación y vencimiento (M26)", () => {
       // correr expireStale dos veces no duplica evento EXPIRED
       await db.query(
         `UPDATE orders
-         SET status = 'SEEKING_COURIER', "seekingExpiresAt" = now() - interval '2 minutes', "updatedAt" = now()
+         SET status = 'SEEKING_COURIER',
+             "seekingExpiresAt" = now() - interval '2 minutes',
+             "pickupPinCiphertext" = 'v1:s09:expired-pickup:cipher',
+             "deliveryPinCiphertext" = 'v1:s09:expired-delivery:cipher',
+             "updatedAt" = now()
          WHERE id = $1`,
         [order3Id],
       );
@@ -243,6 +261,15 @@ describe("cancelación y vencimiento (M26)", () => {
         [order3Id],
       );
       expect(events.rows.filter((e) => e.toStatus === "EXPIRED")).toHaveLength(1);
+
+      const afterExpireCols = await db.query<{
+        pickupPinCiphertext: string | null;
+        deliveryPinCiphertext: string | null;
+      }>(`SELECT "pickupPinCiphertext", "deliveryPinCiphertext" FROM orders WHERE id = $1`, [
+        order3Id,
+      ]);
+      expect(afterExpireCols.rows[0]?.pickupPinCiphertext).toBeNull();
+      expect(afterExpireCols.rows[0]?.deliveryPinCiphertext).toBeNull();
     } finally {
       await db.end();
     }

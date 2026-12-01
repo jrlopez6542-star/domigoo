@@ -139,6 +139,8 @@ describe("AdminRepository.setCourierSuspension (ORDEN 017 + ORDEN 030 D01c)", ()
 
     const updateOrderQuery = clientQueries[updateOrderIdx];
     expect(updateOrderQuery?.sql).toContain(`status = 'CANCELLED_ADMIN'::"OrderStatus"`);
+    expect(updateOrderQuery?.sql).toContain('"pickupPinCiphertext" = NULL');
+    expect(updateOrderQuery?.sql).toContain('"deliveryPinCiphertext" = NULL');
     expect(updateOrderQuery?.params).toEqual(["ord-1", "courier_suspended"]);
 
     const auditQuery = clientQueries[courierAuditIdx];

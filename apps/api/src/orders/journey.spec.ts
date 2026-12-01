@@ -474,4 +474,225 @@ describe("JourneyRepository y proyecciones de OrderRepository (M24)", () => {
       ).res,
     ).toBe("admin_forbidden");
   });
+
+  it("S-09: anula pickupPinCiphertext al recoger y ambos ciphertexts al entregar, cancelar o fallar", async () => {
+    const pickupHash = hashPin("123456", "ord-s09-pickup", "PICKUP", defaultPinEnv().pinPepper);
+    const deliveryHash = hashPin(
+      "654321",
+      "ord-s09-delivery",
+      "DELIVERY",
+      defaultPinEnv().pinPepper,
+    );
+
+    const runVerify = async (opts: {
+      orderId: string;
+      status: string;
+      kind: "PICKUP" | "DELIVERY";
+      pin: string;
+      pinHash: string;
+    }) => {
+      const sqls: string[] = [];
+      const client = {
+        query: (sql: string) => {
+          sqls.push(sql);
+          if (sql.includes("FROM orders")) {
+            return Promise.resolve({
+              rows: [
+                {
+                  id: opts.orderId,
+                  restaurantId: "rest-1",
+                  status: opts.status,
+                  assignedCourierId: "cour-s09",
+                  operationsPolicyId: null,
+                  pickupPinHash: opts.kind === "PICKUP" ? opts.pinHash : null,
+                  deliveryPinHash: opts.kind === "DELIVERY" ? opts.pinHash : null,
+                  pickupPinAttempts: 0,
+                  deliveryPinAttempts: 0,
+                },
+              ],
+            });
+          }
+          if (sql.includes("FROM couriers")) {
+            return Promise.resolve({ rows: [{ id: "cour-s09", status: "APPROVED" }] });
+          }
+          return Promise.resolve({ rows: [], rowCount: 1 });
+        },
+        release: () => {},
+      };
+      const repo = new JourneyRepository({
+        pool: { connect: () => Promise.resolve(client) },
+      } as unknown as Database);
+      const res = await repo.verifyPinByCourier({
+        orderId: opts.orderId,
+        userId: "user-s09",
+        kind: opts.kind,
+        pin: opts.pin,
+      });
+      return { res, sqls };
+    };
+
+    const picked = await runVerify({
+      orderId: "ord-s09-pickup",
+      status: "AT_PICKUP",
+      kind: "PICKUP",
+      pin: "123456",
+      pinHash: pickupHash,
+    });
+    expect(picked.res).toEqual({
+      kind: "ok",
+      id: "ord-s09-pickup",
+      fromStatus: "AT_PICKUP",
+      toStatus: "PICKED_UP",
+      status: "PICKED_UP",
+    });
+    const pickupUpdate = picked.sqls.find(
+      (s) => s.includes("UPDATE orders") && s.includes("PICKED_UP"),
+    );
+    expect(pickupUpdate).toContain('"pickupPinCiphertext" = NULL');
+    expect(pickupUpdate).not.toContain('"deliveryPinCiphertext" = NULL');
+
+    const delivered = await runVerify({
+      orderId: "ord-s09-delivery",
+      status: "AT_DROPOFF",
+      kind: "DELIVERY",
+      pin: "654321",
+      pinHash: deliveryHash,
+    });
+    expect(delivered.res).toEqual({
+      kind: "ok",
+      id: "ord-s09-delivery",
+      fromStatus: "AT_DROPOFF",
+      toStatus: "DELIVERED",
+      status: "DELIVERED",
+    });
+    const deliveryUpdate = delivered.sqls.find(
+      (s) => s.includes("UPDATE orders") && s.includes("DELIVERED"),
+    );
+    expect(deliveryUpdate).toContain('"pickupPinCiphertext" = NULL');
+    expect(deliveryUpdate).toContain('"deliveryPinCiphertext" = NULL');
+
+    const runCancel = async (orderStatus: string, actor: "restaurant" | "courier" | "admin") => {
+      const sqls: string[] = [];
+      const client = {
+        query: (sql: string) => {
+          sqls.push(sql);
+          if (sql.includes("FROM orders")) {
+            return Promise.resolve({
+              rows: [
+                {
+                  id: "ord-s09-cancel",
+                  restaurantId: "rest-1",
+                  status: orderStatus,
+                  assignedCourierId: actor === "courier" || actor === "admin" ? "cour-s09" : null,
+                },
+              ],
+            });
+          }
+          if (sql.includes("FROM restaurant_memberships")) {
+            return Promise.resolve({ rows: actor === "restaurant" ? [{ id: "mem-1" }] : [] });
+          }
+          if (sql.includes("FROM couriers")) {
+            return Promise.resolve({
+              rows: actor === "courier" ? [{ id: "cour-s09" }] : [],
+            });
+          }
+          if (sql.includes("FROM admin_profiles")) {
+            return Promise.resolve({
+              rows: actor === "admin" ? [{ role: "OPERATIONS" }] : [],
+            });
+          }
+          return Promise.resolve({ rows: [], rowCount: 1 });
+        },
+        release: () => {},
+      };
+      const repo = new JourneyRepository({
+        pool: { connect: () => Promise.resolve(client) },
+      } as unknown as Database);
+      const res = await repo.cancelOrder({
+        orderId: "ord-s09-cancel",
+        userId: "user-s09",
+        reason: "Motivo S-09",
+      });
+      const updateSql = sqls.find((s) => s.includes("UPDATE orders") && s.includes("cancelReason"));
+      return { res, updateSql };
+    };
+
+    const cancelledRestaurant = await runCancel("AT_PICKUP", "restaurant");
+    expect(cancelledRestaurant.res).toEqual({
+      id: "ord-s09-cancel",
+      fromStatus: "AT_PICKUP",
+      toStatus: "CANCELLED_RESTAURANT",
+      status: "CANCELLED_RESTAURANT",
+    });
+    expect(cancelledRestaurant.updateSql).toContain('"pickupPinCiphertext" = NULL');
+    expect(cancelledRestaurant.updateSql).toContain('"deliveryPinCiphertext" = NULL');
+
+    const cancelledCourier = await runCancel("ACCEPTED", "courier");
+    expect(cancelledCourier.res).toEqual({
+      id: "ord-s09-cancel",
+      fromStatus: "ACCEPTED",
+      toStatus: "CANCELLED_COURIER",
+      status: "CANCELLED_COURIER",
+    });
+    expect(cancelledCourier.updateSql).toContain('"pickupPinCiphertext" = NULL');
+    expect(cancelledCourier.updateSql).toContain('"deliveryPinCiphertext" = NULL');
+
+    const cancelledAdmin = await runCancel("PICKED_UP", "admin");
+    expect(cancelledAdmin.res).toEqual({
+      id: "ord-s09-cancel",
+      fromStatus: "PICKED_UP",
+      toStatus: "CANCELLED_ADMIN",
+      status: "CANCELLED_ADMIN",
+    });
+    expect(cancelledAdmin.updateSql).toContain('"pickupPinCiphertext" = NULL');
+    expect(cancelledAdmin.updateSql).toContain('"deliveryPinCiphertext" = NULL');
+
+    const failSqls: string[] = [];
+    const failClient = {
+      query: (sql: string) => {
+        failSqls.push(sql);
+        if (sql.includes("FROM orders")) {
+          return Promise.resolve({
+            rows: [
+              {
+                id: "ord-s09-fail",
+                status: "AT_DROPOFF",
+                assignedCourierId: "cour-s09",
+              },
+            ],
+          });
+        }
+        if (sql.includes("FROM incidents")) {
+          return Promise.resolve({ rows: [{ id: "inc-1" }] });
+        }
+        return Promise.resolve({ rows: [], rowCount: 1 });
+      },
+      release: () => {},
+    };
+    const failRepo = new JourneyRepository({
+      pool: {
+        query: (sql: string) => {
+          if (sql.includes("FROM admin_profiles")) {
+            return Promise.resolve({ rows: [{ role: "SUPERADMIN" }] });
+          }
+          return Promise.resolve({ rows: [] });
+        },
+        connect: () => Promise.resolve(failClient),
+      },
+    } as unknown as Database);
+    const failed = await failRepo.failOrder({
+      orderId: "ord-s09-fail",
+      userId: "admin-s09",
+      reason: "Incidente crítico",
+    });
+    expect(failed).toEqual({
+      id: "ord-s09-fail",
+      fromStatus: "AT_DROPOFF",
+      toStatus: "FAILED",
+      status: "FAILED",
+    });
+    const failUpdate = failSqls.find((s) => s.includes("UPDATE orders") && s.includes("FAILED"));
+    expect(failUpdate).toContain('"pickupPinCiphertext" = NULL');
+    expect(failUpdate).toContain('"deliveryPinCiphertext" = NULL');
+  });
 });

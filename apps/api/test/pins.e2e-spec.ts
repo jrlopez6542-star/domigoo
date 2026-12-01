@@ -265,6 +265,15 @@ describe("PIN de recogida y entrega (M25)", () => {
         .expect(200);
       expect(record(restPickedUp.body)["pickupPin"]).toBeUndefined();
 
+      const afterPickupCols = await db.query<{
+        pickupPinCiphertext: string | null;
+        deliveryPinCiphertext: string | null;
+      }>(`SELECT "pickupPinCiphertext", "deliveryPinCiphertext" FROM orders WHERE id = $1`, [
+        orderId,
+      ]);
+      expect(afterPickupCols.rows[0]?.pickupPinCiphertext).toBeNull();
+      expect(afterPickupCols.rows[0]?.deliveryPinCiphertext).not.toBeNull();
+
       // 4. Llegar a destino (AT_DROPOFF) y agotar 5 intentos fallidos de PIN de entrega
       await request(server())
         .post(`/v1/orders/${orderId}/at-dropoff`)
@@ -311,6 +320,15 @@ describe("PIN de recogida y entrega (M25)", () => {
         .send({ pin: deliveryPin })
         .expect(201);
       expect(record(okDelivery.body)["status"]).toBe("DELIVERED");
+
+      const afterDeliveryCols = await db.query<{
+        pickupPinCiphertext: string | null;
+        deliveryPinCiphertext: string | null;
+      }>(`SELECT "pickupPinCiphertext", "deliveryPinCiphertext" FROM orders WHERE id = $1`, [
+        orderId,
+      ]);
+      expect(afterDeliveryCols.rows[0]?.pickupPinCiphertext).toBeNull();
+      expect(afterDeliveryCols.rows[0]?.deliveryPinCiphertext).toBeNull();
 
       const avail = await db.query<{ state: string }>(
         `SELECT state::text AS state FROM courier_availabilities WHERE "courierId" = $1`,

@@ -80,6 +80,8 @@ export class AdminRepository {
           await client.query(
             `UPDATE orders
              SET status = 'CANCELLED_ADMIN'::"OrderStatus",
+                 "pickupPinCiphertext" = NULL,
+                 "deliveryPinCiphertext" = NULL,
                  "cancelledAt" = now(),
                  "cancelReason" = $2,
                  "updatedAt" = now()
