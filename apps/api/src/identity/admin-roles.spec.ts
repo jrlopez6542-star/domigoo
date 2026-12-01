@@ -7,6 +7,7 @@ import {
 import { Reflector } from "@nestjs/core";
 import { AdminController as OperationsAdminController } from "../admin/admin.controller.js";
 import type { Database } from "../database.js";
+import { AdminOrdersController } from "../orders/orders.controller.js";
 import { PoliciesController } from "../policies/policies.controller.js";
 import { PrivacyController } from "../privacy/privacy.controller.js";
 import { SubscriptionAdminController } from "../subscriptions/subscriptions.controller.js";
@@ -277,6 +278,7 @@ describe("matriz declarativa de roles admin @AdminRoles + AdminGuard/PlatformRol
       { ctrl: VerificationAdminController, method: "list", allowed: ["SUPERADMIN", "REVIEWER"] },
       { ctrl: VerificationAdminController, method: "decide", allowed: ["SUPERADMIN", "REVIEWER"] },
       { ctrl: PrivacyController, method: "listAdminDsr", allowed: ["SUPERADMIN", "SECURITY"] },
+      { ctrl: AdminOrdersController, method: "cancel", allowed: ["SUPERADMIN", "OPERATIONS"] },
     ];
 
     for (const item of platformGuardCases) {

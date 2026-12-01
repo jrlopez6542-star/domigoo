@@ -14,7 +14,8 @@ import {
 } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { validateTocancipaCoverage } from "../geo/tocancipa-coverage.js";
-import { forbiddenAdminRole } from "../identity/admin-roles.js";
+import { AdminRoles, forbiddenAdminRole } from "../identity/admin-roles.js";
+import { PlatformRolesGuard, type AdminRequest } from "../identity/admin.guard.js";
 import { SessionGuard, type AuthenticatedRequest } from "../identity/session.guard.js";
 import { ExpirationRepository } from "./expiration.repository.js";
 import {
@@ -416,6 +417,50 @@ export class OrdersController {
       toStatus: result.toStatus,
       status: result.status,
     };
+  }
+}
+
+@ApiTags("pedidos")
+@Controller("v1/admin/orders")
+@UseGuards(PlatformRolesGuard)
+@AdminRoles("SUPERADMIN", "OPERATIONS")
+export class AdminOrdersController {
+  constructor(private readonly journey: JourneyRepository) {}
+
+  @Post(":id/cancel")
+  @ApiOperation({
+    summary:
+      "Cancela administrativamente un pedido como operaciones o superadmin (CANCELLED_ADMIN)",
+  })
+  async cancel(
+    @Param("id") id: string,
+    @Body() body: unknown,
+    @Req() request: AdminRequest,
+  ): Promise<JourneyTransitionResult> {
+    const userId = request.auth?.userId;
+    if (userId === undefined) {
+      throw new NotFoundException();
+    }
+    const reason = readCancelReason(body);
+    if (reason === null) {
+      throw new HttpException({ message: "El motivo de cancelación es obligatorio" }, 422);
+    }
+    const result = await this.journey.cancelOrder({
+      orderId: id,
+      userId,
+      reason,
+      forceAdmin: true,
+    });
+    if (result === "missing") {
+      throw new NotFoundException();
+    }
+    if (result === "forbidden" || result === "admin_forbidden") {
+      throw forbiddenAdminRole();
+    }
+    if (result === "invalid_transition") {
+      throw new HttpException({ message: "No se puede cancelar el pedido en este estado" }, 422);
+    }
+    return result;
   }
 }
 

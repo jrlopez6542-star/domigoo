@@ -9,7 +9,7 @@ describe("ORDEN 011 - Web BUG-02 cancelar restaurante y BUG-06 tracking timeline
   test("BUG-02: restaurant-portal.tsx permite cancelar solo en estados permitidos por order-machine, con motivo, confirmacion y 44px", () => {
     const tsx = readFileSync(restaurantPortalPath, "utf8");
     expect(tsx).toMatch(
-      /RESTAURANT_CANCELLABLE_STATUSES\s*=\s*new Set\(\[\s*"SEEKING_COURIER",\s*"ACCEPTED",\s*"ARRIVING_PICKUP",\s*"AT_PICKUP",?\s*\]\)/,
+      /RESTAURANT_CANCELLABLE_STATUSES\s*=\s*new Set\(\[\s*"DRAFT",\s*"SEEKING_COURIER",\s*"ACCEPTED",\s*"ARRIVING_PICKUP",\s*"AT_PICKUP",?\s*\]\)/,
     );
     expect(tsx).toContain("orders/${encodeURIComponent(targetOrderId)}/cancel");
     expect(tsx).toContain("Motivo de cancelación");

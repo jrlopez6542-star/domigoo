@@ -303,4 +303,146 @@ describe("JourneyRepository y proyecciones de OrderRepository (M24)", () => {
     });
     expect(deliverySqls.some((s) => s.includes("UPDATE courier_availabilities"))).toBe(false);
   });
+
+  it("D10a: cancelOrder permite DRAFT->CANCELLED_RESTAURANT, bloquea PICKED_UP/AT_DROPOFF a restaurante/domiciliario y REVIEWER/SECURITY, y permite forceAdmin para miembro+admin", async () => {
+    const runCancel = async (opts: {
+      orderStatus: string;
+      isMember?: boolean;
+      isAssignedCourier?: boolean;
+      adminRole?: "SUPERADMIN" | "OPERATIONS" | "REVIEWER" | "SECURITY";
+      forceAdmin?: boolean;
+    }) => {
+      const sqls: string[] = [];
+      const client = {
+        query: (sql: string) => {
+          sqls.push(sql);
+          if (sql.includes("FROM orders")) {
+            return Promise.resolve({
+              rows: [
+                {
+                  id: "ord-d10a",
+                  restaurantId: "rest-1",
+                  status: opts.orderStatus,
+                  assignedCourierId: opts.isAssignedCourier ? "cour-1" : null,
+                },
+              ],
+            });
+          }
+          if (sql.includes("FROM restaurant_memberships")) {
+            return Promise.resolve({ rows: opts.isMember ? [{ id: "mem-1" }] : [] });
+          }
+          if (sql.includes("FROM couriers")) {
+            return Promise.resolve({ rows: opts.isAssignedCourier ? [{ id: "cour-1" }] : [] });
+          }
+          if (sql.includes("FROM admin_profiles")) {
+            return Promise.resolve({
+              rows: opts.adminRole ? [{ role: opts.adminRole }] : [],
+            });
+          }
+          return Promise.resolve({ rows: [], rowCount: 1 });
+        },
+        release: () => {},
+      };
+      const repo = new JourneyRepository({
+        pool: { connect: () => Promise.resolve(client) },
+      } as unknown as Database);
+      const res = await repo.cancelOrder({
+        orderId: "ord-d10a",
+        userId: "user-d10a",
+        reason: "Motivo D10a",
+        ...(opts.forceAdmin ? { forceAdmin: true } : {}),
+      });
+      return { res, sqls };
+    };
+
+    // Restaurante cancela DRAFT -> CANCELLED_RESTAURANT con evento y auditoría
+    const draftRest = await runCancel({ orderStatus: "DRAFT", isMember: true });
+    expect(draftRest.res).toEqual({
+      id: "ord-d10a",
+      fromStatus: "DRAFT",
+      toStatus: "CANCELLED_RESTAURANT",
+      status: "CANCELLED_RESTAURANT",
+    });
+    expect(draftRest.sqls.some((s) => s.includes("INSERT INTO order_events"))).toBe(true);
+    expect(draftRest.sqls.some((s) => s.includes("INSERT INTO audit_logs"))).toBe(true);
+
+    // Admin y domiciliario NO tienen flecha de cancelación desde DRAFT
+    expect((await runCancel({ orderStatus: "DRAFT", adminRole: "OPERATIONS" })).res).toBe(
+      "invalid_transition",
+    );
+    expect(
+      (await runCancel({ orderStatus: "DRAFT", adminRole: "SUPERADMIN", forceAdmin: true })).res,
+    ).toBe("invalid_transition");
+    expect((await runCancel({ orderStatus: "DRAFT", isAssignedCourier: true })).res).toBe(
+      "invalid_transition",
+    );
+
+    // PICKED_UP y AT_DROPOFF: restaurante y domiciliario rechazados; SUPERADMIN/OPERATIONS OK; REVIEWER/SECURITY admin_forbidden
+    for (const status of ["PICKED_UP", "AT_DROPOFF"] as const) {
+      expect((await runCancel({ orderStatus: status, isMember: true })).res).toBe(
+        "invalid_transition",
+      );
+      expect((await runCancel({ orderStatus: status, isAssignedCourier: true })).res).toBe(
+        "invalid_transition",
+      );
+      expect((await runCancel({ orderStatus: status, adminRole: "OPERATIONS" })).res).toEqual({
+        id: "ord-d10a",
+        fromStatus: status,
+        toStatus: "CANCELLED_ADMIN",
+        status: "CANCELLED_ADMIN",
+      });
+      expect((await runCancel({ orderStatus: status, adminRole: "SUPERADMIN" })).res).toEqual({
+        id: "ord-d10a",
+        fromStatus: status,
+        toStatus: "CANCELLED_ADMIN",
+        status: "CANCELLED_ADMIN",
+      });
+      expect((await runCancel({ orderStatus: status, adminRole: "REVIEWER" })).res).toBe(
+        "admin_forbidden",
+      );
+      expect((await runCancel({ orderStatus: status, adminRole: "SECURITY" })).res).toBe(
+        "admin_forbidden",
+      );
+    }
+
+    // Dual miembro + OPERATIONS: por ruta restaurante (sin forceAdmin) aplica regla de restaurante -> invalid_transition en PICKED_UP
+    expect(
+      (
+        await runCancel({
+          orderStatus: "PICKED_UP",
+          isMember: true,
+          adminRole: "OPERATIONS",
+        })
+      ).res,
+    ).toBe("invalid_transition");
+
+    // Dual miembro + OPERATIONS: por ruta admin (forceAdmin: true) -> CANCELLED_ADMIN permitido en PICKED_UP y AT_DROPOFF
+    expect(
+      (
+        await runCancel({
+          orderStatus: "PICKED_UP",
+          isMember: true,
+          adminRole: "OPERATIONS",
+          forceAdmin: true,
+        })
+      ).res,
+    ).toEqual({
+      id: "ord-d10a",
+      fromStatus: "PICKED_UP",
+      toStatus: "CANCELLED_ADMIN",
+      status: "CANCELLED_ADMIN",
+    });
+
+    // Dual miembro + REVIEWER por ruta admin -> admin_forbidden
+    expect(
+      (
+        await runCancel({
+          orderStatus: "PICKED_UP",
+          isMember: true,
+          adminRole: "REVIEWER",
+          forceAdmin: true,
+        })
+      ).res,
+    ).toBe("admin_forbidden");
+  });
 });

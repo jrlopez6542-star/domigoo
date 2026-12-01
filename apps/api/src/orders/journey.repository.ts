@@ -334,6 +334,7 @@ export class JourneyRepository {
     orderId: string;
     userId: string;
     reason: string;
+    forceAdmin?: boolean;
   }): Promise<
     JourneyTransitionResult | "missing" | "forbidden" | "admin_forbidden" | "invalid_transition"
   > {
@@ -361,43 +362,58 @@ export class JourneyRepository {
       let actorKind: "RESTAURANT" | "COURIER" | "ADMIN" | null = null;
       let targetStatus: OrderStatus | null = null;
 
-      const memberQuery = await client.query<{ id: string }>(
-        `SELECT m.id
-         FROM restaurant_memberships m
-         JOIN restaurants r ON r.id = m."restaurantId"
-         WHERE m."restaurantId" = $1 AND m."userId" = $2 AND m.status = 'ACTIVE'
-           AND r.status NOT IN ('SUSPENDED', 'CLOSED')
-           AND m.role IN ('OWNER', 'MANAGER', 'OPERATOR')`,
-        [order.restaurantId, input.userId],
-      );
-      if (memberQuery.rows[0] !== undefined) {
-        actorKind = "RESTAURANT";
-        targetStatus = "CANCELLED_RESTAURANT";
-      } else {
-        const courierQuery = await client.query<{ id: string }>(
-          `SELECT id FROM couriers WHERE "userId" = $1`,
+      if (input.forceAdmin === true) {
+        const adminQuery = await client.query<{ role: string }>(
+          `SELECT role::text AS role FROM admin_profiles WHERE "userId" = $1`,
           [input.userId],
         );
-        const courier = courierQuery.rows[0];
-        if (courier !== undefined) {
-          if (order.assignedCourierId !== courier.id) {
-            await client.query("ROLLBACK");
-            return "forbidden";
-          }
-          actorKind = "COURIER";
-          targetStatus = "CANCELLED_COURIER";
+        const role = adminQuery.rows[0]?.role;
+        if (role === "SUPERADMIN" || role === "OPERATIONS") {
+          actorKind = "ADMIN";
+          targetStatus = "CANCELLED_ADMIN";
         } else {
-          const adminQuery = await client.query<{ role: string }>(
-            `SELECT role::text AS role FROM admin_profiles WHERE "userId" = $1`,
+          await client.query("ROLLBACK");
+          return "admin_forbidden";
+        }
+      } else {
+        const memberQuery = await client.query<{ id: string }>(
+          `SELECT m.id
+           FROM restaurant_memberships m
+           JOIN restaurants r ON r.id = m."restaurantId"
+           WHERE m."restaurantId" = $1 AND m."userId" = $2 AND m.status = 'ACTIVE'
+             AND r.status NOT IN ('SUSPENDED', 'CLOSED')
+             AND m.role IN ('OWNER', 'MANAGER', 'OPERATOR')`,
+          [order.restaurantId, input.userId],
+        );
+        if (memberQuery.rows[0] !== undefined) {
+          actorKind = "RESTAURANT";
+          targetStatus = "CANCELLED_RESTAURANT";
+        } else {
+          const courierQuery = await client.query<{ id: string }>(
+            `SELECT id FROM couriers WHERE "userId" = $1`,
             [input.userId],
           );
-          const role = adminQuery.rows[0]?.role;
-          if (role === "SUPERADMIN" || role === "OPERATIONS") {
-            actorKind = "ADMIN";
-            targetStatus = "CANCELLED_ADMIN";
-          } else if (role !== undefined) {
-            await client.query("ROLLBACK");
-            return "admin_forbidden";
+          const courier = courierQuery.rows[0];
+          if (courier !== undefined) {
+            if (order.assignedCourierId !== courier.id) {
+              await client.query("ROLLBACK");
+              return "forbidden";
+            }
+            actorKind = "COURIER";
+            targetStatus = "CANCELLED_COURIER";
+          } else {
+            const adminQuery = await client.query<{ role: string }>(
+              `SELECT role::text AS role FROM admin_profiles WHERE "userId" = $1`,
+              [input.userId],
+            );
+            const role = adminQuery.rows[0]?.role;
+            if (role === "SUPERADMIN" || role === "OPERATIONS") {
+              actorKind = "ADMIN";
+              targetStatus = "CANCELLED_ADMIN";
+            } else if (role !== undefined) {
+              await client.query("ROLLBACK");
+              return "admin_forbidden";
+            }
           }
         }
       }

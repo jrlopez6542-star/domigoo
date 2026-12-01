@@ -9,12 +9,12 @@ import { OffersController } from "./offers.controller.js";
 import { OffersRepository } from "./offers.repository.js";
 import { OrderClock } from "./order.clock.js";
 import { OrderRepository } from "./order.repository.js";
-import { OrdersController } from "./orders.controller.js";
+import { AdminOrdersController, OrdersController } from "./orders.controller.js";
 import { PublishRepository } from "./publish.repository.js";
 
 @Module({
   imports: [IdentityModule, TariffsModule, GeoModule, SubscriptionsModule],
-  controllers: [OrdersController, OffersController],
+  controllers: [OrdersController, AdminOrdersController, OffersController],
   providers: [
     OrderRepository,
     PublishRepository,

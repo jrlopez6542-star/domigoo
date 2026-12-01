@@ -18,6 +18,7 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 const ARROWS: ReadonlyArray<readonly [OrderStatus, OrderStatus]> = [
   ["DRAFT", "SEEKING_COURIER"],
+  ["DRAFT", "CANCELLED_RESTAURANT"],
   ["SEEKING_COURIER", "ACCEPTED"],
   ["SEEKING_COURIER", "EXPIRED"],
   ["SEEKING_COURIER", "CANCELLED_RESTAURANT"],

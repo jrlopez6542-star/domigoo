@@ -208,6 +208,7 @@ type RestaurantContextValue = {
 };
 
 export const RESTAURANT_CANCELLABLE_STATUSES = new Set([
+  "DRAFT",
   "SEEKING_COURIER",
   "ACCEPTED",
   "ARRIVING_PICKUP",
@@ -777,6 +778,7 @@ export function RestaurantPortalShell({
         setOrderId(data.id);
         setOrderView({ id: data.id, status: data.status });
         setStatusMessage("Borrador creado.");
+        await loadMyOrders();
       } catch (err) {
         throw new Error(
           resolveRestaurantOrderActionError(err, "No se pudo crear el borrador.", selectedBranch),
@@ -874,6 +876,9 @@ export function RestaurantPortalShell({
         setCancelReason("");
         setCancelError("");
         if (orderView?.id === targetOrderId) {
+          if (orderView.status === "DRAFT" && orderId === targetOrderId) {
+            setOrderId("");
+          }
           setOrderView({ ...orderView, status: res.status });
         }
         setStatusMessage(`Pedido cancelado: ${orderStatusLabel(res.status)}`);
@@ -1675,10 +1680,21 @@ export function RestaurantNuevoDomicilioScreen() {
     courierId,
     setCourierId,
     handlePublish,
+    orderView,
+    confirmCancelOrderId,
+    setConfirmCancelOrderId,
+    cancelReason,
+    setCancelReason,
+    cancelError,
+    setCancelError,
+    handleCancelOrder,
   } = useRestaurantPortal();
 
   const selectedBranch = branches.find((b) => b.id === branchId) ?? branches[0];
   const hasNoBranches = !loadingBranches && branches.length === 0 && !branchId;
+  const canCancelActiveDraft = Boolean(
+    orderId && orderView?.id === orderId && orderView.status === "DRAFT",
+  );
 
   return (
     <div className="dg-stack" data-testid="restaurante-nuevo-domicilio-screen">
@@ -1897,7 +1913,86 @@ export function RestaurantNuevoDomicilioScreen() {
                 Siguiente: Publicar domicilio
               </button>
               {orderId ? <span className="dg-pill">Borrador listo para publicar</span> : null}
+              {canCancelActiveDraft && confirmCancelOrderId !== orderId ? (
+                <button
+                  type="button"
+                  data-testid="cancel-draft-btn"
+                  className="dg-btn dg-btn--secondary"
+                  style={{ minHeight: "44px", minWidth: "44px" }}
+                  disabled={!sessionUser || busyAction === "cancel"}
+                  onClick={() => {
+                    setConfirmCancelOrderId(orderId);
+                    setCancelReason("");
+                    setCancelError("");
+                  }}
+                >
+                  Cancelar borrador
+                </button>
+              ) : null}
             </div>
+            {canCancelActiveDraft && confirmCancelOrderId === orderId ? (
+              <div
+                data-testid="cancel-draft-confirm"
+                style={{
+                  marginTop: "6px",
+                  padding: "12px",
+                  border: "1px solid var(--dg-border)",
+                  borderRadius: "var(--dg-radius-sm)",
+                  display: "grid",
+                  gap: "8px",
+                  minWidth: 0,
+                }}
+              >
+                {cancelError ? (
+                  <div role="alert" className="dg-alert dg-alert--error">
+                    {cancelError}
+                  </div>
+                ) : null}
+                <label className="dg-field" htmlFor="cancel-draft-reason">
+                  <span>Motivo de cancelación</span>
+                  <input
+                    id="cancel-draft-reason"
+                    className="dg-input"
+                    type="text"
+                    value={cancelReason}
+                    maxLength={200}
+                    onChange={(e) => {
+                      setCancelReason(e.target.value);
+                    }}
+                    placeholder="Ej: Cliente solicitó cancelar"
+                    disabled={busyAction === "cancel"}
+                    required
+                  />
+                </label>
+                <div className="dg-btn-row">
+                  <button
+                    type="button"
+                    data-testid="confirm-cancel-draft-btn"
+                    className="dg-btn"
+                    style={{ minHeight: "44px", minWidth: "44px" }}
+                    disabled={!sessionUser || busyAction === "cancel" || !cancelReason.trim()}
+                    onClick={() => {
+                      void handleCancelOrder(orderId);
+                    }}
+                  >
+                    {busyAction === "cancel" ? "Cancelando..." : "Confirmar cancelación"}
+                  </button>
+                  <button
+                    type="button"
+                    className="dg-btn dg-btn--secondary"
+                    style={{ minHeight: "44px", minWidth: "44px" }}
+                    disabled={busyAction === "cancel"}
+                    onClick={() => {
+                      setConfirmCancelOrderId(null);
+                      setCancelReason("");
+                      setCancelError("");
+                    }}
+                  >
+                    Volver
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </form>
         ) : null}
 

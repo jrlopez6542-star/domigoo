@@ -18,7 +18,21 @@ describe("máquina del pedido", () => {
   it("rechaza cancelar el restaurante después de recoger y saltar de borrador a entregado", () => {
     expect(canTransition("PICKED_UP", "CANCELLED_RESTAURANT")).toBe(false);
     expect(canTransition("PICKED_UP", "CANCELLED_COURIER")).toBe(false);
+    expect(canTransition("AT_DROPOFF", "CANCELLED_RESTAURANT")).toBe(false);
+    expect(canTransition("AT_DROPOFF", "CANCELLED_COURIER")).toBe(false);
     expect(canTransition("DRAFT", "DELIVERED")).toBe(false);
+  });
+
+  it("D10a: permite DRAFT -> CANCELLED_RESTAURANT, sin flechas DRAFT para domiciliario/admin, y tras recoger solo CANCELLED_ADMIN", () => {
+    expect(canTransition("DRAFT", "CANCELLED_RESTAURANT")).toBe(true);
+    expect(canTransition("DRAFT", "CANCELLED_COURIER")).toBe(false);
+    expect(canTransition("DRAFT", "CANCELLED_ADMIN")).toBe(false);
+    expect(canTransition("DRAFT", "FAILED")).toBe(false);
+
+    expect(canTransition("PICKED_UP", "CANCELLED_ADMIN")).toBe(true);
+    expect(canTransition("AT_DROPOFF", "CANCELLED_ADMIN")).toBe(true);
+    expect(canTransition("PICKED_UP", "FAILED")).toBe(true);
+    expect(canTransition("AT_DROPOFF", "FAILED")).toBe(true);
   });
 
   it("no deja salir de un estado terminal", () => {
