@@ -35,6 +35,7 @@
 - **Referencias oficiales:**
   - `docs/brand/referencias/lamina-marca-futuro-urbano.png` (fuente de verdad del logotipo y estilo).
   - `docs/brand/referencias/195919.png` (composición obligatoria de la pantalla de inicio HOME-002).
+  - `docs/brand/referencias/mockup-pantallas-v2.png` (mockup de pantallas v2 del propietario; ver `docs/brand/referencias/mockup-pantallas-v2.md` para su origen).
 - **Logotipos vectoriales v2 (fuente: lámina oficial):** `docs/brand/logo-v2/`
   - `domigoo-horizontal-dark.svg` / `domigoo-horizontal-light.svg`
   - `domigoo-vertical-dark.svg` / `domigoo-vertical-light.svg`
