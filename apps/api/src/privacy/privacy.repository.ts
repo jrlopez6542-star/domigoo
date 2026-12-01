@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
 import { Injectable } from "@nestjs/common";
+import { redactDiff } from "../audit/redact-diff.js";
 import { Database } from "../database.js";
 import {
   CURRENT_LEGAL_DOCUMENT_ORDER_BY,
+  CURRENT_LEGAL_DOCUMENT_WHERE_SQL,
   SELECT_ALL_CURRENT_LEGAL_DOCUMENTS_SQL,
   expectedLegalDocumentKindForPurpose,
+  hasLegalDocumentDraftMarkers,
+  type LegalDocumentStatus,
 } from "./legal-documents.js";
 
 export type LegalDocument = {
@@ -14,12 +18,25 @@ export type LegalDocument = {
   contentHash: string;
 };
 
+export type LegalDocumentLifecycleRecord = LegalDocument & {
+  status: LegalDocumentStatus;
+  effectiveFrom: string | null;
+};
+
+export type InsertDocumentResult = LegalDocumentLifecycleRecord | "conflict" | "has_draft_markers";
+
+export type PublishDraftResult =
+  LegalDocumentLifecycleRecord | "missing" | "invalid" | "not_draft" | "has_draft_markers";
+
 export type InsertConsentResult =
   | { id: string; legalDocumentId: string }
   | "missing"
   | "invalid"
   | "wrong_kind"
-  | { kind: "outdated"; currentLegalDocumentId: string };
+  | { kind: "outdated"; currentLegalDocumentId: string }
+  | { kind: "not_current"; currentLegalDocumentId?: string };
+
+const STRICT_CURRENT_PURPOSES = new Set(["ORDER_CONTACT", "MARKETING"]);
 
 @Injectable()
 export class PrivacyRepository {
@@ -29,17 +46,41 @@ export class PrivacyRepository {
     kind: string;
     version: string;
     content: string;
-  }): Promise<LegalDocument | "conflict"> {
+    status?: "DRAFT" | "PUBLISHED";
+    effectiveFrom?: Date;
+    actorId?: string;
+  }): Promise<InsertDocumentResult> {
+    const status: "DRAFT" | "PUBLISHED" = input.status ?? "PUBLISHED";
+    if (status === "PUBLISHED" && hasLegalDocumentDraftMarkers(input.content)) {
+      return "has_draft_markers";
+    }
     const contentHash = createHash("sha256").update(input.content).digest("hex");
-    try {
-      const result = await this.database.pool.query<LegalDocument>(
-        `INSERT INTO legal_documents (id, kind, version, "contentHash", content, "publishedAt")
+    const effectiveFromParam = status === "PUBLISHED" ? (input.effectiveFrom ?? null) : null;
+
+    const executeInsert = async (
+      queryFn: (
+        sql: string,
+        params?: unknown[],
+      ) => Promise<{
+        rows: Array<{
+          id: string;
+          kind: string;
+          version: string;
+          contentHash: string;
+          status?: string;
+          effectiveFrom?: Date | string | null;
+        }>;
+      }>,
+    ): Promise<LegalDocumentLifecycleRecord> => {
+      const result = await queryFn(
+        `INSERT INTO legal_documents (id, kind, version, "contentHash", content, status, "publishedAt", "effectiveFrom")
          VALUES (
            gen_random_uuid(),
            $1::"LegalDocumentKind",
            $2,
            $3,
            $4,
+           $5::"LegalDocumentStatus",
            GREATEST(
              clock_timestamp(),
              COALESCE(
@@ -48,21 +89,185 @@ export class PrivacyRepository {
                 WHERE kind = $1::"LegalDocumentKind"),
                clock_timestamp()
              )
-           )
+           ),
+           CASE
+             WHEN $5::"LegalDocumentStatus" = 'PUBLISHED'::"LegalDocumentStatus"
+               THEN COALESCE($6::timestamptz, now())
+             ELSE NULL
+           END
          )
-         RETURNING id, kind::text AS kind, version, "contentHash"`,
-        [input.kind, input.version, contentHash, input.content],
+         RETURNING id, kind::text AS kind, version, "contentHash", status::text AS status, "effectiveFrom"`,
+        [input.kind, input.version, contentHash, input.content, status, effectiveFromParam],
       );
       const row = result.rows[0];
       if (row === undefined) {
-        throw new Error("No se pudo publicar el documento");
+        throw new Error("No se pudo guardar el documento legal");
       }
-      return row;
+      const resolvedStatus = (row.status ?? status) as LegalDocumentStatus;
+      const resolvedEffective =
+        row.effectiveFrom === null || row.effectiveFrom === undefined
+          ? null
+          : row.effectiveFrom instanceof Date
+            ? row.effectiveFrom.toISOString()
+            : new Date(row.effectiveFrom).toISOString();
+
+      if (input.actorId !== undefined) {
+        const action =
+          resolvedStatus === "DRAFT" ? "legal_document.draft_created" : "legal_document.published";
+        const diff = redactDiff({
+          kind: row.kind,
+          version: row.version,
+          status: resolvedStatus,
+          effectiveFrom: resolvedEffective,
+        });
+        await queryFn(
+          `INSERT INTO audit_logs
+            (id, "actorId", "actorKind", action, "entityType", "entityId", diff, "createdAt")
+           VALUES (gen_random_uuid(), $1, 'ADMIN', $2, 'legal_document', $3, $4::jsonb, now())`,
+          [input.actorId, action, row.id, JSON.stringify(diff)],
+        );
+      }
+
+      return {
+        id: row.id,
+        kind: row.kind,
+        version: row.version,
+        contentHash: row.contentHash,
+        status: resolvedStatus,
+        effectiveFrom: resolvedEffective,
+      };
+    };
+
+    try {
+      if (typeof this.database.pool.connect === "function" && input.actorId !== undefined) {
+        const client = await this.database.pool.connect();
+        try {
+          await client.query("BEGIN");
+          const created = await executeInsert((sql, params) => client.query(sql, params));
+          await client.query("COMMIT");
+          return created;
+        } catch (error) {
+          await client.query("ROLLBACK");
+          throw error;
+        } finally {
+          client.release();
+        }
+      }
+      return await executeInsert((sql, params) => this.database.pool.query(sql, params));
     } catch (error) {
       if (pgCode(error) === "23505") {
         return "conflict";
       }
       throw error;
+    }
+  }
+
+  async publishDraftDocument(input: {
+    id: string;
+    actorId: string;
+    effectiveFrom?: Date;
+  }): Promise<PublishDraftResult> {
+    const client = await this.database.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const found = await client.query<{
+        id: string;
+        kind: string;
+        version: string;
+        contentHash: string;
+        content: string | null;
+        status: string;
+      }>(
+        `SELECT id, kind::text AS kind, version, "contentHash", content, status::text AS status
+         FROM legal_documents
+         WHERE id = $1
+         FOR UPDATE`,
+        [input.id],
+      );
+      const doc = found.rows[0];
+      if (doc === undefined) {
+        await client.query("ROLLBACK");
+        return "missing";
+      }
+      if (doc.status !== "DRAFT") {
+        await client.query("ROLLBACK");
+        return "not_draft";
+      }
+      if (
+        doc.content === null ||
+        doc.content.trim() === "" ||
+        hasLegalDocumentDraftMarkers(doc.content)
+      ) {
+        await client.query("ROLLBACK");
+        return "has_draft_markers";
+      }
+
+      const updated = await client.query<{
+        id: string;
+        kind: string;
+        version: string;
+        contentHash: string;
+        status: string;
+        effectiveFrom: Date | string | null;
+      }>(
+        `UPDATE legal_documents
+         SET status = 'PUBLISHED'::"LegalDocumentStatus",
+             "publishedAt" = GREATEST(
+               clock_timestamp(),
+               COALESCE(
+                 (SELECT MAX("publishedAt") + interval '1 millisecond'
+                  FROM legal_documents
+                  WHERE kind = $2::"LegalDocumentKind" AND id <> $1),
+                 clock_timestamp()
+               )
+             ),
+             "effectiveFrom" = COALESCE($3::timestamptz, now())
+         WHERE id = $1
+         RETURNING id, kind::text AS kind, version, "contentHash", status::text AS status, "effectiveFrom"`,
+        [doc.id, doc.kind, input.effectiveFrom ?? null],
+      );
+      const published = updated.rows[0];
+      if (published === undefined) {
+        throw new Error("No se pudo publicar el borrador del documento legal");
+      }
+      const effectiveIso =
+        published.effectiveFrom === null
+          ? null
+          : published.effectiveFrom instanceof Date
+            ? published.effectiveFrom.toISOString()
+            : new Date(published.effectiveFrom).toISOString();
+
+      const diff = redactDiff({
+        from: "DRAFT",
+        to: "PUBLISHED",
+        kind: published.kind,
+        version: published.version,
+        effectiveFrom: effectiveIso,
+      });
+      await client.query(
+        `INSERT INTO audit_logs
+          (id, "actorId", "actorKind", action, "entityType", "entityId", diff, "createdAt")
+         VALUES (gen_random_uuid(), $1, 'ADMIN', 'legal_document.published', 'legal_document', $2, $3::jsonb, now())`,
+        [input.actorId, published.id, JSON.stringify(diff)],
+      );
+
+      await client.query("COMMIT");
+      return {
+        id: published.id,
+        kind: published.kind,
+        version: published.version,
+        contentHash: published.contentHash,
+        status: "PUBLISHED",
+        effectiveFrom: effectiveIso,
+      };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      if (pgCode(error) === "22P02") {
+        return "invalid";
+      }
+      throw error;
+    } finally {
+      client.release();
     }
   }
 
@@ -82,39 +287,22 @@ export class PrivacyRepository {
     userAgent?: string;
   }): Promise<InsertConsentResult> {
     const expectedKind = expectedLegalDocumentKindForPurpose(input.purpose);
-    try {
-      if (expectedKind === null) {
-        const result = await this.database.pool.query<{ id: string; legalDocumentId: string }>(
-          `INSERT INTO consent_records (
-             id, "userId", "legalDocumentId", purpose, channel, "grantedAt", ip, "userAgent"
-           )
-           VALUES (gen_random_uuid(), $1, $2, $3::"ConsentPurpose", $4::"ConsentChannel", now(), $5, $6)
-           RETURNING id, "legalDocumentId"`,
-          [
-            input.userId,
-            input.legalDocumentId,
-            input.purpose,
-            input.channel,
-            input.ip ?? null,
-            input.userAgent ?? null,
-          ],
-        );
-        const row = result.rows[0];
-        if (row === undefined) {
-          throw new Error("No se pudo registrar el consentimiento");
-        }
-        return row;
-      }
+    if (expectedKind === null) {
+      return "invalid";
+    }
+    const isStrictCurrentPurpose = STRICT_CURRENT_PURPOSES.has(input.purpose);
 
+    try {
       const result = await this.database.pool.query<{
         targetId: string | null;
         targetKind: string | null;
+        targetStatus?: string | null;
         currentId: string | null;
         consentId: string | null;
         legalDocumentId: string | null;
       }>(
         `WITH target AS (
-           SELECT id, kind
+           SELECT id, kind, status, "effectiveFrom"
            FROM legal_documents
            WHERE id = $2
          ),
@@ -122,6 +310,7 @@ export class PrivacyRepository {
            SELECT id
            FROM legal_documents
            WHERE kind = $7::"LegalDocumentKind"
+             AND ${CURRENT_LEGAL_DOCUMENT_WHERE_SQL}
            ORDER BY ${CURRENT_LEGAL_DOCUMENT_ORDER_BY}
            LIMIT 1
          ),
@@ -133,11 +322,15 @@ export class PrivacyRepository {
            FROM target
            JOIN current_doc ON current_doc.id = target.id
            WHERE target.kind = $7::"LegalDocumentKind"
+             AND target.status = 'PUBLISHED'::"LegalDocumentStatus"
+             AND target."effectiveFrom" IS NOT NULL
+             AND target."effectiveFrom" <= now()
            RETURNING id, "legalDocumentId"
          )
          SELECT
            (SELECT id FROM target) AS "targetId",
            (SELECT kind::text FROM target) AS "targetKind",
+           (SELECT status::text FROM target) AS "targetStatus",
            (SELECT id FROM current_doc) AS "currentId",
            (SELECT id FROM inserted) AS "consentId",
            (SELECT "legalDocumentId" FROM inserted) AS "legalDocumentId"`,
@@ -155,19 +348,42 @@ export class PrivacyRepository {
       if (row === undefined) {
         throw new Error("No se pudo registrar el consentimiento");
       }
+      if (row.consentId !== null && row.legalDocumentId !== null) {
+        return { id: row.consentId, legalDocumentId: row.legalDocumentId };
+      }
+
+      // P2: ORDER_CONTACT y MARKETING exigen documento del tipo esperado, PUBLISHED y vigente;
+      // cualquier incumplimiento (sin vigente, DRAFT, RETIRED, tipo incorrecto o no vigente) -> 422 LEGAL_DOCUMENT_NOT_CURRENT.
+      if (isStrictCurrentPurpose) {
+        return {
+          kind: "not_current",
+          ...(row.currentId !== null ? { currentLegalDocumentId: row.currentId } : {}),
+        };
+      }
+
       if (row.targetId === null) {
+        if (row.currentId === null) {
+          return { kind: "not_current" };
+        }
         return "missing";
       }
       if (row.targetKind !== expectedKind) {
         return "wrong_kind";
       }
-      if (row.consentId === null || row.legalDocumentId === null) {
-        if (row.currentId === null) {
-          throw new Error("No se pudo resolver la versión vigente del documento legal");
-        }
-        return { kind: "outdated", currentLegalDocumentId: row.currentId };
+      if (
+        row.targetStatus !== undefined &&
+        row.targetStatus !== null &&
+        row.targetStatus !== "PUBLISHED"
+      ) {
+        return {
+          kind: "not_current",
+          ...(row.currentId !== null ? { currentLegalDocumentId: row.currentId } : {}),
+        };
       }
-      return { id: row.consentId, legalDocumentId: row.legalDocumentId };
+      if (row.currentId === null) {
+        return { kind: "not_current" };
+      }
+      return { kind: "outdated", currentLegalDocumentId: row.currentId };
     } catch (error) {
       const code = pgCode(error);
       if (code === "22P02") {

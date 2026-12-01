@@ -134,6 +134,8 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
                 kind: "TERMS",
                 version: "2026-024",
                 contentHash: String(params[2]),
+                status: "PUBLISHED",
+                effectiveFrom: "2026-12-01T00:00:00.000Z",
               },
             ],
             rowCount: 1,
@@ -153,13 +155,15 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
       kind: "TERMS",
       version: "2026-024",
       contentHash: expectedHash,
+      status: "PUBLISHED",
+      effectiveFrom: "2026-12-01T00:00:00.000Z",
     });
     expect(captured).toHaveLength(1);
     const call = captured[0];
     expect(call?.sql).toContain(
-      'INSERT INTO legal_documents (id, kind, version, "contentHash", content, "publishedAt")',
+      'INSERT INTO legal_documents (id, kind, version, "contentHash", content, status, "publishedAt", "effectiveFrom")',
     );
-    expect(call?.params).toEqual(["TERMS", "2026-024", expectedHash, content]);
+    expect(call?.params).toEqual(["TERMS", "2026-024", expectedHash, content, "PUBLISHED", null]);
     expect(createHash("sha256").update(String(call?.params[3])).digest("hex")).toBe(
       call?.params[2],
     );

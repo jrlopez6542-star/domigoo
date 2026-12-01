@@ -179,7 +179,18 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
         })
         .expect(422);
 
-      // 3) COURIER con documents por tipo (v2 + v2 + 0.1-borrador) -> 201
+      const marketingDoc = await request(server())
+        .post("/v1/legal-documents")
+        .set("Cookie", adminCookie)
+        .send({
+          kind: "MARKETING_CONSENT",
+          version: "2026-02",
+          content: "Documento de prueba de comunicaciones comerciales",
+        })
+        .expect(201);
+      const marketingId = String(record(marketingDoc.body)["id"]);
+
+      // 3) COURIER con documents por tipo (v2 + v2 + 0.1-borrador + MARKETING_CONSENT v2) -> 201
       const courierReg = await request(server())
         .post("/v1/auth/register")
         .send({
@@ -196,6 +207,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
               TERMS: termsId,
               PRIVACY_NOTICE: privId,
               DOCUMENT_PROCESSING: docProcId,
+              MARKETING_CONSENT: marketingId,
             },
           },
         })
@@ -205,7 +217,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsId, version: "2026-02" },
         { purpose: "ACCOUNT", legalDocumentId: privId, version: "2026-02" },
         { purpose: "DOCUMENT_STORAGE", legalDocumentId: docProcId, version: "0.1-borrador" },
-        { purpose: "MARKETING", legalDocumentId: privId, version: "2026-02" },
+        { purpose: "MARKETING", legalDocumentId: marketingId, version: "2026-02" },
       ]);
 
       const courierRows = await pool.query<{ purpose: string; legalDocumentId: string }>(
@@ -216,7 +228,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
       expect(courierRows.rows).toEqual([
         { purpose: "ACCOUNT", legalDocumentId: privId },
         { purpose: "DOCUMENT_STORAGE", legalDocumentId: docProcId },
-        { purpose: "MARKETING", legalDocumentId: privId },
+        { purpose: "MARKETING", legalDocumentId: marketingId },
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsId },
       ]);
     } finally {

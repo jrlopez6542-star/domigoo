@@ -186,6 +186,18 @@ describe("matriz declarativa de roles admin @AdminRoles + AdminGuard/PlatformRol
         method: "publish",
         allowed: ["SUPERADMIN"],
       },
+      {
+        label: "POST /v1/admin/legal-documents/drafts (ORDEN 036 solo SUPERADMIN)",
+        ctrl: PrivacyController,
+        method: "createDraft",
+        allowed: ["SUPERADMIN"],
+      },
+      {
+        label: "POST /v1/admin/legal-documents/:id/publish (ORDEN 036 solo SUPERADMIN)",
+        ctrl: PrivacyController,
+        method: "publishDraft",
+        allowed: ["SUPERADMIN"],
+      },
     ];
 
     const reflector = new Reflector();

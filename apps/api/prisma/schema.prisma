@@ -538,6 +538,16 @@ enum LegalDocumentKind {
   TERMS
   GEOLOCATION_CONSENT
   DOCUMENT_PROCESSING
+  TERMS_RESTAURANT
+  TERMS_COURIER
+  MARKETING_CONSENT
+  ORDER_CONTACT_NOTICE
+}
+
+enum LegalDocumentStatus {
+  DRAFT
+  PUBLISHED
+  RETIRED
 }
 
 enum ConsentPurpose {
@@ -571,17 +581,20 @@ enum DataSubjectRequestStatus {
 }
 
 model LegalDocument {
-  id          String            @id @default(uuid()) @db.Uuid
-  kind        LegalDocumentKind
-  version     String            @db.VarChar(20)
-  contentHash String            @db.VarChar(64)
+  id            String              @id @default(uuid()) @db.Uuid
+  kind          LegalDocumentKind
+  version       String              @db.VarChar(20)
+  contentHash   String              @db.VarChar(64)
   /// Copia inmutable del texto publicado (nullable para filas previas a D19 parte 2).
-  content     String?
-  publishedAt DateTime          @db.Timestamptz(6)
+  content       String?
+  status        LegalDocumentStatus @default(PUBLISHED)
+  publishedAt   DateTime            @db.Timestamptz(6)
+  effectiveFrom DateTime?           @db.Timestamptz(6)
 
   consents ConsentRecord[]
 
   @@unique([kind, version])
+  @@index([kind, status, effectiveFrom])
   @@map("legal_documents")
 }
 

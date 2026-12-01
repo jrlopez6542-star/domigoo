@@ -748,6 +748,14 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
       if (!reapplied) {
         await pool.query(upSql);
       }
+      const orden036Sql = fs.readFileSync(
+        path.resolve(
+          d19MigrationDir,
+          "../20261201120000_orden_036_d19_legal_document_lifecycle_and_kinds/migration.sql",
+        ),
+        "utf8",
+      );
+      await pool.query(orden036Sql);
       await pool.end();
     }
   });

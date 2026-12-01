@@ -1,5 +1,6 @@
 import { Injectable, Optional } from "@nestjs/common";
 import { AuditRecorder } from "../audit/audit.service.js";
+import { LEGAL_DOCUMENT_NOT_CURRENT_CODE } from "../privacy/legal-documents.js";
 import { RateLimitService } from "../rate-limit/rate-limit.service.js";
 import { hashPassword, verifyPassword } from "./password.js";
 import { parseColombianPhone } from "./phone.js";
@@ -12,6 +13,7 @@ import {
 import {
   IdentityRepository,
   InvalidLegalDocumentError,
+  LegalDocumentNotCurrentError,
   MissingLegalVersionError,
   OutdatedLegalVersionError,
   type PublicUser,
@@ -54,6 +56,7 @@ const ALLOWED_REGISTRATION_DOCUMENT_KINDS = new Set<string>([
   "TERMS",
   "PRIVACY_NOTICE",
   "DOCUMENT_PROCESSING",
+  "MARKETING_CONSENT",
 ]);
 
 export type RegistrationRole = "CUSTOMER" | "RESTAURANT" | "COURIER";
@@ -110,6 +113,17 @@ export class IdentityService {
       const token = await this.openSession(user.id, input.client);
       return { user, token, legalVersion, consentPurposes, consents };
     } catch (error) {
+      if (error instanceof LegalDocumentNotCurrentError) {
+        throw new AuthError(422, error.message, {
+          cause: error,
+          details: {
+            code: LEGAL_DOCUMENT_NOT_CURRENT_CODE,
+            ...(error.currentLegalDocumentId !== undefined
+              ? { currentLegalDocumentId: error.currentLegalDocumentId }
+              : {}),
+          },
+        });
+      }
       if (error instanceof OutdatedLegalVersionError) {
         throw new AuthError(422, error.message, {
           cause: error,
@@ -330,8 +344,11 @@ export function parseRegistrationInput(body: unknown): RegistrationInput {
     if (sensitiveDataAccepted) {
       requiredKinds.push("DOCUMENT_PROCESSING");
     }
+    const allowedKinds: RegistrationDocumentKind[] = marketingAccepted
+      ? [...requiredKinds, "MARKETING_CONSENT"]
+      : requiredKinds;
     for (const key of Object.keys(parsedDocs)) {
-      if (!requiredKinds.includes(key as RegistrationDocumentKind)) {
+      if (!allowedKinds.includes(key as RegistrationDocumentKind)) {
         throw new AuthError(422, "Los documentos legales enviados no son válidos");
       }
     }

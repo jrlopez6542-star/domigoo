@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import type { Pool } from "pg";
 import { Database } from "../database.js";
 import {
+  CURRENT_LEGAL_DOCUMENT_WHERE_SQL,
   PURPOSE_TO_LEGAL_DOCUMENT_KIND,
   SELECT_CURRENT_LEGAL_DOCUMENT_BY_KIND_SQL,
   type LegalDocumentKind,
@@ -28,7 +29,8 @@ export type StoredSession = {
   userStatus: string;
 };
 
-export type RegistrationDocumentKind = "TERMS" | "PRIVACY_NOTICE" | "DOCUMENT_PROCESSING";
+export type RegistrationDocumentKind =
+  "TERMS" | "PRIVACY_NOTICE" | "DOCUMENT_PROCESSING" | "MARKETING_CONSENT";
 
 export type RegistrationDocumentsMap = Partial<Record<RegistrationDocumentKind, string>>;
 
@@ -80,6 +82,18 @@ export class InvalidLegalDocumentError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "InvalidLegalDocumentError";
+  }
+}
+
+export class LegalDocumentNotCurrentError extends Error {
+  readonly currentLegalDocumentId?: string;
+
+  constructor(currentLegalDocumentId?: string) {
+    super("El documento legal no está publicado ni vigente para este propósito");
+    this.name = "LegalDocumentNotCurrentError";
+    if (currentLegalDocumentId !== undefined) {
+      this.currentLegalDocumentId = currentLegalDocumentId;
+    }
   }
 }
 
@@ -162,13 +176,6 @@ export class IdentityRepository {
         let hasOutdatedDocument = false;
 
         for (const kind of requiredKinds) {
-          const docId = requestedDocuments[kind];
-          if (docId === undefined) {
-            throw new InvalidLegalDocumentError(
-              "Faltan documentos legales requeridos para completar el registro",
-            );
-          }
-
           const latestRes = await client.query<{ id: string; version: string }>(
             SELECT_CURRENT_LEGAL_DOCUMENT_BY_KIND_SQL,
             [kind],
@@ -178,13 +185,33 @@ export class IdentityRepository {
             currentDocuments.push({ kind, id: latest.id, version: latest.version });
           }
 
+          const docId = requestedDocuments[kind];
+          if (docId === undefined) {
+            if (kind === "MARKETING_CONSENT") {
+              if (latest === undefined) {
+                throw new LegalDocumentNotCurrentError();
+              }
+              docsByKind.set(kind, latest);
+              continue;
+            }
+            throw new InvalidLegalDocumentError(
+              "Faltan documentos legales requeridos para completar el registro",
+            );
+          }
+
           if (latest !== undefined && docId === latest.id) {
             docsByKind.set(kind, latest);
             continue;
           }
 
-          const targetRes = await client.query<{ id: string; kind: string; version: string }>(
-            `SELECT id, kind::text AS kind, version
+          const targetRes = await client.query<{
+            id: string;
+            kind: string;
+            version: string;
+            isCurrent: boolean;
+          }>(
+            `SELECT id, kind::text AS kind, version,
+                    (${CURRENT_LEGAL_DOCUMENT_WHERE_SQL}) AS "isCurrent"
              FROM legal_documents
              WHERE id = $1
              LIMIT 1`,
@@ -192,12 +219,21 @@ export class IdentityRepository {
           );
           const target = targetRes.rows[0];
           if (target === undefined) {
+            if (kind === "MARKETING_CONSENT") {
+              throw new LegalDocumentNotCurrentError(latest?.id);
+            }
             throw new InvalidLegalDocumentError("Uno de los documentos legales enviados no existe");
           }
           if (target.kind !== kind) {
+            if (kind === "MARKETING_CONSENT") {
+              throw new LegalDocumentNotCurrentError(latest?.id);
+            }
             throw new InvalidLegalDocumentError(
               "El documento legal enviado no corresponde al consentimiento requerido",
             );
+          }
+          if (!target.isCurrent || latest === undefined || kind === "MARKETING_CONSENT") {
+            throw new LegalDocumentNotCurrentError(latest?.id);
           }
           hasOutdatedDocument = true;
         }
@@ -211,6 +247,9 @@ export class IdentityRepository {
             const latest = docsByKind.get(kind);
             if (latest === undefined || latest.version === requestedVersion) {
               continue;
+            }
+            if (kind === "MARKETING_CONSENT") {
+              throw new LegalDocumentNotCurrentError(latest.id);
             }
             const exactRes = await client.query<{ id: string; version: string }>(
               `SELECT id, version
@@ -235,13 +274,29 @@ export class IdentityRepository {
             [entry.kind],
           );
           let latest = latestRes.rows[0];
+          const defaultHash = Object.prototype.hasOwnProperty.call(
+            DEFAULT_DOCUMENT_HASHES,
+            entry.kind,
+          )
+            ? DEFAULT_DOCUMENT_HASHES[entry.kind]
+            : undefined;
+
+          if (defaultHash === undefined) {
+            if (latest === undefined) {
+              throw new LegalDocumentNotCurrentError();
+            }
+            if (requestedVersion !== undefined && latest.version !== requestedVersion) {
+              throw new LegalDocumentNotCurrentError(latest.id);
+            }
+            docsByKind.set(entry.kind, latest);
+            continue;
+          }
 
           let resolved: { id: string; version: string } | undefined;
           if (requestedVersion === undefined) {
             if (latest !== undefined) {
               resolved = latest;
             } else {
-              const defaultHash = DEFAULT_DOCUMENT_HASHES[entry.kind] ?? "0".repeat(64);
               await client.query(
                 `INSERT INTO legal_documents (id, kind, version, "contentHash", "publishedAt")
                  SELECT gen_random_uuid(), $1::"LegalDocumentKind", $2, $3, now()
@@ -256,13 +311,15 @@ export class IdentityRepository {
                 [entry.kind],
               );
               resolved = bootstrappedRes.rows[0];
+              if (resolved === undefined) {
+                throw new LegalDocumentNotCurrentError();
+              }
             }
           } else {
             if (latest === undefined) {
               if (requestedVersion !== DEFAULT_LEGAL_VERSION) {
                 throw new MissingLegalVersionError();
               }
-              const defaultHash = DEFAULT_DOCUMENT_HASHES[entry.kind] ?? "0".repeat(64);
               await client.query(
                 `INSERT INTO legal_documents (id, kind, version, "contentHash", "publishedAt")
                  SELECT gen_random_uuid(), $1::"LegalDocumentKind", $2, $3, now()
@@ -299,9 +356,6 @@ export class IdentityRepository {
             }
           }
 
-          if (resolved === undefined) {
-            throw new Error(`No se pudo resolver el documento legal ${entry.kind}`);
-          }
           docsByKind.set(entry.kind, resolved);
         }
       }

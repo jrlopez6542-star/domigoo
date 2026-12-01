@@ -38,13 +38,15 @@ describe("ORDEN 023 - D19 parte 1: vigencia única, mapa propósito->tipo, conse
   const currentUuid = "ffffffff-ffff-4fff-8fff-ffffffffffff";
   const olderUuid = "00000000-0000-4000-8000-000000000001";
 
-  it("1) Regla única de vigencia en SQL usa publishedAt DESC, id DESC en current, registro y consents", async () => {
-    expect(CURRENT_LEGAL_DOCUMENT_ORDER_BY).toBe('"publishedAt" DESC, id DESC');
+  it("1) Regla única de vigencia en SQL usa effectiveFrom DESC, publishedAt DESC, id DESC y status PUBLISHED en current, registro y consents (actualizado ORDEN 036)", async () => {
+    expect(CURRENT_LEGAL_DOCUMENT_ORDER_BY).toBe(
+      '"effectiveFrom" DESC, "publishedAt" DESC, id DESC',
+    );
     expect(SELECT_ALL_CURRENT_LEGAL_DOCUMENTS_SQL).toContain(
-      'ORDER BY kind, "publishedAt" DESC, id DESC',
+      'ORDER BY kind, "effectiveFrom" DESC, "publishedAt" DESC, id DESC',
     );
     expect(SELECT_CURRENT_LEGAL_DOCUMENT_BY_KIND_SQL).toContain(
-      'ORDER BY "publishedAt" DESC, id DESC',
+      'ORDER BY "effectiveFrom" DESC, "publishedAt" DESC, id DESC',
     );
 
     const executedSql: string[] = [];
@@ -58,6 +60,7 @@ describe("ORDEN 023 - D19 parte 1: vigencia única, mapa propósito->tipo, conse
                 {
                   targetId: currentUuid,
                   targetKind: "GEOLOCATION_CONSENT",
+                  targetStatus: "PUBLISHED",
                   currentId: currentUuid,
                   consentId: "c-1",
                   legalDocumentId: currentUuid,
@@ -72,7 +75,9 @@ describe("ORDEN 023 - D19 parte 1: vigencia única, mapa propósito->tipo, conse
     } as unknown as Database);
 
     await privacyRepo.listCurrentDocuments();
-    expect(executedSql[0]).toContain('ORDER BY kind, "publishedAt" DESC, id DESC');
+    expect(executedSql[0]).toContain(
+      'ORDER BY kind, "effectiveFrom" DESC, "publishedAt" DESC, id DESC',
+    );
 
     await privacyRepo.insertConsent({
       userId: "user-1",
@@ -80,7 +85,7 @@ describe("ORDEN 023 - D19 parte 1: vigencia única, mapa propósito->tipo, conse
       purpose: "GEOLOCATION",
       channel: "WEB",
     });
-    expect(executedSql[1]).toContain('ORDER BY "publishedAt" DESC, id DESC');
+    expect(executedSql[1]).toContain('ORDER BY "effectiveFrom" DESC, "publishedAt" DESC, id DESC');
   });
 
   it("1b) Empate de publishedAt se resuelve por id DESC en registro", async () => {
@@ -97,7 +102,7 @@ describe("ORDEN 023 - D19 parte 1: vigencia única, mapa propósito->tipo, conse
         if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") {
           return Promise.resolve({ rows: [], rowCount: 0 });
         }
-        if (sql.includes('ORDER BY "publishedAt" DESC, id DESC')) {
+        if (sql.includes('ORDER BY "effectiveFrom" DESC, "publishedAt" DESC, id DESC')) {
           const kind = String(params?.[0]);
           const top = tiedDocs
             .filter((d) => d.kind === kind)
@@ -141,33 +146,45 @@ describe("ORDEN 023 - D19 parte 1: vigencia única, mapa propósito->tipo, conse
       { purpose: "TERMS_ACCEPTANCE", legalDocumentId: currentUuid, version: "2026-tie-b" },
       { purpose: "ACCOUNT", legalDocumentId: currentUuid, version: "2026-tie-b" },
     ]);
-    expect(queries.some((q) => q.includes('ORDER BY "publishedAt" DESC, id DESC'))).toBe(true);
+    expect(
+      queries.some((q) => q.includes('ORDER BY "effectiveFrom" DESC, "publishedAt" DESC, id DESC')),
+    ).toBe(true);
   });
 
-  it("2) Mapa propósito -> tipo cubre exactamente los 5 propósitos actuales y excluye ORDER_CONTACT", () => {
+  it("2) Mapa propósito -> tipo cubre los 6 propósitos con MARKETING_CONSENT y ORDER_CONTACT_NOTICE (actualizado ORDEN 036)", () => {
     expect(PURPOSE_TO_LEGAL_DOCUMENT_KIND).toEqual({
       TERMS_ACCEPTANCE: "TERMS",
       ACCOUNT: "PRIVACY_NOTICE",
-      MARKETING: "PRIVACY_NOTICE",
+      MARKETING: "MARKETING_CONSENT",
       DOCUMENT_STORAGE: "DOCUMENT_PROCESSING",
       GEOLOCATION: "GEOLOCATION_CONSENT",
+      ORDER_CONTACT: "ORDER_CONTACT_NOTICE",
     });
     expect(expectedLegalDocumentKindForPurpose("TERMS_ACCEPTANCE")).toBe("TERMS");
     expect(expectedLegalDocumentKindForPurpose("ACCOUNT")).toBe("PRIVACY_NOTICE");
-    expect(expectedLegalDocumentKindForPurpose("MARKETING")).toBe("PRIVACY_NOTICE");
+    expect(expectedLegalDocumentKindForPurpose("MARKETING")).toBe("MARKETING_CONSENT");
     expect(expectedLegalDocumentKindForPurpose("DOCUMENT_STORAGE")).toBe("DOCUMENT_PROCESSING");
     expect(expectedLegalDocumentKindForPurpose("GEOLOCATION")).toBe("GEOLOCATION_CONSENT");
-    expect(expectedLegalDocumentKindForPurpose("ORDER_CONTACT")).toBeNull();
+    expect(expectedLegalDocumentKindForPurpose("ORDER_CONTACT")).toBe("ORDER_CONTACT_NOTICE");
   });
 
-  it("3) PrivacyRepository.insertConsent y PrivacyController.grant distinguen inexistente (404), tipo incorrecto (422), desactualizado (422 + currentLegalDocumentId) y ORDER_CONTACT sin restricción de tipo", async () => {
+  it("3) PrivacyRepository.insertConsent y PrivacyController.grant distinguen inexistente (404), tipo incorrecto (422), desactualizado (422 + currentLegalDocumentId) y ORDER_CONTACT exige ORDER_CONTACT_NOTICE vigente (actualizado ORDEN 036)", async () => {
     let executedOrderContactSql = "";
     const repoOrderContact = new PrivacyRepository({
       pool: {
         query: (sql: string) => {
           executedOrderContactSql = sql;
           return Promise.resolve({
-            rows: [{ id: "c-oc", legalDocumentId: validUuid }],
+            rows: [
+              {
+                targetId: validUuid,
+                targetKind: "TERMS",
+                targetStatus: "PUBLISHED",
+                currentId: null,
+                consentId: null,
+                legalDocumentId: null,
+              },
+            ],
             rowCount: 1,
           });
         },
@@ -180,8 +197,8 @@ describe("ORDEN 023 - D19 parte 1: vigencia única, mapa propósito->tipo, conse
         purpose: "ORDER_CONTACT",
         channel: "WEB",
       }),
-    ).resolves.toEqual({ id: "c-oc", legalDocumentId: validUuid });
-    expect(executedOrderContactSql).not.toContain("WITH target AS");
+    ).resolves.toEqual({ kind: "not_current" });
+    expect(executedOrderContactSql).toContain("WITH target AS");
 
     const repoWrongKind = new PrivacyRepository({
       pool: {

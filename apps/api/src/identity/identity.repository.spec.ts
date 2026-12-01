@@ -43,7 +43,10 @@ function createFakeDb(initialDocs: DocRow[] = []) {
         const found = docs.find((d) => d.kind === kind && d.version === version);
         return Promise.resolve({ rows: found ? [found] : [], rowCount: found ? 1 : 0 });
       }
-      if (sql.includes("FROM legal_documents") && sql.includes('ORDER BY "publishedAt" DESC')) {
+      if (
+        sql.includes("FROM legal_documents") &&
+        sql.includes('ORDER BY "effectiveFrom" DESC, "publishedAt" DESC')
+      ) {
         const kind = String(params?.[0]);
         const sorted = docs
           .filter((d) => d.kind === kind)

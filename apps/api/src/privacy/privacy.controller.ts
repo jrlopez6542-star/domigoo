@@ -10,21 +10,22 @@ import {
   Req,
   UseGuards,
 } from "@nestjs/common";
-import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { AdminRoles, forbiddenAdminRole } from "../identity/admin-roles.js";
-import { AdminGuard, PlatformRolesGuard } from "../identity/admin.guard.js";
+import { AdminGuard, PlatformRolesGuard, type AdminRequest } from "../identity/admin.guard.js";
 import { SessionGuard, type AuthenticatedRequest } from "../identity/session.guard.js";
+import {
+  CONSENT_PURPOSES,
+  LEGAL_DOCUMENT_HAS_DRAFT_MARKERS_CODE,
+  LEGAL_DOCUMENT_KINDS,
+  LEGAL_DOCUMENT_NOT_CURRENT_CODE,
+  LEGAL_DOCUMENT_NOT_DRAFT_CODE,
+  type LegalDocumentStatus,
+} from "./legal-documents.js";
 import { PrivacyRepository } from "./privacy.repository.js";
 
-const KINDS = ["PRIVACY_NOTICE", "TERMS", "GEOLOCATION_CONSENT", "DOCUMENT_PROCESSING"] as const;
-const PURPOSES = [
-  "ACCOUNT",
-  "TERMS_ACCEPTANCE",
-  "GEOLOCATION",
-  "DOCUMENT_STORAGE",
-  "ORDER_CONTACT",
-  "MARKETING",
-] as const;
+const KINDS = LEGAL_DOCUMENT_KINDS;
+const PURPOSES = CONSENT_PURPOSES;
 const CHANNELS = ["WEB", "MOBILE", "ADMIN"] as const;
 const DSR_TYPES = new Set(["ACCESS", "CORRECTION", "DELETION", "REVOCATION", "COMPLAINT"]);
 
@@ -34,7 +35,31 @@ export class PrivacyController {
   constructor(private readonly privacy: PrivacyRepository) {}
 
   @Get("legal-documents/current")
-  @ApiOperation({ summary: "Devuelve las versiones vigentes de los documentos legales" })
+  @ApiOperation({
+    summary:
+      "Devuelve las versiones vigentes (PUBLISHED con effectiveFrom <= ahora) de los documentos legales",
+  })
+  @ApiOkResponse({
+    schema: {
+      type: "object",
+      required: ["documents"],
+      properties: {
+        documents: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["id", "kind", "version", "contentHash"],
+            properties: {
+              id: { type: "string", format: "uuid" },
+              kind: { type: "string", enum: [...LEGAL_DOCUMENT_KINDS] },
+              version: { type: "string" },
+              contentHash: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+  })
   async currentDocuments(): Promise<{
     documents: Array<{ id: string; kind: string; version: string; contentHash: string }>;
   }> {
@@ -44,28 +69,236 @@ export class PrivacyController {
   @Post("legal-documents")
   @UseGuards(AdminGuard)
   @AdminRoles("SUPERADMIN")
-  @ApiOperation({ summary: "Publica una versión de un documento legal. Solo superadmin." })
+  @ApiOperation({
+    summary:
+      "Crea o publica una versión de un documento legal (PUBLISHED por defecto o DRAFT). Solo superadmin.",
+  })
+  @ApiCreatedResponse({
+    schema: {
+      type: "object",
+      required: ["id", "kind", "contentHash", "version", "status", "effectiveFrom"],
+      properties: {
+        id: { type: "string", format: "uuid" },
+        kind: { type: "string", enum: [...LEGAL_DOCUMENT_KINDS] },
+        version: { type: "string" },
+        contentHash: { type: "string" },
+        status: { type: "string", enum: ["DRAFT", "PUBLISHED"] },
+        effectiveFrom: { type: "string", format: "date-time", nullable: true },
+      },
+    },
+  })
   async publish(
     @Body() body: unknown,
-  ): Promise<{ id: string; contentHash: string; version: string }> {
+    @Req() request?: AdminRequest,
+  ): Promise<{
+    id: string;
+    kind: string;
+    contentHash: string;
+    version: string;
+    status: LegalDocumentStatus;
+    effectiveFrom: string | null;
+  }> {
     const parsed = readDocument(body);
-    if (parsed === null) {
+    if (!parsed.ok) {
+      if (parsed.reason === "invalid-effective-from") {
+        throw new HttpException({ message: "La fecha de vigencia effectiveFrom es inválida" }, 422);
+      }
       throw new NotFoundException();
     }
-    if (parsed.version.length > 20) {
+    if (parsed.value.version.length > 20) {
       throw new HttpException(
         { message: "La versión del documento legal no puede superar 20 caracteres" },
         422,
       );
     }
-    const document = await this.privacy.insertDocument(parsed);
+    const actorId = request?.auth?.userId;
+    const document = await this.privacy.insertDocument({
+      ...parsed.value,
+      ...(actorId !== undefined ? { actorId } : {}),
+    });
+    if (document === "has_draft_markers") {
+      throw new HttpException(
+        {
+          code: LEGAL_DOCUMENT_HAS_DRAFT_MARKERS_CODE,
+          message: "El documento legal contiene marcadores de borrador y no puede publicarse",
+        },
+        422,
+      );
+    }
     if (document === "conflict") {
       throw new HttpException(
         { message: "Ya existe un documento legal con ese tipo y versión" },
         409,
       );
     }
-    return { id: document.id, contentHash: document.contentHash, version: document.version };
+    return {
+      id: document.id,
+      kind: document.kind,
+      contentHash: document.contentHash,
+      version: document.version,
+      status: document.status,
+      effectiveFrom: document.effectiveFrom,
+    };
+  }
+
+  @Post("admin/legal-documents/drafts")
+  @UseGuards(AdminGuard)
+  @AdminRoles("SUPERADMIN")
+  @ApiOperation({
+    summary: "Crea un documento legal en estado DRAFT (no vigente) con auditoría. Solo superadmin.",
+  })
+  @ApiCreatedResponse({
+    schema: {
+      type: "object",
+      required: ["id", "kind", "version", "contentHash", "status", "effectiveFrom"],
+      properties: {
+        id: { type: "string", format: "uuid" },
+        kind: { type: "string", enum: [...LEGAL_DOCUMENT_KINDS] },
+        version: { type: "string" },
+        contentHash: { type: "string" },
+        status: { type: "string", enum: ["DRAFT"] },
+        effectiveFrom: { type: "string", format: "date-time", nullable: true },
+      },
+    },
+  })
+  async createDraft(
+    @Body() body: unknown,
+    @Req() request: AdminRequest,
+  ): Promise<{
+    id: string;
+    kind: string;
+    version: string;
+    contentHash: string;
+    status: "DRAFT";
+    effectiveFrom: null;
+  }> {
+    const actorId = request.auth?.userId;
+    if (actorId === undefined) {
+      throw new NotFoundException();
+    }
+    const parsed = readDocument(body, "DRAFT");
+    if (!parsed.ok) {
+      throw new NotFoundException();
+    }
+    if (parsed.value.version.length > 20) {
+      throw new HttpException(
+        { message: "La versión del documento legal no puede superar 20 caracteres" },
+        422,
+      );
+    }
+    const document = await this.privacy.insertDocument({
+      kind: parsed.value.kind,
+      version: parsed.value.version,
+      content: parsed.value.content,
+      status: "DRAFT",
+      actorId,
+    });
+    if (document === "conflict") {
+      throw new HttpException(
+        { message: "Ya existe un documento legal con ese tipo y versión" },
+        409,
+      );
+    }
+    if (document === "has_draft_markers") {
+      throw new HttpException(
+        {
+          code: LEGAL_DOCUMENT_HAS_DRAFT_MARKERS_CODE,
+          message: "El documento legal contiene marcadores de borrador y no puede publicarse",
+        },
+        422,
+      );
+    }
+    return {
+      id: document.id,
+      kind: document.kind,
+      version: document.version,
+      contentHash: document.contentHash,
+      status: "DRAFT",
+      effectiveFrom: null,
+    };
+  }
+
+  @Post("admin/legal-documents/:id/publish")
+  @UseGuards(AdminGuard)
+  @AdminRoles("SUPERADMIN")
+  @ApiOperation({
+    summary:
+      "Publica un documento legal en estado DRAFT (DRAFT -> PUBLISHED con effectiveFrom) y audita la acción. Solo superadmin.",
+  })
+  @ApiCreatedResponse({
+    schema: {
+      type: "object",
+      required: ["id", "kind", "version", "contentHash", "status", "effectiveFrom"],
+      properties: {
+        id: { type: "string", format: "uuid" },
+        kind: { type: "string", enum: [...LEGAL_DOCUMENT_KINDS] },
+        version: { type: "string" },
+        contentHash: { type: "string" },
+        status: { type: "string", enum: ["PUBLISHED"] },
+        effectiveFrom: { type: "string", format: "date-time", nullable: true },
+      },
+    },
+  })
+  async publishDraft(
+    @Param("id") id: string,
+    @Body() body: unknown,
+    @Req() request: AdminRequest,
+  ): Promise<{
+    id: string;
+    kind: string;
+    version: string;
+    contentHash: string;
+    status: "PUBLISHED";
+    effectiveFrom: string | null;
+  }> {
+    const actorId = request.auth?.userId;
+    if (actorId === undefined) {
+      throw new NotFoundException();
+    }
+    if (!UUID_PATTERN.test(id)) {
+      throw new HttpException({ message: "El identificador del documento legal es inválido" }, 422);
+    }
+    const parsedEffective = readOptionalEffectiveFrom(body);
+    if (!parsedEffective.ok) {
+      throw new HttpException({ message: "La fecha de vigencia effectiveFrom es inválida" }, 422);
+    }
+    const published = await this.privacy.publishDraftDocument({
+      id,
+      actorId,
+      ...(parsedEffective.value !== undefined ? { effectiveFrom: parsedEffective.value } : {}),
+    });
+    if (published === "invalid") {
+      throw new HttpException({ message: "El identificador del documento legal es inválido" }, 422);
+    }
+    if (published === "missing") {
+      throw new NotFoundException();
+    }
+    if (published === "not_draft") {
+      throw new HttpException(
+        {
+          code: LEGAL_DOCUMENT_NOT_DRAFT_CODE,
+          message: "Solo se puede publicar un documento legal en estado DRAFT",
+        },
+        409,
+      );
+    }
+    if (published === "has_draft_markers") {
+      throw new HttpException(
+        {
+          code: LEGAL_DOCUMENT_HAS_DRAFT_MARKERS_CODE,
+          message: "El documento legal contiene marcadores de borrador y no puede publicarse",
+        },
+        422,
+      );
+    }
+    return {
+      id: published.id,
+      kind: published.kind,
+      version: published.version,
+      contentHash: published.contentHash,
+      status: "PUBLISHED",
+      effectiveFrom: published.effectiveFrom,
+    };
   }
 
   @Post("consents")
@@ -111,6 +344,18 @@ export class PrivacyController {
       );
     }
     if ("kind" in saved) {
+      if (saved.kind === "not_current") {
+        throw new HttpException(
+          {
+            code: LEGAL_DOCUMENT_NOT_CURRENT_CODE,
+            message: "El documento legal no está publicado ni vigente para este propósito",
+            ...(saved.currentLegalDocumentId !== undefined
+              ? { currentLegalDocumentId: saved.currentLegalDocumentId }
+              : {}),
+          },
+          422,
+        );
+      }
       throw new HttpException(
         {
           message: "La versión del documento está desactualizada",
@@ -222,18 +467,90 @@ export class PrivacyController {
   }
 }
 
-function readDocument(body: unknown): { kind: string; version: string; content: string } | null {
+function readDocument(
+  body: unknown,
+  forcedStatus?: "DRAFT",
+):
+  | {
+      ok: true;
+      value: {
+        kind: (typeof KINDS)[number];
+        version: string;
+        content: string;
+        status: "DRAFT" | "PUBLISHED";
+        effectiveFrom?: Date;
+      };
+    }
+  | { ok: false; reason: "invalid-payload" | "invalid-effective-from" } {
   if (
     !isRecord(body) ||
     typeof body["content"] !== "string" ||
     typeof body["version"] !== "string"
   ) {
-    return null;
+    return { ok: false, reason: "invalid-payload" };
   }
   if (!isKind(body["kind"]) || body["version"].trim() === "" || body["content"].trim() === "") {
-    return null;
+    return { ok: false, reason: "invalid-payload" };
   }
-  return { kind: body["kind"], version: body["version"].trim(), content: body["content"] };
+  const rawStatus = body["status"];
+  let status: "DRAFT" | "PUBLISHED";
+  if (forcedStatus !== undefined) {
+    if (rawStatus !== undefined && rawStatus !== forcedStatus) {
+      return { ok: false, reason: "invalid-payload" };
+    }
+    status = forcedStatus;
+  } else if (rawStatus === undefined) {
+    status = "PUBLISHED";
+  } else if (rawStatus === "DRAFT" || rawStatus === "PUBLISHED") {
+    status = rawStatus;
+  } else {
+    return { ok: false, reason: "invalid-payload" };
+  }
+
+  const effectiveParsed = readOptionalEffectiveFrom(body);
+  if (!effectiveParsed.ok) {
+    return { ok: false, reason: "invalid-effective-from" };
+  }
+
+  return {
+    ok: true,
+    value: {
+      kind: body["kind"],
+      version: body["version"].trim(),
+      content: body["content"],
+      status,
+      ...(status === "PUBLISHED" && effectiveParsed.value !== undefined
+        ? { effectiveFrom: effectiveParsed.value }
+        : {}),
+    },
+  };
+}
+
+function readOptionalEffectiveFrom(
+  body: unknown,
+): { ok: true; value: Date | undefined } | { ok: false } {
+  if (body === undefined || body === null) {
+    return { ok: true, value: undefined };
+  }
+  if (!isRecord(body)) {
+    return { ok: false };
+  }
+  const raw = body["effectiveFrom"];
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof raw !== "string") {
+    return { ok: false };
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    return { ok: false };
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    return { ok: false };
+  }
+  return { ok: true, value: parsed };
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

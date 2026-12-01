@@ -248,36 +248,43 @@ describe("cuenta y sesión", () => {
       })
       .expect(422);
 
-    // 3. Domiciliario con las 3 obligatorias + marketing opcional guarda evidencia completa
-    const res = await request(server())
-      .post("/v1/auth/register")
-      .set("User-Agent", "domigoo-e2e-agent/1.0")
-      .send({
-        email: "courier-legal@example.invalid",
-        password,
-        client: "MOBILE",
-        role: "COURIER",
-        consents: {
-          termsAccepted: true,
-          privacyAccepted: true,
-          sensitiveDataAccepted: true,
-          marketingAccepted: true,
-          version: "0.1-borrador",
-        },
-      })
-      .expect(201);
-
-    const userId = String(record(res.body)["id"]);
-    expect(record(res.body)["legalVersion"]).toBe("0.1-borrador");
-    expect(record(res.body)["consentPurposes"]).toEqual([
-      "TERMS_ACCEPTANCE",
-      "ACCOUNT",
-      "DOCUMENT_STORAGE",
-      "MARKETING",
-    ]);
-
+    // 3. Domiciliario con las 3 obligatorias + marketing opcional (con MARKETING_CONSENT vigente publicado) guarda evidencia completa
     const pool = new Pool({ connectionString: databaseUrl });
     try {
+      await pool.query(
+        `INSERT INTO legal_documents (id, kind, version, "contentHash", content, status, "publishedAt", "effectiveFrom")
+         VALUES (gen_random_uuid(), 'MARKETING_CONSENT'::"LegalDocumentKind", '0.1-borrador', $1, 'Documento de prueba', 'PUBLISHED'::"LegalDocumentStatus", now(), now())
+         ON CONFLICT (kind, version) DO NOTHING`,
+        ["m".repeat(64)],
+      );
+
+      const res = await request(server())
+        .post("/v1/auth/register")
+        .set("User-Agent", "domigoo-e2e-agent/1.0")
+        .send({
+          email: "courier-legal@example.invalid",
+          password,
+          client: "MOBILE",
+          role: "COURIER",
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            sensitiveDataAccepted: true,
+            marketingAccepted: true,
+            version: "0.1-borrador",
+          },
+        })
+        .expect(201);
+
+      const userId = String(record(res.body)["id"]);
+      expect(record(res.body)["legalVersion"]).toBe("0.1-borrador");
+      expect(record(res.body)["consentPurposes"]).toEqual([
+        "TERMS_ACCEPTANCE",
+        "ACCOUNT",
+        "DOCUMENT_STORAGE",
+        "MARKETING",
+      ]);
+
       const rows = await pool.query<{
         purpose: string;
         channel: string;

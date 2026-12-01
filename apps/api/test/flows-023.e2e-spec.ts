@@ -193,14 +193,14 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
       expect(typeof record(validConsent.body)["id"]).toBe("string");
       expect(await tableCount(pool, "consent_records")).toBe(consentsBefore + 1);
 
-      // 6) ORDER_CONTACT queda fuera del mapa y conserva el comportamiento actual
+      // 6) ORDEN 036 (D19 P2): ORDER_CONTACT exige ORDER_CONTACT_NOTICE publicado y vigente; usar TERMS -> 422 LEGAL_DOCUMENT_NOT_CURRENT sin escrituras
       const orderContact = await request(server())
         .post("/v1/consents")
         .set("Cookie", userCookie)
         .send({ legalDocumentId: termsId, purpose: "ORDER_CONTACT", channel: "WEB" })
-        .expect(201);
-      expect(record(orderContact.body)["legalDocumentId"]).toBe(termsId);
-      expect(await tableCount(pool, "consent_records")).toBe(consentsBefore + 2);
+        .expect(422);
+      expect(record(orderContact.body)["code"]).toBe("LEGAL_DOCUMENT_NOT_CURRENT");
+      expect(await tableCount(pool, "consent_records")).toBe(consentsBefore + 1);
     } finally {
       await pool.end();
     }
@@ -320,6 +320,17 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
         .expect(201);
       const docProcV2Id = String(record(docProcV2.body)["id"]);
 
+      const marketingV2 = await request(server())
+        .post("/v1/legal-documents")
+        .set("Cookie", adminCookie)
+        .send({
+          kind: "MARKETING_CONSENT",
+          version: "2026-02",
+          content: "Documento de prueba de comunicaciones v2",
+        })
+        .expect(201);
+      const marketingV2Id = String(record(marketingV2.body)["id"]);
+
       const usersBefore = await tableCount(pool, "users");
       const sessionsBefore = await tableCount(pool, "sessions");
       const consentsBefore = await tableCount(pool, "consent_records");
@@ -376,7 +387,7 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsV2Id, version: "2026-02" },
         { purpose: "ACCOUNT", legalDocumentId: privV2Id, version: "2026-02" },
         { purpose: "DOCUMENT_STORAGE", legalDocumentId: docProcV2Id, version: "2026-02" },
-        { purpose: "MARKETING", legalDocumentId: privV2Id, version: "2026-02" },
+        { purpose: "MARKETING", legalDocumentId: marketingV2Id, version: "2026-02" },
       ];
       expect(record(okReg.body)["consents"]).toEqual(expectedConsents);
 
