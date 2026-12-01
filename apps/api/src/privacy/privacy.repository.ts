@@ -50,7 +50,7 @@ export class PrivacyRepository {
     effectiveFrom?: Date;
     actorId?: string;
   }): Promise<InsertDocumentResult> {
-    const status: "DRAFT" | "PUBLISHED" = input.status ?? "PUBLISHED";
+    const status: "DRAFT" | "PUBLISHED" = input.status ?? "DRAFT";
     if (status === "PUBLISHED" && hasLegalDocumentDraftMarkers(input.content)) {
       return "has_draft_markers";
     }
@@ -297,12 +297,14 @@ export class PrivacyRepository {
         targetId: string | null;
         targetKind: string | null;
         targetStatus?: string | null;
+        targetIsCurrent?: boolean | null;
         currentId: string | null;
         consentId: string | null;
         legalDocumentId: string | null;
       }>(
         `WITH target AS (
-           SELECT id, kind, status, "effectiveFrom"
+           SELECT id, kind, status, "effectiveFrom",
+                  (${CURRENT_LEGAL_DOCUMENT_WHERE_SQL}) AS "isCurrent"
            FROM legal_documents
            WHERE id = $2
          ),
@@ -331,6 +333,7 @@ export class PrivacyRepository {
            (SELECT id FROM target) AS "targetId",
            (SELECT kind::text FROM target) AS "targetKind",
            (SELECT status::text FROM target) AS "targetStatus",
+           (SELECT "isCurrent" FROM target) AS "targetIsCurrent",
            (SELECT id FROM current_doc) AS "currentId",
            (SELECT id FROM inserted) AS "consentId",
            (SELECT "legalDocumentId" FROM inserted) AS "legalDocumentId"`,
@@ -371,9 +374,10 @@ export class PrivacyRepository {
         return "wrong_kind";
       }
       if (
-        row.targetStatus !== undefined &&
-        row.targetStatus !== null &&
-        row.targetStatus !== "PUBLISHED"
+        (row.targetStatus !== undefined &&
+          row.targetStatus !== null &&
+          row.targetStatus !== "PUBLISHED") ||
+        row.targetIsCurrent === false
       ) {
         return {
           kind: "not_current",

@@ -241,6 +241,7 @@ describe("endurecimiento M47 (rate limit, login throttling, storage privado, cro
         kind: "DOCUMENT_PROCESSING",
         version: "2026-m47",
         content: "Texto de prueba para almacenamiento privado",
+        status: "PUBLISHED",
       })
       .expect(201);
 

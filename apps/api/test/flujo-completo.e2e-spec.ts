@@ -339,12 +339,22 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
       const docLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Authorization", `Bearer ${setupSuperadmin}`)
-        .send({ kind: "DOCUMENT_PROCESSING", version: "2026-m40-doc", content: "Doc M40" })
+        .send({
+          kind: "DOCUMENT_PROCESSING",
+          version: "2026-m40-doc",
+          content: "Doc M40",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const gpsLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Authorization", `Bearer ${setupSuperadmin}`)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-m40-gps", content: "GPS M40" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-m40-gps",
+          content: "GPS M40",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const docLegalId = String(record(docLegal.body)["id"]);
       const gpsLegalId = String(record(gpsLegal.body)["id"]);
@@ -595,12 +605,22 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
       const docLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Authorization", `Bearer ${setupSuperadmin}`)
-        .send({ kind: "DOCUMENT_PROCESSING", version: "2026-m40-lock-doc", content: "Doc" })
+        .send({
+          kind: "DOCUMENT_PROCESSING",
+          version: "2026-m40-lock-doc",
+          content: "Doc",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const gpsLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Authorization", `Bearer ${setupSuperadmin}`)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-m40-lock-gps", content: "GPS" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-m40-lock-gps",
+          content: "GPS",
+          status: "PUBLISHED",
+        })
         .expect(201);
 
       const { ownerCookie, branchId } = await registerAndVerifyRestaurant(
@@ -733,12 +753,22 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
       const docLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Authorization", `Bearer ${setupSuperadmin}`)
-        .send({ kind: "DOCUMENT_PROCESSING", version: "2026-m40-race-doc", content: "Doc" })
+        .send({
+          kind: "DOCUMENT_PROCESSING",
+          version: "2026-m40-race-doc",
+          content: "Doc",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const gpsLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Authorization", `Bearer ${setupSuperadmin}`)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-m40-race-gps", content: "GPS" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-m40-race-gps",
+          content: "GPS",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const docLegalId = String(record(docLegal.body)["id"]);
       const gpsLegalId = String(record(gpsLegal.body)["id"]);

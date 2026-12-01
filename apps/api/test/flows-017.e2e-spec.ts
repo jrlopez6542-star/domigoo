@@ -246,12 +246,22 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
       const docLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "DOCUMENT_PROCESSING", version: "2026-017-doc-a", content: "Doc 017 A" })
+        .send({
+          kind: "DOCUMENT_PROCESSING",
+          version: "2026-017-doc-a",
+          content: "Doc 017 A",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const gpsLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-017-gps-a", content: "GPS 017 A" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-017-gps-a",
+          content: "GPS 017 A",
+          status: "PUBLISHED",
+        })
         .expect(201);
 
       const ownerRes = await request(server())
@@ -513,12 +523,22 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
       const docLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "DOCUMENT_PROCESSING", version: "2026-017-doc-b", content: "Doc 017 B" })
+        .send({
+          kind: "DOCUMENT_PROCESSING",
+          version: "2026-017-doc-b",
+          content: "Doc 017 B",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const gpsLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-017-gps-b", content: "GPS 017 B" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-017-gps-b",
+          content: "GPS 017 B",
+          status: "PUBLISHED",
+        })
         .expect(201);
 
       const ownerRes = await request(server())

@@ -587,7 +587,7 @@ model LegalDocument {
   contentHash   String              @db.VarChar(64)
   /// Copia inmutable del texto publicado (nullable para filas previas a D19 parte 2).
   content       String?
-  status        LegalDocumentStatus @default(PUBLISHED)
+  status        LegalDocumentStatus @default(DRAFT)
   publishedAt   DateTime            @db.Timestamptz(6)
   effectiveFrom DateTime?           @db.Timestamptz(6)
 

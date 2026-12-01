@@ -71,7 +71,7 @@ export class PrivacyController {
   @AdminRoles("SUPERADMIN")
   @ApiOperation({
     summary:
-      "Crea o publica una versión de un documento legal (PUBLISHED por defecto o DRAFT). Solo superadmin.",
+      "Crea un documento legal en estado DRAFT por defecto (publicar exige status=PUBLISHED explícito y sin marcadores de borrador). Solo superadmin.",
   })
   @ApiCreatedResponse({
     schema: {
@@ -500,7 +500,7 @@ function readDocument(
     }
     status = forcedStatus;
   } else if (rawStatus === undefined) {
-    status = "PUBLISHED";
+    status = "DRAFT";
   } else if (rawStatus === "DRAFT" || rawStatus === "PUBLISHED") {
     status = rawStatus;
   } else {

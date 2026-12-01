@@ -1,6 +1,33 @@
+import { createHash } from "node:crypto";
 import { Pool } from "pg";
 
-export async function resetDatabase(databaseUrl: string): Promise<void> {
+export const TEST_LEGAL_VERSION = "2026-test-1";
+
+const TEST_PUBLISHED_LEGAL_DOCUMENTS: ReadonlyArray<{
+  kind: "TERMS" | "PRIVACY_NOTICE" | "DOCUMENT_PROCESSING";
+  content: string;
+}> = [
+  { kind: "TERMS", content: "Documento de prueba de términos y condiciones" },
+  { kind: "PRIVACY_NOTICE", content: "Documento de prueba de política de privacidad" },
+  { kind: "DOCUMENT_PROCESSING", content: "Documento de prueba de tratamiento de documentos" },
+];
+
+export async function seedPublishedTestLegalDocuments(pool: Pool): Promise<void> {
+  for (const doc of TEST_PUBLISHED_LEGAL_DOCUMENTS) {
+    const hash = createHash("sha256").update(doc.content, "utf8").digest("hex");
+    await pool.query(
+      `INSERT INTO legal_documents (id, kind, version, "contentHash", content, status, "publishedAt", "effectiveFrom")
+       VALUES (gen_random_uuid(), $1::"LegalDocumentKind", $2, $3, $4, 'PUBLISHED'::"LegalDocumentStatus", now(), now())
+       ON CONFLICT (kind, version) DO NOTHING`,
+      [doc.kind, TEST_LEGAL_VERSION, hash, doc.content],
+    );
+  }
+}
+
+export async function resetDatabase(
+  databaseUrl: string,
+  options?: { seedLegalDocuments?: boolean },
+): Promise<void> {
   const pool = new Pool({ connectionString: databaseUrl });
   try {
     await pool.query(`DELETE FROM notification_outbox`);
@@ -49,6 +76,9 @@ export async function resetDatabase(databaseUrl: string): Promise<void> {
     await pool.query(`DELETE FROM stored_objects`);
     await pool.query(`DELETE FROM restaurants`);
     await pool.query(`DELETE FROM users`);
+    if (options?.seedLegalDocuments !== false) {
+      await seedPublishedTestLegalDocuments(pool);
+    }
   } finally {
     await pool.end();
   }

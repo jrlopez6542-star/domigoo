@@ -175,6 +175,7 @@ describe("solicitudes de habeas data (M37)", () => {
           kind: "GEOLOCATION_CONSENT",
           version: "2026-m37-gps",
           content: "Autorización de geolocalización M37",
+          status: "PUBLISHED",
         })
         .expect(201);
       await request(server())

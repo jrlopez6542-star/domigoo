@@ -199,6 +199,7 @@ describe("publicación directa", () => {
         kind: "DOCUMENT_PROCESSING",
         version: "2026-oferta-docs",
         content: "Texto sintetico de tratamiento de documentos de prueba",
+        status: "PUBLISHED",
       })
       .expect(201);
     const geolocation = await request(server())
@@ -208,6 +209,7 @@ describe("publicación directa", () => {
         kind: "GEOLOCATION_CONSENT",
         version: "2026-oferta-gps",
         content: "Texto sintetico de geolocalizacion de prueba",
+        status: "PUBLISHED",
       })
       .expect(201);
     const legalDocumentId = String(record(documents.body)["id"]);

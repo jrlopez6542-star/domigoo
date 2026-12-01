@@ -164,12 +164,39 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (modelo, matriz de finalidades, borrador/
       pool: { query: () => Promise.resolve({ rows: [], rowCount: 0 }) },
     } as unknown as Database);
     const directCtrl = new PrivacyController(directPublishRepo);
+
+    // POST /v1/legal-documents sin status crea DRAFT por defecto (nunca publica implícitamente)
+    const defaultDraftRepo = {
+      insertDocument: (input: { status?: string }) =>
+        Promise.resolve({
+          id: validUuid,
+          kind: "MARKETING_CONSENT",
+          version: "2026-12-def",
+          contentHash: "b".repeat(64),
+          status: input.status ?? "DRAFT",
+          effectiveFrom: null,
+        }),
+    } as unknown as PrivacyRepository;
+    const defaultDraftCtrl = new PrivacyController(defaultDraftRepo);
+    const createdDefault = await defaultDraftCtrl.publish(
+      {
+        kind: "MARKETING_CONSENT",
+        version: "2026-12-def",
+        content: "Texto BORRADOR guardado en DRAFT por defecto",
+      },
+      adminReq,
+    );
+    expect(createdDefault.status).toBe("DRAFT");
+    expect(createdDefault.effectiveFrom).toBeNull();
+
+    // Publicación explícita con status: "PUBLISHED" y marcador de borrador -> 422 LEGAL_DOCUMENT_HAS_DRAFT_MARKERS
     const directErr = await catchHttp(() =>
       directCtrl.publish(
         {
           kind: "MARKETING_CONSENT",
           version: "2026-12-p1",
           content: "Texto BORRADOR de prueba",
+          status: "PUBLISHED",
         },
         adminReq,
       ),
@@ -278,7 +305,7 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (modelo, matriz de finalidades, borrador/
       phoneE164: null,
       passwordHash: "hash",
       consents: {
-        version: "0.1-borrador",
+        version: "2026-12",
         termsAccepted: true,
         privacyAccepted: true,
         sensitiveDataAccepted: false,
@@ -298,7 +325,7 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (modelo, matriz de finalidades, borrador/
         phoneE164: null,
         passwordHash: "hash",
         consents: {
-          version: "0.1-borrador",
+          version: "2026-12",
           termsAccepted: true,
           privacyAccepted: true,
           sensitiveDataAccepted: false,
@@ -313,7 +340,7 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (modelo, matriz de finalidades, borrador/
     expect(sqlLog.some((q) => q.includes("INSERT INTO legal_documents"))).toBe(false);
   });
 
-  it("7) La migración ORDEN 036 es aditiva, no siembra textos legales y mantiene prohibido DELETE en legal_documents", () => {
+  it("7) La migración ORDEN 036+036b es aditiva, deja heredados en DRAFT sin effectiveFrom, permite DRAFT->RETIRED, no siembra textos legales y mantiene prohibido DELETE", () => {
     const sql = fs.readFileSync(migrationPath, "utf8");
     expect(sql).toContain("ADD VALUE IF NOT EXISTS 'TERMS_RESTAURANT'");
     expect(sql).toContain("ADD VALUE IF NOT EXISTS 'TERMS_COURIER'");
@@ -322,6 +349,11 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (modelo, matriz de finalidades, borrador/
     expect(sql).toContain(
       "CREATE TYPE \"LegalDocumentStatus\" AS ENUM ('DRAFT', 'PUBLISHED', 'RETIRED')",
     );
+    expect(sql).toContain(`NOT NULL DEFAULT 'DRAFT'`);
+    expect(sql).not.toContain(`DEFAULT 'PUBLISHED'`);
+    expect(sql).not.toMatch(/UPDATE\s+"?legal_documents"?\s+SET\s+"effectiveFrom"/i);
+    expect(sql).toContain(`OLD."status" = 'DRAFT'::"LegalDocumentStatus"`);
+    expect(sql).toContain(`AND NEW."status" = 'RETIRED'::"LegalDocumentStatus"`);
     expect(sql).toContain("IF TG_OP = 'DELETE' THEN");
     expect(sql).not.toMatch(/INSERT\s+INTO\s+"?legal_documents"?/i);
   });

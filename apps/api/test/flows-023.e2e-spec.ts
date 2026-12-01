@@ -112,21 +112,36 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
       const termsDoc = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "TERMS", version: "2026-023-terms", content: "Términos 023" })
+        .send({
+          kind: "TERMS",
+          version: "2026-023-terms",
+          content: "Términos 023",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const termsId = String(record(termsDoc.body)["id"]);
 
       const geoV1 = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-023-geo-1", content: "GPS v1" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-023-geo-1",
+          content: "GPS v1",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const geoV1Id = String(record(geoV1.body)["id"]);
 
       const geoV2 = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-023-geo-2", content: "GPS v2" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-023-geo-2",
+          content: "GPS v2",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const geoV2Id = String(record(geoV2.body)["id"]);
 
@@ -207,6 +222,7 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
   });
 
   it("empate de publishedAt se resuelve por id DESC de forma idéntica en current, registro y POST /v1/consents", async () => {
+    await resetDatabase(databaseUrl, { seedLegalDocuments: false });
     const pool = new Pool({ connectionString: databaseUrl });
     try {
       const tiedAt = "2026-11-24T12:00:00.000Z";
@@ -227,8 +243,8 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
       ];
       for (const [id, kind, version, hash] of rows) {
         await pool.query(
-          `INSERT INTO legal_documents (id, kind, version, "contentHash", "publishedAt")
-           VALUES ($1, $2::"LegalDocumentKind", $3, $4, $5::timestamptz)`,
+          `INSERT INTO legal_documents (id, kind, version, "contentHash", status, "publishedAt", "effectiveFrom")
+           VALUES ($1, $2::"LegalDocumentKind", $3, $4, 'PUBLISHED'::"LegalDocumentStatus", $5::timestamptz, $5::timestamptz)`,
           [id, kind, version, hash, tiedAt],
         );
       }
@@ -302,21 +318,31 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
       const termsV2 = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "TERMS", version: "2026-02", content: "Términos v2" })
+        .send({ kind: "TERMS", version: "2026-02", content: "Términos v2", status: "PUBLISHED" })
         .expect(201);
       const termsV2Id = String(record(termsV2.body)["id"]);
 
       const privV2 = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "PRIVACY_NOTICE", version: "2026-02", content: "Privacidad v2" })
+        .send({
+          kind: "PRIVACY_NOTICE",
+          version: "2026-02",
+          content: "Privacidad v2",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const privV2Id = String(record(privV2.body)["id"]);
 
       const docProcV2 = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "DOCUMENT_PROCESSING", version: "2026-02", content: "Docs v2" })
+        .send({
+          kind: "DOCUMENT_PROCESSING",
+          version: "2026-02",
+          content: "Docs v2",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const docProcV2Id = String(record(docProcV2.body)["id"]);
 
@@ -327,6 +353,7 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
           kind: "MARKETING_CONSENT",
           version: "2026-02",
           content: "Documento de prueba de comunicaciones v2",
+          status: "PUBLISHED",
         })
         .expect(201);
       const marketingV2Id = String(record(marketingV2.body)["id"]);
@@ -336,7 +363,7 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
       const consentsBefore = await tableCount(pool, "consent_records");
       const docsBefore = await tableCount(pool, "legal_documents");
 
-      // 1) Registro con versión existente pero no vigente ("0.1-borrador") -> 422 sin escrituras
+      // 1) Registro con versión existente pero no vigente ("2026-test-1") -> 422 sin escrituras
       const outdatedReg = await request(server())
         .post("/v1/auth/register")
         .send({
@@ -346,7 +373,7 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
-            version: "0.1-borrador",
+            version: "2026-test-1",
           },
         })
         .expect(422);

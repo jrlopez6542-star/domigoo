@@ -138,6 +138,7 @@ describe("decisión humana", () => {
         kind: "DOCUMENT_PROCESSING",
         version: "2026-decision",
         content: "Texto sintetico de tratamiento de documentos de prueba",
+        status: "PUBLISHED",
       })
       .expect(201);
     await request(server())

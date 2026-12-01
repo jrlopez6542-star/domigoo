@@ -112,6 +112,7 @@ describe("legalDocumentId inválido o inexistente en POST /v1/consents (ORDEN 01
           kind: "GEOLOCATION_CONSENT",
           version: "2026-019-geo",
           content: "Autorización de geolocalización 019",
+          status: "PUBLISHED",
         })
         .expect(201);
       const validDocumentId = String(record(legalDoc.body)["id"]);

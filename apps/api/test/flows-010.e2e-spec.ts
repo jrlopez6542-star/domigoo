@@ -245,12 +245,22 @@ describe("ORDEN 010 - flujos E2E completos e aislamiento", () => {
       const docLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Authorization", `Bearer ${setupSuperadmin}`)
-        .send({ kind: "DOCUMENT_PROCESSING", version: "2026-010-doc", content: "Doc 010" })
+        .send({
+          kind: "DOCUMENT_PROCESSING",
+          version: "2026-010-doc",
+          content: "Doc 010",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const gpsLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Authorization", `Bearer ${setupSuperadmin}`)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-010-gps", content: "GPS 010" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-010-gps",
+          content: "GPS 010",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const docLegalId = String(record(docLegal.body)["id"]);
       const gpsLegalId = String(record(gpsLegal.body)["id"]);

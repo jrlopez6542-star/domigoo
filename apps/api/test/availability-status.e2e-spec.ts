@@ -99,12 +99,22 @@ describe("disponibilidad según couriers.status (ORDEN 013)", () => {
       const docLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "DOCUMENT_PROCESSING", version: "2026-013-doc", content: "Doc 013" })
+        .send({
+          kind: "DOCUMENT_PROCESSING",
+          version: "2026-013-doc",
+          content: "Doc 013",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const gpsLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-013-gps", content: "GPS 013" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-013-gps",
+          content: "GPS 013",
+          status: "PUBLISHED",
+        })
         .expect(201);
 
       const courierReg = await request(server())

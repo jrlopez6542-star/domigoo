@@ -373,12 +373,22 @@ describe("flujo completo de punta a punta, ofertas, tracking y admin (ORDEN 012)
       const docLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "DOCUMENT_PROCESSING", version: "2026-012-doc", content: "Doc 012" })
+        .send({
+          kind: "DOCUMENT_PROCESSING",
+          version: "2026-012-doc",
+          content: "Doc 012",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const gpsLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-012-gps", content: "GPS 012" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-012-gps",
+          content: "GPS 012",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const docLegalId = String(record(docLegal.body)["id"]);
       const gpsLegalId = String(record(gpsLegal.body)["id"]);

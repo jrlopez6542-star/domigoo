@@ -548,6 +548,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
             kind: "DOCUMENT_PROCESSING",
             version: "2026-018-rev-blocked",
             content: "Contenido bloqueado para REVIEWER",
+            status: "PUBLISHED",
           })
           .expect(403);
         expect(await countRows(pool, "legal_documents")).toBe(docsBefore);
@@ -561,6 +562,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
           kind: "DOCUMENT_PROCESSING",
           version: "2026-018-super",
           content: "Documento legal superadmin 018",
+          status: "PUBLISHED",
         })
         .expect(201);
       const docLegalId = String(record(docSuper.body)["id"]);
@@ -572,6 +574,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
           kind: "TERMS",
           version: "2026-018-ops",
           content: "Términos operations 018",
+          status: "PUBLISHED",
         })
         .expect(403);
       await request(server())
@@ -581,6 +584,7 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
           kind: "PRIVACY_NOTICE",
           version: "2026-018-sec",
           content: "Privacidad security 018",
+          status: "PUBLISHED",
         })
         .expect(403);
 

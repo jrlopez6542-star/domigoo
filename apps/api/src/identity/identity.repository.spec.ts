@@ -2,6 +2,7 @@ import type { AuditRecorder } from "../audit/audit.service.js";
 import type { Database } from "../database.js";
 import {
   IdentityRepository,
+  LegalDocumentNotCurrentError,
   MissingLegalVersionError,
   OutdatedLegalVersionError,
 } from "./identity.repository.js";
@@ -119,28 +120,29 @@ describe("integridad de documentos legales en registro (ORDEN 020)", () => {
     expect(explicit.consents.requestedVersion).toBe("2026-02");
   });
 
-  it("en BD limpia sin consents.version inserta solo 0.1-borrador y devuelve legalVersion 0.1-borrador", async () => {
+  it("en BD limpia sin documentos PUBLISHED vigentes rechaza con LegalDocumentNotCurrentError, ROLLBACK y nunca autopublica (ORDEN 036b)", async () => {
     const fake = createFakeDb([]);
     const repo = new IdentityRepository(fake.database);
-    const res = await repo.insertUserWithConsents({
-      email: "nuevo@example.invalid",
-      phoneE164: null,
-      passwordHash: "hash",
-      consents: {
-        version: CURRENT_LEGAL_VERSION,
-        termsAccepted: true,
-        privacyAccepted: true,
-        sensitiveDataAccepted: false,
-        marketingAccepted: false,
-        channel: "WEB",
-      },
-    });
-    expect(res.legalVersion).toBe("0.1-borrador");
-    expect(fake.docs.map((d) => `${d.kind}:${d.version}`)).toEqual([
-      "TERMS:0.1-borrador",
-      "PRIVACY_NOTICE:0.1-borrador",
-    ]);
-    expect(fake.consents).toHaveLength(2);
+    await expect(
+      repo.insertUserWithConsents({
+        email: "nuevo@example.invalid",
+        phoneE164: null,
+        passwordHash: "hash",
+        consents: {
+          version: CURRENT_LEGAL_VERSION,
+          termsAccepted: true,
+          privacyAccepted: true,
+          sensitiveDataAccepted: false,
+          marketingAccepted: false,
+          channel: "WEB",
+        },
+      }),
+    ).rejects.toThrow(LegalDocumentNotCurrentError);
+    expect(fake.docs).toHaveLength(0);
+    expect(fake.users).toHaveLength(0);
+    expect(fake.consents).toHaveLength(0);
+    expect(fake.sqlLog).toContain("ROLLBACK");
+    expect(fake.sqlLog.some((q) => q.includes("INSERT INTO legal_documents"))).toBe(false);
   });
 
   it("sin consents.version usa el documento vigente de cada kind sin insertar filas nuevas y legalVersion es la de TERMS", async () => {

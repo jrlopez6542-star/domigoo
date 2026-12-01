@@ -76,6 +76,7 @@ async function courier(email: string, documentNumber: string, admin: string): Pr
       kind: "DOCUMENT_PROCESSING",
       version: documentNumber,
       content: `Texto sintetico ${documentNumber}`,
+      status: "PUBLISHED",
     })
     .expect(201);
   await request(server())

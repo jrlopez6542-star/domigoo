@@ -117,7 +117,7 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (migración aditiva, vigencia, ORDER_CONT
     currentApp = undefined;
   });
 
-  it("1) Migración aditiva sobre BD pre-036 con documentos y aceptaciones históricas conserva filas intactas (PUBLISHED, effectiveFrom = publishedAt) e inmutabilidad", async () => {
+  it("1) Migración aditiva sobre BD pre-036 con filas heredadas y aceptaciones históricas las deja en DRAFT con effectiveFrom NULL (no vigentes), permite DRAFT->RETIRED y bloquea mutaciones", async () => {
     const pool = new Pool({ connectionString: databaseUrl });
     const schemaName = "upgrade_036_verify";
     const client = await pool.connect();
@@ -166,14 +166,14 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (migración aditiva, vigencia, ORDER_CONT
         [histUserId, privDocId, termsDocId, histPublishedAt],
       );
 
-      // Aplicar migración ORDEN 036 sobre el esquema poblado
+      // Aplicar migración ORDEN 036+036b sobre el esquema poblado
       const sql036 = fs.readFileSync(
         path.join(migrationsDir, ORDEN_036_MIGRATION, "migration.sql"),
         "utf8",
       );
       await client.query(sql036);
 
-      // Verificar backfill: todas las filas existentes (incluidas las 2 históricas insertadas) quedan PUBLISHED y effectiveFrom = publishedAt
+      // Verificar que TODAS las filas heredadas quedan DRAFT con effectiveFrom NULL y NO son vigentes
       const docsAfter = await client.query<{
         id: string;
         status: string;
@@ -187,9 +187,17 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (migración aditiva, vigencia, ORDER_CONT
         expect.arrayContaining([privDocId, termsDocId]),
       );
       for (const row of docsAfter.rows) {
-        expect(row.status).toBe("PUBLISHED");
-        expect(row.effectiveFrom?.toISOString()).toBe(row.publishedAt.toISOString());
+        expect(row.status).toBe("DRAFT");
+        expect(row.effectiveFrom).toBeNull();
       }
+
+      const currentAfterMigration = await client.query<{ id: string }>(
+        `SELECT id FROM legal_documents
+         WHERE status = 'PUBLISHED'::"LegalDocumentStatus"
+           AND "effectiveFrom" IS NOT NULL
+           AND "effectiveFrom" <= now()`,
+      );
+      expect(currentAfterMigration.rows).toHaveLength(0);
 
       // Verificar aceptaciones históricas intactas (incluyendo MARKETING histórico en PRIVACY_NOTICE)
       const consentsAfter = await client.query<{ purpose: string; legalDocumentId: string }>(
@@ -203,35 +211,71 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (migración aditiva, vigencia, ORDER_CONT
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsDocId },
       ]);
 
-      // Inmutabilidad: DELETE prohibido; UPDATE de contenido/hash/versión en PUBLISHED prohibido
+      // Inmutabilidad: DELETE prohibido; DRAFT -> RETIRED con cambio de contenido/hash/versión prohibido
       await expect(
         client.query(`DELETE FROM legal_documents WHERE id = $1`, [privDocId]),
       ).rejects.toThrow(/inmutable/i);
       await expect(
-        client.query(`UPDATE legal_documents SET content = 'alterado' WHERE id = $1`, [privDocId]),
+        client.query(
+          `UPDATE legal_documents SET status = 'RETIRED'::"LegalDocumentStatus", content = 'alterado' WHERE id = $1`,
+          [privDocId],
+        ),
       ).rejects.toThrow(/inmutable/i);
       await expect(
-        client.query(`UPDATE legal_documents SET "contentHash" = $2 WHERE id = $1`, [
-          privDocId,
-          "f".repeat(64),
-        ]),
-      ).rejects.toThrow(/inmutable/i);
-      await expect(
-        client.query(`UPDATE legal_documents SET version = '2099-99' WHERE id = $1`, [privDocId]),
+        client.query(
+          `UPDATE legal_documents SET status = 'RETIRED'::"LegalDocumentStatus", "effectiveFrom" = now() WHERE id = $1`,
+          [privDocId],
+        ),
       ).rejects.toThrow(/inmutable/i);
 
-      // Transición PUBLISHED -> RETIRED permitida sin alterar campos inmutables
+      // Transición DRAFT -> RETIRED sin alterar contenido/hash/versión/tipo/fechas permitida
       await client.query(
         `UPDATE legal_documents SET status = 'RETIRED'::"LegalDocumentStatus" WHERE id = $1`,
         [privDocId],
       );
-      // RETIRED no puede volver a PUBLISHED
+      const retiredRow = await client.query<{ status: string; effectiveFrom: Date | null }>(
+        `SELECT status::text AS status, "effectiveFrom" FROM legal_documents WHERE id = $1`,
+        [privDocId],
+      );
+      expect(retiredRow.rows[0]).toEqual({ status: "RETIRED", effectiveFrom: null });
+
+      // RETIRED no puede volver a DRAFT ni pasar a PUBLISHED
       await expect(
         client.query(
-          `UPDATE legal_documents SET status = 'PUBLISHED'::"LegalDocumentStatus" WHERE id = $1`,
+          `UPDATE legal_documents SET status = 'DRAFT'::"LegalDocumentStatus" WHERE id = $1`,
           [privDocId],
         ),
       ).rejects.toThrow(/inmutable/i);
+      await expect(
+        client.query(
+          `UPDATE legal_documents SET status = 'PUBLISHED'::"LegalDocumentStatus", "effectiveFrom" = now() WHERE id = $1`,
+          [privDocId],
+        ),
+      ).rejects.toThrow(/inmutable/i);
+
+      // Transición DRAFT -> PUBLISHED una sola vez y bloqueo de PUBLISHED -> DRAFT o mutaciones
+      await client.query(
+        `UPDATE legal_documents SET status = 'PUBLISHED'::"LegalDocumentStatus", "effectiveFrom" = now() WHERE id = $1`,
+        [termsDocId],
+      );
+      await expect(
+        client.query(
+          `UPDATE legal_documents SET status = 'DRAFT'::"LegalDocumentStatus" WHERE id = $1`,
+          [termsDocId],
+        ),
+      ).rejects.toThrow(/inmutable/i);
+      await expect(
+        client.query(`UPDATE legal_documents SET content = 'alterado' WHERE id = $1`, [termsDocId]),
+      ).rejects.toThrow(/inmutable/i);
+      await expect(
+        client.query(`UPDATE legal_documents SET version = '2099-99' WHERE id = $1`, [termsDocId]),
+      ).rejects.toThrow(/inmutable/i);
+
+      // Transición PUBLISHED -> RETIRED permitida
+      await client.query(
+        `UPDATE legal_documents SET status = 'RETIRED'::"LegalDocumentStatus" WHERE id = $1`,
+        [termsDocId],
+      );
     } finally {
       await client.query(`SET search_path TO public`);
       await client.query(`DROP SCHEMA IF EXISTS ${schemaName} CASCADE`);
@@ -497,8 +541,27 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (migración aditiva, vigencia, ORDER_CONT
         { version: "2026-m4", content: "Documento de prueba TODO completar" },
       ];
 
+      // POST /v1/legal-documents sin status crea DRAFT por defecto (no vigente, effectiveFrom NULL)
+      const defaultCreated = await request(server())
+        .post("/v1/legal-documents")
+        .set("Cookie", admin.cookie)
+        .send({
+          kind: "TERMS_RESTAURANT",
+          version: "2026-def-1",
+          content: "Documento de prueba sin estado explícito",
+        })
+        .expect(201);
+      expect(record(defaultCreated.body)["status"]).toBe("DRAFT");
+      expect(record(defaultCreated.body)["effectiveFrom"]).toBeNull();
+      const currentAfterDefault = await request(server())
+        .get("/v1/legal-documents/current")
+        .expect(200);
+      expect(
+        (record(currentAfterDefault.body)["documents"] as Array<{ id: string }>).map((d) => d.id),
+      ).not.toContain(record(defaultCreated.body)["id"]);
+
       for (const sample of markerSamples) {
-        // Publicación directa rechazada con 422 y 0 filas creadas
+        // Publicación directa explícita (status: "PUBLISHED") rechazada con 422 y 0 filas creadas
         const directRes = await request(server())
           .post("/v1/legal-documents")
           .set("Cookie", admin.cookie)
@@ -506,6 +569,7 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (migración aditiva, vigencia, ORDER_CONT
             kind: "TERMS_RESTAURANT",
             version: sample.version,
             content: sample.content,
+            status: "PUBLISHED",
           })
           .expect(422);
         expect(record(directRes.body)["code"]).toBe(LEGAL_DOCUMENT_HAS_DRAFT_MARKERS_CODE);
@@ -625,6 +689,122 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (migración aditiva, vigencia, ORDER_CONT
       expect(JSON.stringify(paths["/v1/legal-documents/current"])).toContain(
         "ORDER_CONTACT_NOTICE",
       );
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("6) BD con solo filas heredadas en DRAFT (effectiveFrom NULL): /current devuelve [], registro y /v1/consents responden 422 LEGAL_DOCUMENT_NOT_CURRENT sin escrituras ni autopublicación (ORDEN 036b)", async () => {
+    // Crear primero un usuario existente antes de retirar documentos vigentes (simula usuario previo a la migración)
+    const existing = await registerUser("existente-036b@example.invalid", "WEB");
+
+    const pool = new Pool({ connectionString: databaseUrl });
+    try {
+      // Simular BD donde solo existen filas heredadas en DRAFT con effectiveFrom NULL
+      await pool.query(`ALTER TABLE legal_documents DISABLE TRIGGER legal_documents_no_mutate`);
+      try {
+        await pool.query(
+          `UPDATE legal_documents
+           SET status = 'DRAFT'::"LegalDocumentStatus", "effectiveFrom" = NULL`,
+        );
+      } finally {
+        await pool.query(`ALTER TABLE legal_documents ENABLE TRIGGER legal_documents_no_mutate`);
+      }
+
+      // Insertar también DRAFTs para GEOLOCATION_CONSENT, ORDER_CONTACT_NOTICE y MARKETING_CONSENT (por default DRAFT)
+      const insertedDrafts = await pool.query<{ id: string; kind: string }>(
+        `INSERT INTO legal_documents (id, kind, version, "contentHash", content, "publishedAt")
+         VALUES
+           (gen_random_uuid(), 'GEOLOCATION_CONSENT'::"LegalDocumentKind", '0.1-heredado', $1, 'Borrador heredado geo', now()),
+           (gen_random_uuid(), 'ORDER_CONTACT_NOTICE'::"LegalDocumentKind", '0.1-heredado', $2, 'Borrador heredado contacto', now()),
+           (gen_random_uuid(), 'MARKETING_CONSENT'::"LegalDocumentKind", '0.1-heredado', $3, 'Borrador heredado marketing', now())
+         RETURNING id, kind::text AS kind`,
+        ["1".repeat(64), "2".repeat(64), "3".repeat(64)],
+      );
+      const allDrafts = await pool.query<{ id: string; kind: string; status: string }>(
+        `SELECT id, kind::text AS kind, status::text AS status FROM legal_documents`,
+      );
+      for (const row of allDrafts.rows) {
+        expect(row.status).toBe("DRAFT");
+      }
+      const draftByKind = new Map(allDrafts.rows.map((r) => [r.kind, r.id]));
+      expect(insertedDrafts.rows).toHaveLength(3);
+
+      // 1) GET /v1/legal-documents/current -> []
+      const currentRes = await request(server()).get("/v1/legal-documents/current").expect(200);
+      expect(record(currentRes.body)["documents"]).toEqual([]);
+
+      const usersBefore = await tableCount(pool, "users");
+      const sessionsBefore = await tableCount(pool, "sessions");
+      const consentsBefore = await tableCount(pool, "consent_records");
+      const docsBefore = await tableCount(pool, "legal_documents");
+
+      // 2) Registro sin documents (CUSTOMER y COURIER) -> 422 LEGAL_DOCUMENT_NOT_CURRENT, 0 escrituras, nunca autopublica
+      const regCustomer = await request(server())
+        .post("/v1/auth/register")
+        .send({
+          email: "nuevo-cliente-036b@example.invalid",
+          password,
+          client: "WEB",
+          role: "CUSTOMER",
+          consents: { termsAccepted: true, privacyAccepted: true },
+        })
+        .expect(422);
+      expect(record(regCustomer.body)["code"]).toBe(LEGAL_DOCUMENT_NOT_CURRENT_CODE);
+
+      // 3) Registro con documents apuntando explícitamente a los DRAFT -> 422 LEGAL_DOCUMENT_NOT_CURRENT, 0 escrituras
+      const regWithDraftIds = await request(server())
+        .post("/v1/auth/register")
+        .send({
+          email: "nuevo-courier-036b@example.invalid",
+          password,
+          client: "MOBILE",
+          role: "COURIER",
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            sensitiveDataAccepted: true,
+            documents: {
+              TERMS: String(draftByKind.get("TERMS")),
+              PRIVACY_NOTICE: String(draftByKind.get("PRIVACY_NOTICE")),
+              DOCUMENT_PROCESSING: String(draftByKind.get("DOCUMENT_PROCESSING")),
+            },
+          },
+        })
+        .expect(422);
+      expect(record(regWithDraftIds.body)["code"]).toBe(LEGAL_DOCUMENT_NOT_CURRENT_CODE);
+
+      // 4) POST /v1/consents contra DRAFT para GEOLOCATION, DOCUMENT_STORAGE, ORDER_CONTACT y MARKETING -> 422 LEGAL_DOCUMENT_NOT_CURRENT
+      const consentPairs: Array<{ purpose: string; kind: string }> = [
+        { purpose: "GEOLOCATION", kind: "GEOLOCATION_CONSENT" },
+        { purpose: "DOCUMENT_STORAGE", kind: "DOCUMENT_PROCESSING" },
+        { purpose: "ORDER_CONTACT", kind: "ORDER_CONTACT_NOTICE" },
+        { purpose: "MARKETING", kind: "MARKETING_CONSENT" },
+      ];
+      for (const pair of consentPairs) {
+        const res = await request(server())
+          .post("/v1/consents")
+          .set("Cookie", existing.cookie)
+          .send({
+            legalDocumentId: String(draftByKind.get(pair.kind)),
+            purpose: pair.purpose,
+            channel: "WEB",
+          })
+          .expect(422);
+        expect(record(res.body)["code"]).toBe(LEGAL_DOCUMENT_NOT_CURRENT_CODE);
+      }
+
+      // Cero escrituras parciales y cero documentos autopublicados
+      expect(await tableCount(pool, "users")).toBe(usersBefore);
+      expect(await tableCount(pool, "sessions")).toBe(sessionsBefore);
+      expect(await tableCount(pool, "consent_records")).toBe(consentsBefore);
+      expect(await tableCount(pool, "legal_documents")).toBe(docsBefore);
+
+      // Usuario existente aún puede iniciar sesión y consultar /v1/auth/me
+      await request(server())
+        .post("/v1/auth/login")
+        .send({ email: "existente-036b@example.invalid", password, client: "WEB" })
+        .expect(200);
     } finally {
       await pool.end();
     }

@@ -272,6 +272,7 @@ describe("matriz conservadora de roles admin SUPERADMIN/OPERATIONS/SECURITY/REVI
             kind: "TERMS",
             version: `2026-031-${tag}`,
             content: `Documento bloqueado ${tag}`,
+            status: "PUBLISHED",
           })
           .expect(403);
         expectForbiddenRole(res.body);
@@ -283,6 +284,7 @@ describe("matriz conservadora de roles admin SUPERADMIN/OPERATIONS/SECURITY/REVI
           kind: "DOCUMENT_PROCESSING",
           version: "2026-031-super",
           content: "Documento tratamiento datos 031",
+          status: "PUBLISHED",
         })
         .expect(201);
       const docLegalId = String(record(legalDocRes.body)["id"]);

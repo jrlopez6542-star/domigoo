@@ -83,10 +83,11 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
     currentApp = undefined;
   });
 
-  it("BD limpia: registro con versión inexistente responde 422 sin crear usuario ni documentos; sin versión crea 0.1-borrador", async () => {
+  it("BD sin documentos PUBLISHED: registro responde 422 LEGAL_DOCUMENT_NOT_CURRENT sin crear usuario ni autopublicar (actualizado ORDEN 036b)", async () => {
+    await resetDatabase(databaseUrl, { seedLegalDocuments: false });
     const pool = new Pool({ connectionString: databaseUrl });
     try {
-      // 1) Versión inexistente en BD limpia -> 422 sin usuario ni legal_documents nuevos
+      // 1) Versión inexistente en BD sin documentos vigentes -> 422 sin usuario ni legal_documents nuevos
       const badRes = await request(server())
         .post("/v1/auth/register")
         .send({
@@ -96,16 +97,14 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
           consents: { termsAccepted: true, privacyAccepted: true, version: "x-123" },
         })
         .expect(422);
-      expect(record(badRes.body)).toEqual({
-        message: "La versión de los documentos legales no existe",
-      });
+      expect(record(badRes.body)["code"]).toBe("LEGAL_DOCUMENT_NOT_CURRENT");
       expect(await countUsers(pool)).toBe(0);
 
       const currentEmpty = await request(server()).get("/v1/legal-documents/current").expect(200);
       expect(record(currentEmpty.body)["documents"]).toEqual([]);
 
-      // 2) BD limpia sin consents.version -> sigue dando legalVersion "0.1-borrador"
-      const okRes = await request(server())
+      // 2) Sin consents.version en BD sin PUBLISHED -> 422 LEGAL_DOCUMENT_NOT_CURRENT y nunca autopublica
+      const blockedRes = await request(server())
         .post("/v1/auth/register")
         .send({
           email: "arranque@example.invalid",
@@ -113,8 +112,13 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
           client: "WEB",
           consents: { termsAccepted: true, privacyAccepted: true },
         })
-        .expect(201);
-      expect(record(okRes.body)["legalVersion"]).toBe("0.1-borrador");
+        .expect(422);
+      expect(record(blockedRes.body)["code"]).toBe("LEGAL_DOCUMENT_NOT_CURRENT");
+      expect(await countUsers(pool)).toBe(0);
+      const currentStillEmpty = await request(server())
+        .get("/v1/legal-documents/current")
+        .expect(200);
+      expect(record(currentStillEmpty.body)["documents"]).toEqual([]);
     } finally {
       await pool.end();
     }
@@ -142,6 +146,7 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
           kind: "PRIVACY_NOTICE",
           version: "2026-02",
           content: "Política de privacidad oficial 2026-02",
+          status: "PUBLISHED",
         })
         .expect(201);
       const publishedPrivacyId = String(record(publishedPrivacy.body)["id"]);
@@ -153,6 +158,7 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
           kind: "TERMS",
           version: "2026-02",
           content: "Términos y condiciones oficiales 2026-02",
+          status: "PUBLISHED",
         })
         .expect(201);
       const publishedTermsId = String(record(publishedTerms.body)["id"]);

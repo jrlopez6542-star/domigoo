@@ -131,12 +131,22 @@ describe("ofertas de domiciliario suspendido y nota en acknowledge (ORDEN 015)",
       const docLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "DOCUMENT_PROCESSING", version: "2026-015-doc", content: "Doc 015" })
+        .send({
+          kind: "DOCUMENT_PROCESSING",
+          version: "2026-015-doc",
+          content: "Doc 015",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const gpsLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-015-gps", content: "GPS 015" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-015-gps",
+          content: "GPS 015",
+          status: "PUBLISHED",
+        })
         .expect(201);
 
       const ownerRes = await request(server())

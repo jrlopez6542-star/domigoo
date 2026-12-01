@@ -99,6 +99,7 @@ describe("registro abierto de domiciliario", () => {
         kind: "DOCUMENT_PROCESSING",
         version: "2026-01",
         content: "Texto sintetico de tratamiento de documentos de prueba",
+        status: "PUBLISHED",
       })
       .expect(201);
     const profile = {

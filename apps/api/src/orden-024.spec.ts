@@ -148,6 +148,7 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
       kind: "TERMS",
       version: "2026-024",
       content,
+      status: "PUBLISHED",
     });
 
     expect(inserted).toEqual({

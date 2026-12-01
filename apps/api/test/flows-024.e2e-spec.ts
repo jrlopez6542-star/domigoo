@@ -135,7 +135,12 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
       const published = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-024-geo", content })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-024-geo",
+          content,
+          status: "PUBLISHED",
+        })
         .expect(201);
       const docId = String(record(published.body)["id"]);
       expect(record(published.body)["contentHash"]).toBe(expectedHash);
@@ -233,14 +238,24 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
       const geoDoc = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-024-geo", content: "GPS 024" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-024-geo",
+          content: "GPS 024",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const geoDocId = String(record(geoDoc.body)["id"]);
 
       const termsDoc = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "TERMS", version: "2026-024-terms", content: "Términos 024" })
+        .send({
+          kind: "TERMS",
+          version: "2026-024-terms",
+          content: "Términos 024",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const termsDocId = String(record(termsDoc.body)["id"]);
 
@@ -465,17 +480,32 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
       const termsV1 = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "TERMS", version: "2026-024-v1", content: "Términos v1" })
+        .send({
+          kind: "TERMS",
+          version: "2026-024-v1",
+          content: "Términos v1",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const privV1 = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "PRIVACY_NOTICE", version: "2026-024-v1", content: "Privacidad v1" })
+        .send({
+          kind: "PRIVACY_NOTICE",
+          version: "2026-024-v1",
+          content: "Privacidad v1",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const geoV1 = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-024-v1", content: "GPS v1" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-024-v1",
+          content: "GPS v1",
+          status: "PUBLISHED",
+        })
         .expect(201);
 
       const userA = await request(server())
@@ -543,17 +573,32 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
       await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "TERMS", version: "2026-024-v2", content: "Términos v2" })
+        .send({
+          kind: "TERMS",
+          version: "2026-024-v2",
+          content: "Términos v2",
+          status: "PUBLISHED",
+        })
         .expect(201);
       await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "PRIVACY_NOTICE", version: "2026-024-v2", content: "Privacidad v2" })
+        .send({
+          kind: "PRIVACY_NOTICE",
+          version: "2026-024-v2",
+          content: "Privacidad v2",
+          status: "PUBLISHED",
+        })
         .expect(201);
       await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-024-v2", content: "GPS v2" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-024-v2",
+          content: "GPS v2",
+          status: "PUBLISHED",
+        })
         .expect(201);
 
       // Las aceptaciones previas de userA siguen idénticas (legalDocumentId, grantedAt, version, content)

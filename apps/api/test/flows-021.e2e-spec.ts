@@ -237,12 +237,17 @@ describe("ORDEN 021: duplicados -> 409 (nunca 500) y hours en GET /v1/branches/m
       await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "TERMS", version: "2026-021", content: "Términos 021" })
+        .send({ kind: "TERMS", version: "2026-021", content: "Términos 021", status: "PUBLISHED" })
         .expect(201);
       const dupDoc = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "TERMS", version: "2026-021", content: "Términos 021 repetido" })
+        .send({
+          kind: "TERMS",
+          version: "2026-021",
+          content: "Términos 021 repetido",
+          status: "PUBLISHED",
+        })
         .expect(409);
       expect(record(dupDoc.body)).toEqual({
         message: "Ya existe un documento legal con ese tipo y versión",

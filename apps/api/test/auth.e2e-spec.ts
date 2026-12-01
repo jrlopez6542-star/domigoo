@@ -253,7 +253,7 @@ describe("cuenta y sesión", () => {
     try {
       await pool.query(
         `INSERT INTO legal_documents (id, kind, version, "contentHash", content, status, "publishedAt", "effectiveFrom")
-         VALUES (gen_random_uuid(), 'MARKETING_CONSENT'::"LegalDocumentKind", '0.1-borrador', $1, 'Documento de prueba', 'PUBLISHED'::"LegalDocumentStatus", now(), now())
+         VALUES (gen_random_uuid(), 'MARKETING_CONSENT'::"LegalDocumentKind", '2026-test-1', $1, 'Documento de prueba', 'PUBLISHED'::"LegalDocumentStatus", now(), now())
          ON CONFLICT (kind, version) DO NOTHING`,
         ["m".repeat(64)],
       );
@@ -271,13 +271,13 @@ describe("cuenta y sesión", () => {
             privacyAccepted: true,
             sensitiveDataAccepted: true,
             marketingAccepted: true,
-            version: "0.1-borrador",
+            version: "2026-test-1",
           },
         })
         .expect(201);
 
       const userId = String(record(res.body)["id"]);
-      expect(record(res.body)["legalVersion"]).toBe("0.1-borrador");
+      expect(record(res.body)["legalVersion"]).toBe("2026-test-1");
       expect(record(res.body)["consentPurposes"]).toEqual([
         "TERMS_ACCEPTANCE",
         "ACCOUNT",
@@ -305,7 +305,7 @@ describe("cuenta y sesión", () => {
       );
       expect(rows.rows).toHaveLength(4);
       for (const row of rows.rows) {
-        expect(row.version).toBe("0.1-borrador");
+        expect(row.version).toBe("2026-test-1");
         expect(row.channel).toBe("MOBILE");
         expect(row.grantedAt).toBeInstanceOf(Date);
         expect(row.userAgent).toBe("domigoo-e2e-agent/1.0");

@@ -116,6 +116,7 @@ describe("invitación de domiciliario", () => {
         kind: "DOCUMENT_PROCESSING",
         version: "2026-01",
         content: "Texto sintetico de tratamiento de documentos de prueba",
+        status: "PUBLISHED",
       })
       .expect(201);
     const created = await request(server())
@@ -197,7 +198,12 @@ describe("invitación de domiciliario", () => {
     const published = await request(server())
       .post("/v1/legal-documents")
       .set("Authorization", `Bearer ${setupSuperadmin}`)
-      .send({ kind: "DOCUMENT_PROCESSING", version: "2026-02", content: "Texto sintetico" })
+      .send({
+        kind: "DOCUMENT_PROCESSING",
+        version: "2026-02",
+        content: "Texto sintetico",
+        status: "PUBLISHED",
+      })
       .expect(201);
     await grantDocuments(guest, String(record(published.body)["id"]));
     const created = await request(server())

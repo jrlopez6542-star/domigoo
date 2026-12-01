@@ -97,24 +97,44 @@ describe("consentimiento", () => {
     const firstPrivacy = await request(server())
       .post("/v1/legal-documents")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ kind: "PRIVACY_NOTICE", version: "2026-01", content: "texto uno" })
+      .send({
+        kind: "PRIVACY_NOTICE",
+        version: "2026-01",
+        content: "texto uno",
+        status: "PUBLISHED",
+      })
       .expect(201);
     const secondPrivacy = await request(server())
       .post("/v1/legal-documents")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ kind: "PRIVACY_NOTICE", version: "2026-02", content: "texto dos" })
+      .send({
+        kind: "PRIVACY_NOTICE",
+        version: "2026-02",
+        content: "texto dos",
+        status: "PUBLISHED",
+      })
       .expect(201);
     expect(record(firstPrivacy.body)["id"]).not.toBe(record(secondPrivacy.body)["id"]);
 
     const firstGeo = await request(server())
       .post("/v1/legal-documents")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ kind: "GEOLOCATION_CONSENT", version: "2026-01-geo", content: "geo uno" })
+      .send({
+        kind: "GEOLOCATION_CONSENT",
+        version: "2026-01-geo",
+        content: "geo uno",
+        status: "PUBLISHED",
+      })
       .expect(201);
     const secondGeo = await request(server())
       .post("/v1/legal-documents")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ kind: "GEOLOCATION_CONSENT", version: "2026-02-geo", content: "geo dos" })
+      .send({
+        kind: "GEOLOCATION_CONSENT",
+        version: "2026-02-geo",
+        content: "geo dos",
+        status: "PUBLISHED",
+      })
       .expect(201);
     expect(record(firstGeo.body)["id"]).not.toBe(record(secondGeo.body)["id"]);
 

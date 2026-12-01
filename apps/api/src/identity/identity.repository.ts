@@ -97,8 +97,6 @@ export class LegalDocumentNotCurrentError extends Error {
   }
 }
 
-const DEFAULT_LEGAL_VERSION = "0.1-borrador";
-
 export const DEFAULT_DOCUMENT_HASHES: Readonly<Record<string, string>> = {
   TERMS: "fdb4df73fe68e0fb046efb0780f820fc259736bfaa63eb8287139eba27db33ae",
   PRIVACY_NOTICE: "1fbf6783816887d20674fdd01fd70c70ce58bc4ee20d9e21a7b923e611bc6061",
@@ -273,90 +271,40 @@ export class IdentityRepository {
             SELECT_CURRENT_LEGAL_DOCUMENT_BY_KIND_SQL,
             [entry.kind],
           );
-          let latest = latestRes.rows[0];
-          const defaultHash = Object.prototype.hasOwnProperty.call(
-            DEFAULT_DOCUMENT_HASHES,
-            entry.kind,
-          )
-            ? DEFAULT_DOCUMENT_HASHES[entry.kind]
-            : undefined;
+          const latest = latestRes.rows[0];
+          if (latest === undefined) {
+            throw new LegalDocumentNotCurrentError();
+          }
 
-          if (defaultHash === undefined) {
-            if (latest === undefined) {
-              throw new LegalDocumentNotCurrentError();
-            }
-            if (requestedVersion !== undefined && latest.version !== requestedVersion) {
-              throw new LegalDocumentNotCurrentError(latest.id);
-            }
+          if (requestedVersion === undefined || latest.version === requestedVersion) {
             docsByKind.set(entry.kind, latest);
             continue;
           }
 
-          let resolved: { id: string; version: string } | undefined;
-          if (requestedVersion === undefined) {
-            if (latest !== undefined) {
-              resolved = latest;
-            } else {
-              await client.query(
-                `INSERT INTO legal_documents (id, kind, version, "contentHash", "publishedAt")
-                 SELECT gen_random_uuid(), $1::"LegalDocumentKind", $2, $3, now()
-                 WHERE NOT EXISTS (
-                   SELECT 1 FROM legal_documents WHERE kind = $1::"LegalDocumentKind"
-                 )
-                 ON CONFLICT (kind, version) DO NOTHING`,
-                [entry.kind, DEFAULT_LEGAL_VERSION, defaultHash],
-              );
-              const bootstrappedRes = await client.query<{ id: string; version: string }>(
-                SELECT_CURRENT_LEGAL_DOCUMENT_BY_KIND_SQL,
-                [entry.kind],
-              );
-              resolved = bootstrappedRes.rows[0];
-              if (resolved === undefined) {
-                throw new LegalDocumentNotCurrentError();
-              }
-            }
-          } else {
-            if (latest === undefined) {
-              if (requestedVersion !== DEFAULT_LEGAL_VERSION) {
-                throw new MissingLegalVersionError();
-              }
-              await client.query(
-                `INSERT INTO legal_documents (id, kind, version, "contentHash", "publishedAt")
-                 SELECT gen_random_uuid(), $1::"LegalDocumentKind", $2, $3, now()
-                 WHERE NOT EXISTS (
-                   SELECT 1 FROM legal_documents WHERE kind = $1::"LegalDocumentKind"
-                 )
-                 ON CONFLICT (kind, version) DO NOTHING`,
-                [entry.kind, DEFAULT_LEGAL_VERSION, defaultHash],
-              );
-              const bootstrappedRes = await client.query<{ id: string; version: string }>(
-                SELECT_CURRENT_LEGAL_DOCUMENT_BY_KIND_SQL,
-                [entry.kind],
-              );
-              latest = bootstrappedRes.rows[0];
-            }
-
-            if (latest === undefined) {
-              throw new MissingLegalVersionError();
-            }
-            if (latest.version === requestedVersion) {
-              resolved = latest;
-            } else {
-              const exactRes = await client.query<{ id: string; version: string }>(
-                `SELECT id, version
-                 FROM legal_documents
-                 WHERE kind = $1::"LegalDocumentKind" AND version = $2
-                 LIMIT 1`,
-                [entry.kind, requestedVersion],
-              );
-              if (exactRes.rows[0] !== undefined) {
-                throw new OutdatedLegalVersionError();
-              }
-              throw new MissingLegalVersionError();
-            }
+          if (entry.kind === "MARKETING_CONSENT") {
+            throw new LegalDocumentNotCurrentError(latest.id);
           }
 
-          docsByKind.set(entry.kind, resolved);
+          const exactRes = await client.query<{
+            id: string;
+            version: string;
+            isCurrent?: boolean;
+          }>(
+            `SELECT id, version,
+                    (${CURRENT_LEGAL_DOCUMENT_WHERE_SQL}) AS "isCurrent"
+             FROM legal_documents
+             WHERE kind = $1::"LegalDocumentKind" AND version = $2
+             LIMIT 1`,
+            [entry.kind, requestedVersion],
+          );
+          const exact = exactRes.rows[0];
+          if (exact !== undefined) {
+            if (exact.isCurrent === false) {
+              throw new LegalDocumentNotCurrentError(latest.id);
+            }
+            throw new OutdatedLegalVersionError();
+          }
+          throw new MissingLegalVersionError();
         }
       }
 

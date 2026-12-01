@@ -271,6 +271,7 @@ describeDb("Contratos HTTP reales para Web, Admin y Móvil (M39)", () => {
           kind: "GEOLOCATION_CONSENT",
           version: "2026-m39-gps",
           content: "Consentimiento GPS M39",
+          status: "PUBLISHED",
         })
         .expect(201);
       await request(server())

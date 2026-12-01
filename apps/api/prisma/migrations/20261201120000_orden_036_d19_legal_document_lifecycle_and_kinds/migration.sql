@@ -1,7 +1,7 @@
--- ORDEN 036 (D19 P1 + P5): tipos legales separados, ciclo de vida DRAFT/PUBLISHED/RETIRED,
+-- ORDEN 036 + 036b (D19 P1 + P5): tipos legales separados, ciclo de vida DRAFT/PUBLISHED/RETIRED,
 -- vigencia por effectiveFrom y ajuste mínimo del trigger de inmutabilidad en legal_documents.
--- Migración aditiva compatible con filas y consentimientos históricos existentes.
--- NO siembra textos legales ni documentos publicados.
+-- Migración aditiva: toda fila heredada queda en DRAFT con effectiveFrom NULL (nunca publicada
+-- automáticamente) y la columna status toma DEFAULT 'DRAFT'. NO siembra textos legales.
 
 ALTER TYPE "LegalDocumentKind" ADD VALUE IF NOT EXISTS 'TERMS_RESTAURANT';
 ALTER TYPE "LegalDocumentKind" ADD VALUE IF NOT EXISTS 'TERMS_COURIER';
@@ -17,17 +17,11 @@ END
 $$;
 
 ALTER TABLE "legal_documents"
-  ADD COLUMN IF NOT EXISTS "status" "LegalDocumentStatus" NOT NULL DEFAULT 'PUBLISHED',
+  ADD COLUMN IF NOT EXISTS "status" "LegalDocumentStatus" NOT NULL DEFAULT 'DRAFT',
   ADD COLUMN IF NOT EXISTS "effectiveFrom" TIMESTAMPTZ(6);
 
--- Backfill seguro de effectiveFrom = publishedAt para filas existentes en PUBLISHED
--- (deshabilita el trigger de ORDEN 024 solo durante la migración y lo rehabilita con la regla ajustada).
-ALTER TABLE "legal_documents" DISABLE TRIGGER legal_documents_no_mutate;
-
-UPDATE "legal_documents"
-SET "effectiveFrom" = "publishedAt"
-WHERE "status" = 'PUBLISHED'::"LegalDocumentStatus"
-  AND "effectiveFrom" IS NULL;
+ALTER TABLE "legal_documents"
+  ALTER COLUMN "status" SET DEFAULT 'DRAFT'::"LegalDocumentStatus";
 
 CREATE OR REPLACE FUNCTION legal_documents_immutable() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -50,7 +44,21 @@ BEGIN
       RETURN NEW;
     END IF;
 
-    -- Un PUBLISHED puede pasar a RETIRED sin alterar contenido/hash/versión/fechas.
+    -- Un DRAFT heredado o descartado puede pasar a RETIRED sin alterar contenido/hash/versión/tipo/fechas.
+    IF OLD."status" = 'DRAFT'::"LegalDocumentStatus"
+       AND NEW."status" = 'RETIRED'::"LegalDocumentStatus"
+       AND NEW."id" IS NOT DISTINCT FROM OLD."id"
+       AND NEW."kind" IS NOT DISTINCT FROM OLD."kind"
+       AND NEW."version" IS NOT DISTINCT FROM OLD."version"
+       AND NEW."contentHash" IS NOT DISTINCT FROM OLD."contentHash"
+       AND NEW."content" IS NOT DISTINCT FROM OLD."content"
+       AND NEW."publishedAt" IS NOT DISTINCT FROM OLD."publishedAt"
+       AND NEW."effectiveFrom" IS NOT DISTINCT FROM OLD."effectiveFrom"
+    THEN
+      RETURN NEW;
+    END IF;
+
+    -- Un PUBLISHED puede pasar a RETIRED sin alterar contenido/hash/versión/tipo/fechas.
     IF OLD."status" = 'PUBLISHED'::"LegalDocumentStatus"
        AND NEW."status" = 'RETIRED'::"LegalDocumentStatus"
        AND NEW."id" IS NOT DISTINCT FROM OLD."id"
@@ -71,7 +79,10 @@ BEGIN
 END;
 $$;
 
-ALTER TABLE "legal_documents" ENABLE TRIGGER legal_documents_no_mutate;
+DROP TRIGGER IF EXISTS legal_documents_no_mutate ON legal_documents;
+CREATE TRIGGER legal_documents_no_mutate
+  BEFORE UPDATE OR DELETE ON legal_documents
+  FOR EACH ROW EXECUTE FUNCTION legal_documents_immutable();
 
 CREATE OR REPLACE FUNCTION legal_documents_default_effective_from() RETURNS trigger
 LANGUAGE plpgsql AS $$

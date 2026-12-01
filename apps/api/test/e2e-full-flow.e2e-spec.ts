@@ -148,12 +148,22 @@ describe("recorrido de punta a punta (M38)", () => {
       const docLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Authorization", `Bearer ${setupSuperadmin}`)
-        .send({ kind: "DOCUMENT_PROCESSING", version: "2026-m38-doc", content: "Doc M38" })
+        .send({
+          kind: "DOCUMENT_PROCESSING",
+          version: "2026-m38-doc",
+          content: "Doc M38",
+          status: "PUBLISHED",
+        })
         .expect(201);
       const gpsLegal = await request(server())
         .post("/v1/legal-documents")
         .set("Authorization", `Bearer ${setupSuperadmin}`)
-        .send({ kind: "GEOLOCATION_CONSENT", version: "2026-m38-gps", content: "GPS M38" })
+        .send({
+          kind: "GEOLOCATION_CONSENT",
+          version: "2026-m38-gps",
+          content: "GPS M38",
+          status: "PUBLISHED",
+        })
         .expect(201);
 
       await request(server())

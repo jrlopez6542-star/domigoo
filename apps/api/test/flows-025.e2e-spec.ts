@@ -104,16 +104,21 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
       const adminCookie = sessionCookie(adminReg.headers);
       await promoteSuperadmin(pool, "admin-025-ok@example.invalid");
 
-      // Publicar TERMS y PRIVACY_NOTICE en v2; DOCUMENT_PROCESSING queda en 0.1-borrador
+      // Publicar TERMS y PRIVACY_NOTICE en v2; DOCUMENT_PROCESSING queda en 2026-test-1
       const termsV2 = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "TERMS", version: "2026-02", content: "Términos v2" })
+        .send({ kind: "TERMS", version: "2026-02", content: "Términos v2", status: "PUBLISHED" })
         .expect(201);
       const privV2 = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "PRIVACY_NOTICE", version: "2026-02", content: "Privacidad v2" })
+        .send({
+          kind: "PRIVACY_NOTICE",
+          version: "2026-02",
+          content: "Privacidad v2",
+          status: "PUBLISHED",
+        })
         .expect(201);
 
       const currentRes = await request(server()).get("/v1/legal-documents/current").expect(200);
@@ -129,7 +134,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
 
       expect(termsId).toBe(record(termsV2.body)["id"]);
       expect(privId).toBe(record(privV2.body)["id"]);
-      expect(byKind.get("DOCUMENT_PROCESSING")?.version).toBe("0.1-borrador");
+      expect(byKind.get("DOCUMENT_PROCESSING")?.version).toBe("2026-test-1");
 
       // 1) CUSTOMER con documents vigentes -> 201 y consent_records apuntan a esos IDs
       const customerReg = await request(server())
@@ -162,7 +167,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsId },
       ]);
 
-      // 2) COURIER con version única "2026-02" falla porque DOCUMENT_PROCESSING está en 0.1-borrador
+      // 2) COURIER con version única "2026-02" falla porque DOCUMENT_PROCESSING está en 2026-test-1
       await request(server())
         .post("/v1/auth/register")
         .send({
@@ -186,11 +191,12 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           kind: "MARKETING_CONSENT",
           version: "2026-02",
           content: "Documento de prueba de comunicaciones comerciales",
+          status: "PUBLISHED",
         })
         .expect(201);
       const marketingId = String(record(marketingDoc.body)["id"]);
 
-      // 3) COURIER con documents por tipo (v2 + v2 + 0.1-borrador + MARKETING_CONSENT v2) -> 201
+      // 3) COURIER con documents por tipo (v2 + v2 + 2026-test-1 + MARKETING_CONSENT v2) -> 201
       const courierReg = await request(server())
         .post("/v1/auth/register")
         .send({
@@ -216,7 +222,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
       expect(record(courierReg.body)["consents"]).toEqual([
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsId, version: "2026-02" },
         { purpose: "ACCOUNT", legalDocumentId: privId, version: "2026-02" },
-        { purpose: "DOCUMENT_STORAGE", legalDocumentId: docProcId, version: "0.1-borrador" },
+        { purpose: "DOCUMENT_STORAGE", legalDocumentId: docProcId, version: "2026-test-1" },
         { purpose: "MARKETING", legalDocumentId: marketingId, version: "2026-02" },
       ]);
 
@@ -263,12 +269,17 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
       const termsV2 = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "TERMS", version: "2026-02", content: "Términos v2" })
+        .send({ kind: "TERMS", version: "2026-02", content: "Términos v2", status: "PUBLISHED" })
         .expect(201);
       const privV2 = await request(server())
         .post("/v1/legal-documents")
         .set("Cookie", adminCookie)
-        .send({ kind: "PRIVACY_NOTICE", version: "2026-02", content: "Privacidad v2" })
+        .send({
+          kind: "PRIVACY_NOTICE",
+          version: "2026-02",
+          content: "Privacidad v2",
+          status: "PUBLISHED",
+        })
         .expect(201);
 
       const termsV2Id = String(record(termsV2.body)["id"]);
@@ -377,7 +388,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
-            version: "0.1-borrador",
+            version: "2026-test-1",
             documents: { TERMS: termsV2Id, PRIVACY_NOTICE: privV2Id },
           },
         })
