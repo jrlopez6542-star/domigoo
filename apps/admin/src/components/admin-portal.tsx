@@ -23,7 +23,9 @@ import {
   buildVerificationDecisionPayload,
   formatAdminSessionLabel,
   formatBogotaDateTime,
+  formatVerificationLastDecisionReason,
   type AdminSessionIdentity,
+  type VerificationCaseLastDecision,
   type VerificationOutcome,
   verificationCaseStatusLabel,
   verificationOutcomeActionLabel,
@@ -37,7 +39,7 @@ type VerificationCase = {
   status: string;
   courierName?: string;
   submittedAt?: string | null;
-  reason?: string | null;
+  lastDecision?: VerificationCaseLastDecision | null;
 };
 
 type AdminStats = {
@@ -522,9 +524,11 @@ export function AdminPortal({
             <ul data-testid="verification-cases-list" className="adm-case-list">
               {cases.map((c) => {
                 const isSelected = caseId === c.id;
+                const lastDecisionReason = formatVerificationLastDecisionReason(c.lastDecision);
                 return (
                   <li
                     key={c.id}
+                    data-testid={`verification-case-item-${c.id}`}
                     className="adm-case-item"
                     style={{
                       display: "flex",
@@ -534,11 +538,18 @@ export function AdminPortal({
                       gap: "10px",
                     }}
                   >
-                    <span>
+                    <span style={{ minWidth: 0, flex: "1 1 200px", overflowWrap: "anywhere" }}>
                       Domiciliario: <strong>{c.courierName?.trim() || "Domiciliario"}</strong> ·
                       Enviado: {formatBogotaDateTime(c.submittedAt)} — Estado:{" "}
                       <strong>{verificationCaseStatusLabel(c.status)}</strong>
-                      {c.reason ? <span> — Motivo: {c.reason}</span> : null}
+                      {lastDecisionReason ? (
+                        <span
+                          data-testid={`verification-case-reason-${c.id}`}
+                          style={{ display: "block", marginTop: "4px" }}
+                        >
+                          {lastDecisionReason}
+                        </span>
+                      ) : null}
                     </span>
                     <button
                       type="button"

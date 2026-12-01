@@ -170,9 +170,6 @@ export class OrdersController {
     if (view.kind === "missing") {
       throw new NotFoundException();
     }
-    if (view.kind === "forbidden") {
-      throw new ForbiddenException();
-    }
     return view.order;
   }
 
@@ -191,9 +188,6 @@ export class OrdersController {
     const view = await this.orders.findOrderView(id, userId);
     if (view.kind === "missing") {
       throw new NotFoundException();
-    }
-    if (view.kind === "forbidden") {
-      throw new ForbiddenException();
     }
     return { events: view.order.events };
   }
@@ -266,9 +260,6 @@ export class OrdersController {
     if (result === "missing") {
       throw new NotFoundException();
     }
-    if (result === "forbidden") {
-      throw new ForbiddenException();
-    }
     if (result === "admin_forbidden") {
       throw forbiddenAdminRole();
     }
@@ -331,9 +322,6 @@ export class OrdersController {
     if (result === "missing") {
       throw new NotFoundException();
     }
-    if (result === "forbidden") {
-      throw new ForbiddenException();
-    }
     if (result === "courier_suspended") {
       throw new HttpException(
         {
@@ -372,9 +360,6 @@ export class OrdersController {
     });
     if (result.kind === "missing") {
       throw new NotFoundException();
-    }
-    if (result.kind === "forbidden") {
-      throw new ForbiddenException();
     }
     if (result.kind === "courier_suspended") {
       throw new HttpException(
@@ -454,7 +439,7 @@ export class AdminOrdersController {
     if (result === "missing") {
       throw new NotFoundException();
     }
-    if (result === "forbidden" || result === "admin_forbidden") {
+    if (result === "admin_forbidden") {
       throw forbiddenAdminRole();
     }
     if (result === "invalid_transition") {

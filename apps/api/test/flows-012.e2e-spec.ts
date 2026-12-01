@@ -645,9 +645,11 @@ describe("flujo completo de punta a punta, ofertas, tracking y admin (ORDEN 012)
         "courierId",
         "courierName",
         "id",
+        "lastDecision",
         "status",
         "submittedAt",
       ]);
+      expect(firstCase["lastDecision"]).toBeNull();
     } finally {
       await pool.end();
     }

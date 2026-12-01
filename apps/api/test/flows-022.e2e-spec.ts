@@ -325,9 +325,11 @@ describe("ORDEN 022: push-token atómico, tariffs 404/422 sin 500, verification-
         "courierId",
         "courierName",
         "id",
+        "lastDecision",
         "status",
         "submittedAt",
       ]);
+      expect(row["lastDecision"]).toBeNull();
       expect(JSON.stringify(row)).not.toContain("1022000111");
     } finally {
       await pool.end();

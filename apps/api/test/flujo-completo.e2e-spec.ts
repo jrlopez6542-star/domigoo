@@ -457,15 +457,27 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
         .expect(201);
       expect(record(accepted.body)["orderStatus"]).toBe("ACCEPTED");
 
-      // Actor no autorizado (domiciliario 2) no puede leer ni avanzar el pedido -> 403
-      await request(server())
+      // Actor no autorizado (domiciliario 2) recibe 404 genérico idéntico a pedido inexistente (D07a)
+      const missingOrderId = "00000000-0000-4000-8000-000000000098";
+      const missingGet = await request(server())
+        .get(`/v1/orders/${missingOrderId}`)
+        .set("Authorization", `Bearer ${otherCourierToken}`)
+        .expect(404);
+      const unassignedGet = await request(server())
         .get(`/v1/orders/${orderId}`)
         .set("Authorization", `Bearer ${otherCourierToken}`)
-        .expect(403);
-      await request(server())
+        .expect(404);
+      expect(unassignedGet.body).toEqual(missingGet.body);
+
+      const missingStep = await request(server())
+        .post(`/v1/orders/${missingOrderId}/arrive-pickup`)
+        .set("Authorization", `Bearer ${otherCourierToken}`)
+        .expect(404);
+      const unassignedStep = await request(server())
         .post(`/v1/orders/${orderId}/arrive-pickup`)
         .set("Authorization", `Bearer ${otherCourierToken}`)
-        .expect(403);
+        .expect(404);
+      expect(unassignedStep.body).toEqual(missingStep.body);
 
       // 9. arrive-pickup -> at-pickup -> PIN incorrecto (422) -> PIN correcto de recogida (PICKED_UP)
       await request(server())

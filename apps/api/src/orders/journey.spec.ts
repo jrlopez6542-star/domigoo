@@ -52,16 +52,31 @@ describe("JourneyRepository y proyecciones de OrderRepository (M24)", () => {
     expect(executedSql.some((s) => s.includes("INSERT INTO audit_logs"))).toBe(true);
   });
 
-  it("retorna forbidden cuando otro domiciliario intenta avanzar el pedido", async () => {
+  it("retorna missing (404 genérico, D07a) cuando otro domiciliario intenta avanzar, verificar PIN o cancelar el pedido", async () => {
     const client = {
       query: (sql: string) => {
         if (sql.includes("FROM orders")) {
           return Promise.resolve({
-            rows: [{ id: "ord-1", status: "ACCEPTED", assignedCourierId: "cour-1" }],
+            rows: [
+              {
+                id: "ord-1",
+                restaurantId: "rest-1",
+                status: "ACCEPTED",
+                assignedCourierId: "cour-1",
+                operationsPolicyId: null,
+                pickupPinHash: null,
+                deliveryPinHash: null,
+                pickupPinAttempts: 0,
+                deliveryPinAttempts: 0,
+              },
+            ],
           });
         }
+        if (sql.includes("FROM restaurant_memberships")) {
+          return Promise.resolve({ rows: [] });
+        }
         if (sql.includes("FROM couriers")) {
-          return Promise.resolve({ rows: [{ id: "cour-2" }] });
+          return Promise.resolve({ rows: [{ id: "cour-2", status: "APPROVED" }] });
         }
         return Promise.resolve({ rows: [] });
       },
@@ -72,13 +87,27 @@ describe("JourneyRepository y proyecciones de OrderRepository (M24)", () => {
     } as unknown as Database;
 
     const repo = new JourneyRepository(db);
-    const res = await repo.transitionByCourier({
+    const stepRes = await repo.transitionByCourier({
       orderId: "ord-1",
       userId: "user-2",
       targetStatus: "ARRIVING_PICKUP",
     });
+    expect(stepRes).toBe("missing");
 
-    expect(res).toBe("forbidden");
+    const pinRes = await repo.verifyPinByCourier({
+      orderId: "ord-1",
+      userId: "user-2",
+      kind: "PICKUP",
+      pin: "123456",
+    });
+    expect(pinRes).toEqual({ kind: "missing" });
+
+    const cancelRes = await repo.cancelOrder({
+      orderId: "ord-1",
+      userId: "user-2",
+      reason: "Intento de domiciliario no asignado",
+    });
+    expect(cancelRes).toBe("missing");
   });
 
   it("retorna invalid_transition cuando la máquina no permite el salto", async () => {

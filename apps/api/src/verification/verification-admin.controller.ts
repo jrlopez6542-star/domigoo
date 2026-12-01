@@ -9,7 +9,7 @@ import {
   Req,
   UseGuards,
 } from "@nestjs/common";
-import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import { ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { AdminRoles } from "../identity/admin-roles.js";
 import { PlatformRolesGuard, type AdminRequest } from "../identity/admin.guard.js";
 import { VerificationRepository, type PendingVerificationCase } from "./verification.repository.js";
@@ -27,6 +27,34 @@ export class VerificationAdminController {
 
   @Get()
   @ApiOperation({ summary: "Lista los casos que esperan a una persona" })
+  @ApiOkResponse({
+    description: "Casos de verificación pendientes con la última decisión registrada si existe",
+    schema: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["id", "courierId", "status", "courierName", "submittedAt", "lastDecision"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          courierId: { type: "string", format: "uuid" },
+          status: { type: "string", enum: ["PENDING_HUMAN"] },
+          courierName: { type: "string" },
+          submittedAt: { type: "string", format: "date-time" },
+          lastDecision: {
+            nullable: true,
+            type: "object",
+            required: ["decision", "reasonCode", "comment", "decidedAt"],
+            properties: {
+              decision: { type: "string", enum: ["APPROVED", "REJECTED", "NEEDS_CHANGES"] },
+              reasonCode: { type: "string" },
+              comment: { type: "string" },
+              decidedAt: { type: "string", format: "date-time" },
+            },
+          },
+        },
+      },
+    },
+  })
   async list(): Promise<PendingVerificationCase[]> {
     return this.verification.listPending();
   }

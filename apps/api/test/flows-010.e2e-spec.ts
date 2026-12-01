@@ -410,15 +410,27 @@ describe("ORDEN 010 - flujos E2E completos e aislamiento", () => {
         .set("Idempotency-Key", "010-accept-direct-c1")
         .send({ ack: true })
         .expect(201);
-      // Domiciliario no asignado (courier2) recibe 403 al ver o avanzar el pedido (contrato journey.e2e-spec.ts)
-      await request(server())
+      // Domiciliario no asignado (courier2) recibe 404 genérico idéntico a pedido inexistente (D07a)
+      const missingId = "00000000-0000-4000-8000-000000000099";
+      const missingGet = await request(server())
+        .get(`/v1/orders/${missingId}`)
+        .set("Authorization", `Bearer ${courier2.token}`)
+        .expect(404);
+      const unassignedGet = await request(server())
         .get(`/v1/orders/${directOrderId}`)
         .set("Authorization", `Bearer ${courier2.token}`)
-        .expect(403);
-      await request(server())
+        .expect(404);
+      expect(unassignedGet.body).toEqual(missingGet.body);
+
+      const missingStep = await request(server())
+        .post(`/v1/orders/${missingId}/arrive-pickup`)
+        .set("Authorization", `Bearer ${courier2.token}`)
+        .expect(404);
+      const unassignedStep = await request(server())
         .post(`/v1/orders/${directOrderId}/arrive-pickup`)
         .set("Authorization", `Bearer ${courier2.token}`)
-        .expect(403);
+        .expect(404);
+      expect(unassignedStep.body).toEqual(missingStep.body);
       // Emitir tracking y leer pickupPin como restaurante A
       const linkRes = await request(server())
         .post(`/v1/orders/${directOrderId}/tracking-link`)

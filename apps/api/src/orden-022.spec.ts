@@ -169,6 +169,7 @@ describe("ORDEN 022 - API unitarios: WKT, 23503 -> 404, verification-cases enriq
         status: "PENDING_HUMAN",
         courierName: "Camila Torres",
         submittedAt: "2026-11-24T15:30:00.000Z",
+        lastDecision: null,
       },
     ]);
     const listSql = executedSql.find((sql) => sql.includes("FROM verification_cases"));

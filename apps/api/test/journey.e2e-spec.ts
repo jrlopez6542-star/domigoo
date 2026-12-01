@@ -91,7 +91,7 @@ describe("recorrido del pedido (M24)", () => {
     currentApp = undefined;
   });
 
-  it("avanza el recorrido, registra order_events, oculta foodAmountCop al domiciliario y responde 403 a no asignado", async () => {
+  it("avanza el recorrido, registra order_events, oculta foodAmountCop al domiciliario y responde 404 genérico a no asignado (D07a)", async () => {
     const ownerRes = await request(server())
       .post("/v1/auth/register")
       .send({
@@ -174,15 +174,27 @@ describe("recorrido del pedido (M24)", () => {
     );
     await db.end();
 
-    // 1. Un domiciliario no asignado recibe 403 al leer o intentar transicionar
-    await request(server())
+    // 1. Un domiciliario no asignado recibe 404 genérico idéntico a un pedido inexistente (D07a)
+    const missingOrderId = "00000000-0000-4000-8000-000000000097";
+    const missingGet = await request(server())
+      .get(`/v1/orders/${missingOrderId}`)
+      .set("Authorization", `Bearer ${otherToken}`)
+      .expect(404);
+    const unassignedGet = await request(server())
       .get(`/v1/orders/${orderId}`)
       .set("Authorization", `Bearer ${otherToken}`)
-      .expect(403);
-    await request(server())
+      .expect(404);
+    expect(unassignedGet.body).toEqual(missingGet.body);
+
+    const missingStep = await request(server())
+      .post(`/v1/orders/${missingOrderId}/arrive-pickup`)
+      .set("Authorization", `Bearer ${otherToken}`)
+      .expect(404);
+    const unassignedStep = await request(server())
       .post(`/v1/orders/${orderId}/arrive-pickup`)
       .set("Authorization", `Bearer ${otherToken}`)
-      .expect(403);
+      .expect(404);
+    expect(unassignedStep.body).toEqual(missingStep.body);
 
     // 2. El domiciliario asignado lee el pedido: NO trae foodAmountCop, SÍ trae customerPhone
     const courierRead = await request(server())

@@ -17,7 +17,6 @@ export type JourneyTransitionResult = {
 export type VerifyPinResult =
   | { kind: "ok"; id: string; fromStatus: string; toStatus: string; status: string }
   | { kind: "missing" }
-  | { kind: "forbidden" }
   | { kind: "courier_suspended" }
   | { kind: "invalid_transition" }
   | { kind: "locked"; attempts: number; maxAttempts: number }
@@ -38,9 +37,7 @@ export class JourneyRepository {
     orderId: string;
     userId: string;
     targetStatus: JourneyStatus;
-  }): Promise<
-    JourneyTransitionResult | "missing" | "forbidden" | "courier_suspended" | "invalid_transition"
-  > {
+  }): Promise<JourneyTransitionResult | "missing" | "courier_suspended" | "invalid_transition"> {
     const client = await this.database.pool.connect();
     try {
       await client.query("BEGIN");
@@ -68,7 +65,7 @@ export class JourneyRepository {
       const courier = courierQuery.rows[0];
       if (courier === undefined || order.assignedCourierId !== courier.id) {
         await client.query("ROLLBACK");
-        return "forbidden";
+        return "missing";
       }
 
       // D01c: un domiciliario suspendido no puede avanzar ningún paso previo a la recogida.
@@ -165,7 +162,7 @@ export class JourneyRepository {
       const courier = courierQuery.rows[0];
       if (courier === undefined || order.assignedCourierId !== courier.id) {
         await client.query("ROLLBACK");
-        return { kind: "forbidden" };
+        return { kind: "missing" };
       }
 
       // D01c: el PIN de recogida es paso previo a PICKED_UP -> bloqueado si está SUSPENDED.
@@ -335,9 +332,7 @@ export class JourneyRepository {
     userId: string;
     reason: string;
     forceAdmin?: boolean;
-  }): Promise<
-    JourneyTransitionResult | "missing" | "forbidden" | "admin_forbidden" | "invalid_transition"
-  > {
+  }): Promise<JourneyTransitionResult | "missing" | "admin_forbidden" | "invalid_transition"> {
     const client = await this.database.pool.connect();
     try {
       await client.query("BEGIN");
@@ -397,7 +392,7 @@ export class JourneyRepository {
           if (courier !== undefined) {
             if (order.assignedCourierId !== courier.id) {
               await client.query("ROLLBACK");
-              return "forbidden";
+              return "missing";
             }
             actorKind = "COURIER";
             targetStatus = "CANCELLED_COURIER";

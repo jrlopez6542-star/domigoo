@@ -17,12 +17,20 @@ export type VerificationResult = {
   courierStatus: "NEEDS_CHANGES" | "PENDING_VERIFICATION";
 };
 
+export type VerificationCaseLastDecision = {
+  decision: "APPROVED" | "REJECTED" | "NEEDS_CHANGES";
+  reasonCode: string;
+  comment: string;
+  decidedAt: string;
+};
+
 export type PendingVerificationCase = {
   id: string;
   courierId: string;
   status: "PENDING_HUMAN";
   courierName: string;
   submittedAt: string;
+  lastDecision: VerificationCaseLastDecision | null;
 };
 
 @Injectable()
@@ -126,16 +134,32 @@ export class VerificationRepository {
       courierId: string;
       courierName: string;
       submittedAt: Date | string;
+      lastDecisionOutcome?: "APPROVED" | "REJECTED" | "NEEDS_CHANGES" | null;
+      lastDecisionReasonCode?: string | null;
+      lastDecisionComment?: string | null;
+      lastDecisionDecidedAt?: Date | string | null;
     }>(
       `SELECT
          vc.id,
          vc."courierId",
          trim(concat_ws(' ', c."firstName", c."lastName")) AS "courierName",
-         COALESCE(vc."submittedAt", vc."createdAt") AS "submittedAt"
+         COALESCE(vc."submittedAt", vc."createdAt") AS "submittedAt",
+         ld.outcome::text AS "lastDecisionOutcome",
+         ld."reasonCode" AS "lastDecisionReasonCode",
+         ld.comment AS "lastDecisionComment",
+         ld."createdAt" AS "lastDecisionDecidedAt"
        FROM verification_cases vc
        JOIN couriers c ON c.id = vc."courierId"
-       WHERE vc.status = 'PENDING_HUMAN'
+       LEFT JOIN LATERAL (
+         SELECT vd.outcome, vd."reasonCode", vd.comment, vd."createdAt"
+         FROM verification_decisions vd
+         WHERE vd."caseId" = vc.id
+         ORDER BY vd."createdAt" DESC, vd.id DESC
+         LIMIT 1
+       ) ld ON TRUE
+       WHERE vc.status = $1::"VerificationStatus"
        ORDER BY vc."submittedAt" ASC NULLS LAST`,
+      ["PENDING_HUMAN"],
     );
     return result.rows.map((row) => ({
       id: row.id,
@@ -146,6 +170,22 @@ export class VerificationRepository {
         row.submittedAt instanceof Date
           ? row.submittedAt.toISOString()
           : new Date(row.submittedAt).toISOString(),
+      lastDecision:
+        typeof row.lastDecisionOutcome === "string" &&
+        typeof row.lastDecisionReasonCode === "string" &&
+        typeof row.lastDecisionComment === "string" &&
+        row.lastDecisionDecidedAt !== null &&
+        row.lastDecisionDecidedAt !== undefined
+          ? {
+              decision: row.lastDecisionOutcome,
+              reasonCode: row.lastDecisionReasonCode,
+              comment: row.lastDecisionComment,
+              decidedAt:
+                row.lastDecisionDecidedAt instanceof Date
+                  ? row.lastDecisionDecidedAt.toISOString()
+                  : new Date(row.lastDecisionDecidedAt).toISOString(),
+            }
+          : null,
     }));
   }
 

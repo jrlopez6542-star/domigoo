@@ -73,9 +73,7 @@ export type MyOrderSummary = {
 };
 
 export type OrderViewResult =
-  | { kind: "ok"; order: RestaurantOrderView | CourierOrderView }
-  | { kind: "forbidden" }
-  | { kind: "missing" };
+  { kind: "ok"; order: RestaurantOrderView | CourierOrderView } | { kind: "missing" };
 
 @Injectable()
 export class OrderRepository {
@@ -231,7 +229,7 @@ export class OrderRepository {
     const courier = courierResult.rows[0];
     if (courier !== undefined) {
       if (order.assignedCourierId !== courier.id) {
-        return { kind: "forbidden" };
+        return { kind: "missing" };
       }
       const events = await this.listEvents(id);
       const isNonTerminal =

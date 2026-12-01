@@ -63,6 +63,28 @@ export const VERIFICATION_STATUS_LABELS: Record<string, string> = {
   REJECTED: "Rechazado",
 };
 
+export type VerificationCaseLastDecision = {
+  decision: string;
+  reasonCode: string;
+  comment: string;
+  decidedAt: string;
+};
+
+export function formatVerificationLastDecisionReason(
+  lastDecision: VerificationCaseLastDecision | null | undefined,
+): string | null {
+  if (!lastDecision) {
+    return null;
+  }
+  const code = lastDecision.reasonCode.trim();
+  const comment = lastDecision.comment.trim();
+  if (!code && !comment) {
+    return null;
+  }
+  const detail = code && comment ? `${code} - ${comment}` : code || comment;
+  return `Motivo de la última decisión: ${detail}`;
+}
+
 export function verificationCaseStatusLabel(status: string): string {
   return VERIFICATION_STATUS_LABELS[status] ?? status;
 }
