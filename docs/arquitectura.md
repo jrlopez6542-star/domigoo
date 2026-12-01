@@ -290,3 +290,4 @@ La API futura se publica bajo el mismo sitio que la web (`/api` hacia Nest) para
 - Misiones: [plan-misiones.md](plan-misiones.md)
 - Pruebas y seguridad: [pruebas-y-seguridad.md](pruebas-y-seguridad.md)
 - Decisiones, riesgos y ejecución: [decisiones/README.md](decisiones/README.md)
+- Evaluación de mapas, geocodificación y rutas: [evaluacion-mapas-2026-12-01.md](evaluacion-mapas-2026-12-01.md)
