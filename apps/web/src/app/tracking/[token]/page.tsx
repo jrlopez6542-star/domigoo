@@ -26,12 +26,19 @@ type TrackingPayload = {
 };
 
 async function fetchTracking(token: string): Promise<TrackingPayload | null> {
-  const { apiBaseUrl } = getWebServerConfig();
+  const { upstream } = getWebServerConfig();
+  if (!upstream.ok) {
+    console.error(
+      `[domigoo-web-tracking] Configuración de Preview API incompleta o inválida (${upstream.missing.join(", ")}).`,
+    );
+    return null;
+  }
   try {
-    const res = await fetch(`${apiBaseUrl}/v1/tracking/${encodeURIComponent(token)}`, {
+    const res = await fetch(`${upstream.apiBaseUrl}/v1/tracking/${encodeURIComponent(token)}`, {
       cache: "no-store",
       headers: {
         accept: "application/json",
+        ...upstream.headers,
       },
     });
     if (!res.ok) {

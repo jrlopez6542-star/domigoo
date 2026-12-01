@@ -99,8 +99,17 @@ async function forward(
   if (!isAllowedWebProxyPath(path, request.method.toUpperCase())) {
     return NextResponse.json({ message: "Not Found" }, { status: 404 });
   }
-  const { apiBaseUrl } = getWebServerConfig();
-  const targetUrl = `${apiBaseUrl}/v1/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
+  const { upstream: upstreamConfig } = getWebServerConfig();
+  if (!upstreamConfig.ok) {
+    console.error(
+      `[domigoo-web-proxy] Configuración de Preview API incompleta o inválida (${upstreamConfig.missing.join(", ")}).`,
+    );
+    return NextResponse.json(
+      { code: upstreamConfig.code, message: upstreamConfig.message },
+      { status: upstreamConfig.status, headers: { "cache-control": "no-store" } },
+    );
+  }
+  const targetUrl = `${upstreamConfig.apiBaseUrl}/v1/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
 
   const headers = new Headers();
   const contentType = request.headers.get("content-type");
@@ -127,11 +136,8 @@ async function forward(
   if (proxySecret) {
     headers.set("x-domigoo-proxy-secret", proxySecret);
   }
-  if (process.env["VERCEL_ENV"] === "preview") {
-    const bypass = request.headers.get("x-vercel-protection-bypass")?.trim();
-    if (bypass) {
-      headers.set("x-vercel-protection-bypass", bypass);
-    }
+  for (const [key, value] of Object.entries(upstreamConfig.headers)) {
+    headers.set(key, value);
   }
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";

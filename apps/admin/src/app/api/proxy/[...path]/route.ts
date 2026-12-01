@@ -57,8 +57,17 @@ async function forward(
   if (!isAllowedAdminProxyPath(path)) {
     return NextResponse.json({ message: "Not Found" }, { status: 404 });
   }
-  const { apiBaseUrl } = getAdminServerConfig();
-  const targetUrl = `${apiBaseUrl}/v1/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
+  const { upstream: upstreamConfig } = getAdminServerConfig();
+  if (!upstreamConfig.ok) {
+    console.error(
+      `[domigoo-admin-proxy] Configuración de Preview API incompleta o inválida (${upstreamConfig.missing.join(", ")}).`,
+    );
+    return NextResponse.json(
+      { code: upstreamConfig.code, message: upstreamConfig.message },
+      { status: upstreamConfig.status, headers: { "cache-control": "no-store" } },
+    );
+  }
+  const targetUrl = `${upstreamConfig.apiBaseUrl}/v1/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
 
   const headers = new Headers();
   const contentType = request.headers.get("content-type");
@@ -80,6 +89,9 @@ async function forward(
   const proxySecret = process.env["PROXY_SHARED_SECRET"]?.trim();
   if (proxySecret) {
     headers.set("x-domigoo-proxy-secret", proxySecret);
+  }
+  for (const [key, value] of Object.entries(upstreamConfig.headers)) {
+    headers.set(key, value);
   }
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
