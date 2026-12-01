@@ -67,14 +67,15 @@ Configurar las dos variables siguientes **únicamente en el ámbito `Preview`** 
 - **`PREVIEW_API_BASE_URL`** (obligatoria en Preview, solo servidor):
   - **Finalidad**: URL base HTTPS del deployment o dominio de Preview de la API (`https://<tu-api-preview>.vercel.app`, sin barra final ni `/v1`).
   - **Ámbito**: únicamente `Preview`.
-- **`VERCEL_AUTOMATION_BYPASS_SECRET`** (obligatoria en Preview, solo servidor):
+- **`PREVIEW_API_BYPASS_SECRET`** (obligatoria en Preview, solo servidor):
   - **Finalidad**: secreto de *Protection Bypass for Automation* generado en el proyecto de la API en Vercel. Los proxies de servidor de Web y Admin lo envían únicamente en la cabecera `x-vercel-protection-bypass` al llamar a `PREVIEW_API_BASE_URL`.
   - **Ámbito**: únicamente `Preview`.
+  - **Por qué no usar `VERCEL_AUTOMATION_BYPASS_SECRET`**: Vercel inyecta `VERCEL_AUTOMATION_BYPASS_SECRET` como variable de sistema en cada proyecto con el bypass de *ese propio proyecto* (Web o Admin), no el de la API; usar ese nombre colisionaría con la variable de sistema. Si en Preview solo existe `VERCEL_AUTOMATION_BYPASS_SECRET` y falta `PREVIEW_API_BYPASS_SECRET`, el proxy falla cerrado con `503`.
 
 ### Reglas de seguridad y comportamiento por entorno
 
 - **Preview (`VERCEL_ENV=preview`) — fallo cerrado (fail-closed)**:
-  - Si falta o es inválida `PREVIEW_API_BASE_URL` o `VERCEL_AUTOMATION_BYPASS_SECRET`, el proxy **nunca** cae a `API_BASE_URL` (Producción). Responde `HTTP 503` con código `PREVIEW_API_MISCONFIGURED` y mensaje claro en español, y registra en consola solo los nombres de las variables faltantes (jamás el secreto).
+  - Si falta o es inválida `PREVIEW_API_BASE_URL` o `PREVIEW_API_BYPASS_SECRET`, el proxy **nunca** cae a `API_BASE_URL` (Producción). Responde `HTTP 503` con código `PREVIEW_API_MISCONFIGURED` y mensaje claro en español, y registra en consola solo los nombres de las variables faltantes (jamás el secreto).
   - La página SSR `/tracking/[token]` también falla cerrado si falta alguna variable en Preview, sin consultar la API de Producción.
   - Los proxies ignoran cualquier cabecera `x-vercel-protection-bypass` enviada desde el navegador: el secreto existe únicamente en el servidor y no entra en el bundle del cliente (`.next/static`).
 - **Production (`VERCEL_ENV=production`) y Local (`development` / vacío / ausente)**:
@@ -93,9 +94,9 @@ Configurar las dos variables siguientes **únicamente en el ámbito `Preview`** 
 3. **Configurar variables en el proyecto Web en Vercel**:
    - Ve a **Settings → Environment Variables**.
    - Agrega `PREVIEW_API_BASE_URL` con la URL HTTPS del paso 2, marcada **solo en `Preview`** (sin marcar Production ni Development).
-   - Agrega `VERCEL_AUTOMATION_BYPASS_SECRET` con el secreto copiado en el paso 1, marcada como **Sensitive** y **solo en `Preview`**.
+   - Agrega `PREVIEW_API_BYPASS_SECRET` con el secreto copiado en el paso 1, marcada como **Sensitive** y **solo en `Preview`**.
 4. **Configurar variables en el proyecto Admin en Vercel**:
-   - Repite el paso 3 en el proyecto de Admin agregando `PREVIEW_API_BASE_URL` y `VERCEL_AUTOMATION_BYPASS_SECRET` **solo en `Preview`**.
+   - Repite el paso 3 en el proyecto de Admin agregando `PREVIEW_API_BASE_URL` y `PREVIEW_API_BYPASS_SECRET` **solo en `Preview`**.
 5. **Redesplegar Preview**:
    - Lanza un nuevo deploy de Preview de Web y Admin (o redeploy) para que tomen las variables.
    - Verifica que en Preview las llamadas a `/api/proxy/...` respondan desde la API de Preview y que si alguna de las dos variables falta temporalmente en un entorno de prueba, el proxy devuelva `503` sin tocar Producción.
