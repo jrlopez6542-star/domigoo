@@ -1,4 +1,4 @@
-export type PreviewApiMissingVar = "PREVIEW_API_BASE_URL" | "VERCEL_AUTOMATION_BYPASS_SECRET";
+export type PreviewApiMissingVar = "PREVIEW_API_BASE_URL" | "PREVIEW_API_BYPASS_SECRET";
 
 export type UpstreamApiConfigResult =
   | {
@@ -46,13 +46,13 @@ export function resolveAdminUpstreamApiConfig(
   const vercelEnv = (env["VERCEL_ENV"] ?? "").trim().toLowerCase();
   if (vercelEnv === "preview") {
     const previewApiBaseUrl = normalizeHttpUrl(env["PREVIEW_API_BASE_URL"]);
-    const bypassSecret = normalizeBypassSecret(env["VERCEL_AUTOMATION_BYPASS_SECRET"]);
+    const bypassSecret = normalizeBypassSecret(env["PREVIEW_API_BYPASS_SECRET"]);
     const missing: PreviewApiMissingVar[] = [];
     if (previewApiBaseUrl === null) {
       missing.push("PREVIEW_API_BASE_URL");
     }
     if (bypassSecret === null) {
-      missing.push("VERCEL_AUTOMATION_BYPASS_SECRET");
+      missing.push("PREVIEW_API_BYPASS_SECRET");
     }
     if (missing.length > 0 || previewApiBaseUrl === null || bypassSecret === null) {
       return {
