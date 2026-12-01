@@ -25,6 +25,7 @@ import {
 } from "./journey.repository.js";
 import {
   OrderRepository,
+  type AdminOrderView,
   type CourierOrderView,
   type DraftOrder,
   type MyOrderSummary,
@@ -155,12 +156,13 @@ export class OrdersController {
 
   @Get(":id")
   @ApiOperation({
-    summary: "Lee el pedido con proyección diferenciada para restaurante o domiciliario",
+    summary:
+      "Lee el pedido con proyección diferenciada para restaurante, domiciliario asignado u operaciones",
   })
   async getOne(
     @Param("id") id: string,
     @Req() request: AuthenticatedRequest,
-  ): Promise<RestaurantOrderView | CourierOrderView> {
+  ): Promise<RestaurantOrderView | CourierOrderView | AdminOrderView> {
     const userId = request.auth?.userId;
     if (userId === undefined) {
       throw new NotFoundException();
@@ -410,7 +412,22 @@ export class OrdersController {
 @UseGuards(PlatformRolesGuard)
 @AdminRoles("SUPERADMIN", "OPERATIONS")
 export class AdminOrdersController {
-  constructor(private readonly journey: JourneyRepository) {}
+  constructor(
+    private readonly journey: JourneyRepository,
+    private readonly orders: OrderRepository,
+  ) {}
+
+  @Get(":id")
+  @ApiOperation({
+    summary: "Consulta un pedido con proyección operativa para operaciones o superadmin",
+  })
+  async getOne(@Param("id") id: string): Promise<AdminOrderView> {
+    const view = await this.orders.findAdminOrderView(id);
+    if (view.kind === "missing") {
+      throw new NotFoundException();
+    }
+    return view.order;
+  }
 
   @Post(":id/cancel")
   @ApiOperation({

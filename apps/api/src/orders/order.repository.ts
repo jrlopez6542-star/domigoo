@@ -72,8 +72,13 @@ export type MyOrderSummary = {
   createdAt: string;
 };
 
+export type AdminOrderView = RestaurantOrderView & {
+  assignedCourierId: string | null;
+};
+
 export type OrderViewResult =
-  { kind: "ok"; order: RestaurantOrderView | CourierOrderView } | { kind: "missing" };
+  | { kind: "ok"; order: RestaurantOrderView | CourierOrderView | AdminOrderView }
+  | { kind: "missing" };
 
 @Injectable()
 export class OrderRepository {
@@ -227,10 +232,7 @@ export class OrderRepository {
       [userId],
     );
     const courier = courierResult.rows[0];
-    if (courier !== undefined) {
-      if (order.assignedCourierId !== courier.id) {
-        return { kind: "missing" };
-      }
+    if (courier !== undefined && order.assignedCourierId === courier.id) {
       const events = await this.listEvents(id);
       const isNonTerminal =
         !TERMINAL_STATUSES.has(order.status) &&
@@ -252,7 +254,85 @@ export class OrderRepository {
       return { kind: "ok", order: courierView };
     }
 
+    const adminResult = await this.database.pool.query<{ role: string }>(
+      `SELECT role::text AS role
+       FROM admin_profiles
+       WHERE "userId" = $1 AND role IN ('SUPERADMIN', 'OPERATIONS')`,
+      [userId],
+    );
+    if (adminResult.rows[0] !== undefined) {
+      const events = await this.listEvents(id);
+      const adminView: AdminOrderView = {
+        id: order.id,
+        referenceCode: order.referenceCode,
+        status: order.status,
+        foodAmountCop: order.foodAmountCop,
+        deliveryFeeCop: order.deliveryFeeCop,
+        paymentMethod: order.paymentMethod,
+        customerName: order.customerName,
+        customerPhone: order.customerPhoneE164,
+        dropoffAddress: order.dropoffAddress,
+        assignedCourierId: order.assignedCourierId,
+        events,
+      };
+      return { kind: "ok", order: adminView };
+    }
+
     return { kind: "missing" };
+  }
+
+  async findAdminOrderView(
+    id: string,
+  ): Promise<{ kind: "ok"; order: AdminOrderView } | { kind: "missing" }> {
+    let orderResult;
+    try {
+      orderResult = await this.database.pool.query<{
+        id: string;
+        referenceCode: string;
+        status: string;
+        foodAmountCop: number;
+        deliveryFeeCop: number;
+        paymentMethod: string | null;
+        customerName: string | null;
+        customerPhoneE164: string | null;
+        dropoffAddress: string | null;
+        assignedCourierId: string | null;
+      }>(
+        `SELECT id, "referenceCode", status::text AS status,
+                "foodAmountCop", "deliveryFeeCop", "paymentMethod"::text AS "paymentMethod",
+                "customerName", "customerPhoneE164", "dropoffAddress", "assignedCourierId"
+         FROM orders
+         WHERE id = $1`,
+        [id],
+      );
+    } catch (error) {
+      if (pgCode(error) === "22P02") {
+        return { kind: "missing" };
+      }
+      throw error;
+    }
+
+    const order = orderResult.rows[0];
+    if (order === undefined) {
+      return { kind: "missing" };
+    }
+    const events = await this.listEvents(id);
+    return {
+      kind: "ok",
+      order: {
+        id: order.id,
+        referenceCode: order.referenceCode,
+        status: order.status,
+        foodAmountCop: order.foodAmountCop,
+        deliveryFeeCop: order.deliveryFeeCop,
+        paymentMethod: order.paymentMethod,
+        customerName: order.customerName,
+        customerPhone: order.customerPhoneE164,
+        dropoffAddress: order.dropoffAddress,
+        assignedCourierId: order.assignedCourierId,
+        events,
+      },
+    };
   }
 
   async listEvents(orderId: string): Promise<OrderEventItem[]> {

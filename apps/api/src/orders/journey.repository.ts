@@ -224,7 +224,25 @@ export class JourneyRepository {
           if (courier.status !== "SUSPENDED") {
             await client.query(
               `UPDATE courier_availabilities
-               SET state = 'AVAILABLE', "updatedAt" = now()
+               SET state = CASE
+                     WHEN EXISTS (
+                       SELECT 1
+                       FROM couriers c
+                       JOIN consent_records cr ON cr."userId" = c."userId"
+                       WHERE c.id = $1
+                         AND cr.purpose = 'GEOLOCATION'
+                         AND cr."revokedAt" IS NOT NULL
+                     ) AND NOT EXISTS (
+                       SELECT 1
+                       FROM couriers c
+                       JOIN consent_records cr ON cr."userId" = c."userId"
+                       WHERE c.id = $1
+                         AND cr.purpose = 'GEOLOCATION'
+                         AND cr."revokedAt" IS NULL
+                     ) THEN 'OFFLINE'::"AvailabilityState"
+                     ELSE 'AVAILABLE'::"AvailabilityState"
+                   END,
+                   "updatedAt" = now()
                WHERE "courierId" = $1 AND state = 'ON_SERVICE'`,
               [courier.id],
             );
@@ -443,7 +461,25 @@ export class JourneyRepository {
       if (order.assignedCourierId !== null) {
         await client.query(
           `UPDATE courier_availabilities
-           SET state = 'AVAILABLE', "updatedAt" = now()
+           SET state = CASE
+                 WHEN EXISTS (
+                   SELECT 1
+                   FROM couriers c
+                   JOIN consent_records cr ON cr."userId" = c."userId"
+                   WHERE c.id = $1
+                     AND cr.purpose = 'GEOLOCATION'
+                     AND cr."revokedAt" IS NOT NULL
+                 ) AND NOT EXISTS (
+                   SELECT 1
+                   FROM couriers c
+                   JOIN consent_records cr ON cr."userId" = c."userId"
+                   WHERE c.id = $1
+                     AND cr.purpose = 'GEOLOCATION'
+                     AND cr."revokedAt" IS NULL
+                 ) THEN 'OFFLINE'::"AvailabilityState"
+                 ELSE 'AVAILABLE'::"AvailabilityState"
+               END,
+               "updatedAt" = now()
            WHERE "courierId" = $1 AND state = 'ON_SERVICE'`,
           [order.assignedCourierId],
         );
@@ -536,7 +572,25 @@ export class JourneyRepository {
       if (order.assignedCourierId !== null) {
         await client.query(
           `UPDATE courier_availabilities
-           SET state = 'AVAILABLE', "updatedAt" = now()
+           SET state = CASE
+                 WHEN EXISTS (
+                   SELECT 1
+                   FROM couriers c
+                   JOIN consent_records cr ON cr."userId" = c."userId"
+                   WHERE c.id = $1
+                     AND cr.purpose = 'GEOLOCATION'
+                     AND cr."revokedAt" IS NOT NULL
+                 ) AND NOT EXISTS (
+                   SELECT 1
+                   FROM couriers c
+                   JOIN consent_records cr ON cr."userId" = c."userId"
+                   WHERE c.id = $1
+                     AND cr.purpose = 'GEOLOCATION'
+                     AND cr."revokedAt" IS NULL
+                 ) THEN 'OFFLINE'::"AvailabilityState"
+                 ELSE 'AVAILABLE'::"AvailabilityState"
+               END,
+               "updatedAt" = now()
            WHERE "courierId" = $1 AND state = 'ON_SERVICE'`,
           [order.assignedCourierId],
         );

@@ -19,6 +19,16 @@ export type NotificationTemplate =
   | {
       template: "VERIFICATION_DECISION";
       payload: { caseId: string; outcome: string; reasonCode: string };
+    }
+  | {
+      template: "OPERATIONS_COURIER_GEO_REVOKED_IN_SERVICE";
+      payload: {
+        courierId: string;
+        orderId: string | null;
+        referenceCode: string | null;
+        orderStatus: string | null;
+        reason: "geolocation_consent_revoked_in_service";
+      };
     };
 
 const MAX_ATTEMPTS = 5;

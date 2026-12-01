@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { Injectable } from "@nestjs/common";
+import type { PoolClient } from "pg";
 import { redactDiff } from "../audit/redact-diff.js";
 import { Database } from "../database.js";
 import {
@@ -10,6 +11,10 @@ import {
   hasLegalDocumentDraftMarkers,
   type LegalDocumentStatus,
 } from "./legal-documents.js";
+
+export const GEOLOCATION_REVOKED_IN_SERVICE_AUDIT_ACTION = "courier.geolocation_revoked_in_service";
+export const GEOLOCATION_REVOKED_IN_SERVICE_REASON = "geolocation_consent_revoked_in_service";
+export const OPERATIONS_GEO_REVOKED_TEMPLATE = "OPERATIONS_COURIER_GEO_REVOKED_IN_SERVICE";
 
 export type LegalDocument = {
   id: string;
@@ -401,37 +406,253 @@ export class PrivacyRepository {
   }
 
   async revoke(id: string, userId: string): Promise<boolean> {
+    if (typeof this.database.pool.connect !== "function") {
+      try {
+        const result = await this.database.pool.query<{ id: string }>(
+          `WITH target AS (
+             UPDATE consent_records SET "revokedAt" = now()
+             WHERE id = $1 AND "userId" = $2 AND "revokedAt" IS NULL
+             RETURNING id, purpose::text AS purpose
+           ),
+           revoke_siblings AS (
+             UPDATE consent_records SET "revokedAt" = now()
+             WHERE "userId" = $2
+               AND purpose = 'GEOLOCATION'
+               AND id <> $1
+               AND "revokedAt" IS NULL
+               AND EXISTS (SELECT 1 FROM target WHERE purpose = 'GEOLOCATION')
+           ),
+           offline_courier AS (
+             UPDATE courier_availabilities
+             SET state = 'OFFLINE',
+                 location = NULL,
+                 "recordedAt" = NULL,
+                 "accuracyM" = NULL,
+                 "consentId" = NULL,
+                 "updatedAt" = now()
+             WHERE "courierId" IN (SELECT id FROM couriers WHERE "userId" = $2)
+               AND EXISTS (SELECT 1 FROM target WHERE purpose = 'GEOLOCATION')
+           )
+           SELECT id FROM target`,
+          [id, userId],
+        );
+        return (result.rowCount ?? 0) > 0;
+      } catch (error) {
+        if (pgCode(error) === "22P02") {
+          return false;
+        }
+        throw error;
+      }
+    }
+
+    const client = await this.database.pool.connect();
     try {
-      const result = await this.database.pool.query<{ id: string }>(
-        `WITH target AS (
-           UPDATE consent_records SET "revokedAt" = now()
-           WHERE id = $1 AND "userId" = $2 AND "revokedAt" IS NULL
-           RETURNING id, purpose::text AS purpose
-         ),
-         revoke_siblings AS (
-           UPDATE consent_records SET "revokedAt" = now()
-           WHERE "userId" = $2
-             AND purpose = 'GEOLOCATION'
-             AND id <> $1
-             AND "revokedAt" IS NULL
-             AND EXISTS (SELECT 1 FROM target WHERE purpose = 'GEOLOCATION')
-         ),
-         offline_courier AS (
-           UPDATE courier_availabilities
-           SET state = 'OFFLINE', "updatedAt" = now()
-           WHERE "courierId" IN (SELECT id FROM couriers WHERE "userId" = $2)
-             AND state <> 'OFFLINE'
-             AND EXISTS (SELECT 1 FROM target WHERE purpose = 'GEOLOCATION')
-         )
-         SELECT id FROM target`,
+      await client.query("BEGIN");
+      const target = await client.query<{ id: string; purpose: string }>(
+        `UPDATE consent_records SET "revokedAt" = now()
+         WHERE id = $1 AND "userId" = $2 AND "revokedAt" IS NULL
+         RETURNING id, purpose::text AS purpose`,
         [id, userId],
       );
-      return (result.rowCount ?? 0) > 0;
+      const revoked = target.rows[0];
+      if (revoked === undefined) {
+        await client.query("ROLLBACK");
+        return false;
+      }
+
+      if (revoked.purpose === "GEOLOCATION") {
+        await client.query(
+          `UPDATE consent_records SET "revokedAt" = now()
+           WHERE "userId" = $1
+             AND purpose = 'GEOLOCATION'
+             AND id <> $2
+             AND "revokedAt" IS NULL`,
+          [userId, id],
+        );
+        await this.handleGeolocationRevocationInTx(client, {
+          userId,
+          actorUserId: userId,
+          actorKind: "COURIER",
+          source: "consent_revoke",
+          consentId: id,
+        });
+      }
+
+      await client.query("COMMIT");
+      return true;
     } catch (error) {
+      await client.query("ROLLBACK");
       if (pgCode(error) === "22P02") {
         return false;
       }
       throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  private async handleGeolocationRevocationInTx(
+    client: PoolClient,
+    input: {
+      userId: string;
+      actorUserId: string;
+      actorKind: "COURIER" | "ADMIN" | "SYSTEM";
+      source: "consent_revoke" | "dsr_revocation";
+      consentId?: string;
+      dsrId?: string;
+    },
+  ): Promise<void> {
+    // Mismo orden de bloqueo que setAvailability / setCourierSuspension: couriers -> courier_availabilities
+    const courierRes = await client.query<{ id: string }>(
+      `SELECT id FROM couriers WHERE "userId" = $1 FOR UPDATE`,
+      [input.userId],
+    );
+    const courier = courierRes.rows[0];
+    if (courier === undefined) {
+      return;
+    }
+
+    const availabilityRes = await client.query<{ state: string }>(
+      `SELECT state::text AS state
+       FROM courier_availabilities
+       WHERE "courierId" = $1
+       FOR UPDATE`,
+      [courier.id],
+    );
+    const previousAvailabilityState = availabilityRes.rows[0]?.state ?? null;
+
+    const activeOrdersRes = await client.query<{
+      id: string;
+      referenceCode: string;
+      status: string;
+    }>(
+      `SELECT id, "referenceCode", status::text AS status
+       FROM orders
+       WHERE "assignedCourierId" = $1
+         AND status IN ('ACCEPTED', 'ARRIVING_PICKUP', 'AT_PICKUP', 'PICKED_UP', 'AT_DROPOFF')
+       ORDER BY "updatedAt" DESC`,
+      [courier.id],
+    );
+
+    // Retira ofertas pendientes para que el domiciliario no pueda recibir ni aceptar nuevas asignaciones.
+    await client.query(
+      `UPDATE dispatch_offers
+       SET status = 'CANCELLED', "respondedAt" = now()
+       WHERE "courierId" = $1 AND status = 'PENDING'`,
+      [courier.id],
+    );
+
+    // Pasa a OFFLINE y limpia la ubicación vigente para impedir nuevos emparejamientos o lecturas de posición.
+    await client.query(
+      `UPDATE courier_availabilities
+       SET state = 'OFFLINE',
+           location = NULL,
+           "recordedAt" = NULL,
+           "accuracyM" = NULL,
+           "consentId" = NULL,
+           "updatedAt" = now()
+       WHERE "courierId" = $1`,
+      [courier.id],
+    );
+
+    const activeOrders = activeOrdersRes.rows;
+    const inService = previousAvailabilityState === "ON_SERVICE" || activeOrders.length > 0;
+    if (!inService) {
+      return;
+    }
+
+    const opsAdminsRes = await client.query<{ userId: string }>(
+      `SELECT "userId"
+       FROM admin_profiles
+       WHERE role IN ('OPERATIONS', 'SUPERADMIN')`,
+    );
+
+    if (activeOrders.length > 0) {
+      for (const order of activeOrders) {
+        const auditDiff = redactDiff({
+          courierId: courier.id,
+          orderId: order.id,
+          referenceCode: order.referenceCode,
+          orderStatus: order.status,
+          previousAvailabilityState,
+          source: input.source,
+          ...(input.consentId !== undefined ? { consentId: input.consentId } : {}),
+          ...(input.dsrId !== undefined ? { dsrId: input.dsrId } : {}),
+        });
+        await client.query(
+          `INSERT INTO audit_logs
+            (id, "actorId", "actorKind", action, "entityType", "entityId", reason, diff, "createdAt")
+           VALUES (
+             gen_random_uuid(), $1, $2::"ActorKind", $3, 'order', $4, $5, $6::jsonb, now()
+           )`,
+          [
+            input.actorUserId,
+            input.actorKind,
+            GEOLOCATION_REVOKED_IN_SERVICE_AUDIT_ACTION,
+            order.id,
+            GEOLOCATION_REVOKED_IN_SERVICE_REASON,
+            JSON.stringify(auditDiff),
+          ],
+        );
+
+        const outboxPayload = JSON.stringify({
+          courierId: courier.id,
+          orderId: order.id,
+          referenceCode: order.referenceCode,
+          orderStatus: order.status,
+          reason: GEOLOCATION_REVOKED_IN_SERVICE_REASON,
+        });
+        for (const admin of opsAdminsRes.rows) {
+          await client.query(
+            `INSERT INTO notification_outbox (
+               id, "userId", template, payload, status, "attemptCount", "availableAt", "createdAt"
+             ) VALUES (gen_random_uuid(), $1, $2, $3::jsonb, 'PENDING', 0, now(), now())`,
+            [admin.userId, OPERATIONS_GEO_REVOKED_TEMPLATE, outboxPayload],
+          );
+        }
+      }
+      return;
+    }
+
+    const fallbackDiff = redactDiff({
+      courierId: courier.id,
+      orderId: null,
+      referenceCode: null,
+      orderStatus: null,
+      previousAvailabilityState,
+      source: input.source,
+      ...(input.consentId !== undefined ? { consentId: input.consentId } : {}),
+      ...(input.dsrId !== undefined ? { dsrId: input.dsrId } : {}),
+    });
+    await client.query(
+      `INSERT INTO audit_logs
+        (id, "actorId", "actorKind", action, "entityType", "entityId", reason, diff, "createdAt")
+       VALUES (
+         gen_random_uuid(), $1, $2::"ActorKind", $3, 'courier', $4, $5, $6::jsonb, now()
+       )`,
+      [
+        input.actorUserId,
+        input.actorKind,
+        GEOLOCATION_REVOKED_IN_SERVICE_AUDIT_ACTION,
+        courier.id,
+        GEOLOCATION_REVOKED_IN_SERVICE_REASON,
+        JSON.stringify(fallbackDiff),
+      ],
+    );
+    const fallbackPayload = JSON.stringify({
+      courierId: courier.id,
+      orderId: null,
+      referenceCode: null,
+      orderStatus: null,
+      reason: GEOLOCATION_REVOKED_IN_SERVICE_REASON,
+    });
+    for (const admin of opsAdminsRes.rows) {
+      await client.query(
+        `INSERT INTO notification_outbox (
+           id, "userId", template, payload, status, "attemptCount", "availableAt", "createdAt"
+         ) VALUES (gen_random_uuid(), $1, $2, $3::jsonb, 'PENDING', 0, now(), now())`,
+        [admin.userId, OPERATIONS_GEO_REVOKED_TEMPLATE, fallbackPayload],
+      );
     }
   }
 
@@ -565,19 +786,34 @@ export class PrivacyRepository {
 
       if (input.action === "COMPLETE") {
         if (dsr.type === "REVOCATION") {
-          await client.query(
+          const revokedGeo = await client.query(
             `UPDATE consent_records
              SET "revokedAt" = now()
              WHERE "userId" = $1 AND purpose = 'GEOLOCATION' AND "revokedAt" IS NULL`,
             [dsr.userId],
           );
-          await client.query(
-            `UPDATE courier_availabilities
-             SET state = 'OFFLINE', "updatedAt" = now()
-             WHERE "courierId" IN (SELECT id FROM couriers WHERE "userId" = $1)
-               AND state <> 'OFFLINE'`,
-            [dsr.userId],
-          );
+          if ((revokedGeo.rowCount ?? 0) > 0) {
+            await this.handleGeolocationRevocationInTx(client, {
+              userId: dsr.userId,
+              actorUserId: input.actorUserId,
+              actorKind: isPrivacyAdmin ? "ADMIN" : "SYSTEM",
+              source: "dsr_revocation",
+              dsrId: dsr.id,
+            });
+          } else {
+            await client.query(
+              `UPDATE courier_availabilities
+               SET state = 'OFFLINE',
+                   location = NULL,
+                   "recordedAt" = NULL,
+                   "accuracyM" = NULL,
+                   "consentId" = NULL,
+                   "updatedAt" = now()
+               WHERE "courierId" IN (SELECT id FROM couriers WHERE "userId" = $1)
+                 AND state <> 'OFFLINE'`,
+              [dsr.userId],
+            );
+          }
         } else if (dsr.type === "DELETION") {
           const anon = await client.query(
             `UPDATE orders
