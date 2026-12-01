@@ -45,7 +45,8 @@ export function RoleSelector() {
           </span>
           <h2 className="dg-role-choice-title">Soy Cliente</h2>
           <p className="dg-role-choice-desc">
-            Sigue tus pedidos en vivo, calcula tarifas de domicilio y prepara tus próximas órdenes.
+            Pide por WhatsApp a tu restaurante, sigue tu domicilio en vivo y consulta la tarifa
+            estimada.
           </p>
           <span className="dg-role-choice-cta">
             {isRegister ? "Registrarme como Cliente →" : "Ingresar como Cliente →"}

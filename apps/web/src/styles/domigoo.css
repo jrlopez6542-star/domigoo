@@ -828,14 +828,17 @@ button,
 .dg-inline-link {
   display: inline-flex;
   align-items: center;
+  vertical-align: middle;
   min-height: 44px;
   min-width: 44px;
+  max-width: 100%;
   /* #0e7c77 (token) da 4.45:1 sobre #eef1f6; #0f5c58 da 7:1 sobre fondos claros (ORDEN 016) */
   color: #0f5c58;
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
   padding: 10px 4px;
+  overflow-wrap: anywhere;
 }
 
 .dg-inline-link:hover {
@@ -974,53 +977,68 @@ button,
 
 @media (max-width: 767px) {
   .dg-card:has(.dg-auth-form) {
-    padding: 10px 12px;
+    padding: 8px 10px;
   }
 
   .dg-card:has(.dg-auth-form) .dg-tabs {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
 
   .dg-auth-form.dg-stack,
   .dg-auth-form .dg-grid-2 {
-    gap: 4px;
+    gap: 2px;
   }
 
   .dg-auth-form .dg-field {
-    gap: 2px;
-    font-size: 0.84rem;
+    gap: 1px;
+    font-size: 0.76rem;
+    line-height: 1.1;
   }
 
   .dg-auth-form .dg-input {
     min-height: 44px;
-    padding: 8px 12px;
+    height: 44px;
+    padding: 4px 10px;
   }
 
   .dg-auth-form .dg-btn {
     min-height: 44px;
-    padding: 10px 16px;
+    height: 44px;
+    padding: 0 14px;
   }
 
   .dg-auth-form .dg-check-group {
-    gap: 2px;
-    padding: 6px 8px;
+    gap: 1px;
+    padding: 2px 6px;
   }
 
   .dg-auth-form .dg-check-row {
-    font-size: 0.8rem;
-    line-height: 1.22;
+    font-size: 0.72rem;
+    line-height: 1.12;
     gap: 6px;
-    padding: 1px 0;
+    padding: 0;
+  }
+
+  .dg-auth-form .dg-check-row > span {
+    min-width: 0;
+    flex: 1;
   }
 
   .dg-auth-form .dg-check-row .dg-muted {
-    font-size: 0.75rem;
+    font-size: 0.69rem;
   }
 
   .dg-auth-form .dg-inline-link {
-    display: inline;
-    padding: 15px 0;
-    line-height: 1.3;
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    min-height: 44px;
+    min-width: 44px;
+    max-width: 100%;
+    padding: 0 2px;
+    margin: 0;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
   }
 }
 

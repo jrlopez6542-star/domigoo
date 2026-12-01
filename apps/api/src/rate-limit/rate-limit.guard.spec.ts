@@ -1,5 +1,10 @@
 import type { Request } from "express";
-import { extractClientIp, resolvePolicy } from "./rate-limit.guard.js";
+import {
+  extractClientIp,
+  normalizeRateLimitPath,
+  RateLimitGuard,
+  resolvePolicy,
+} from "./rate-limit.guard.js";
 
 function mockRequest(headers: Record<string, string | undefined>, ip = "127.0.0.1"): Request {
   return {
@@ -170,5 +175,48 @@ describe("resolvePolicy", () => {
       "sensitive",
     );
     expect(resolvePolicy("/V1/ORDERS/ord-123/DELIVERY-PIN/", "POST")?.bucket).toBe("sensitive");
+  });
+
+  it("ORDEN 035: todas las variantes de /v1/public/restaurants (barra final, mayúsculas, query, doble barra y HEAD) caen en la misma llave de bucket", async () => {
+    delete process.env["RATE_LIMIT_PUBLIC_DIRECTORY_MAX"];
+    const consumedKeys: string[] = [];
+    const guard = new RateLimitGuard({
+      consume: (key: string) => {
+        consumedKeys.push(key);
+        return Promise.resolve({ allowed: true, retryAfterSeconds: 0 });
+      },
+    } as never);
+
+    const variants: Array<{ path: string; method: string }> = [
+      { path: "/v1/public/restaurants", method: "GET" },
+      { path: "/v1/public/restaurants/", method: "GET" },
+      { path: "/V1/Public/Restaurants", method: "GET" },
+      { path: "/V1/Public/Restaurants/?q=asados&limit=10", method: "GET" },
+      { path: "//v1//public/restaurants/?offset=0", method: "GET" },
+      { path: "/v1/public/restaurants", method: "HEAD" },
+      { path: "/V1/Public/Restaurants/", method: "HEAD" },
+    ];
+
+    for (const variant of variants) {
+      expect(normalizeRateLimitPath(variant.path)).toBe("/v1/public/restaurants");
+      expect(resolvePolicy(variant.path, variant.method)?.bucket).toBe("public_directory");
+      const allowed = await guard.canActivate({
+        getType: () => "http",
+        switchToHttp: () => ({
+          getRequest: () => ({
+            path: variant.path.split("?", 1)[0],
+            url: variant.path,
+            method: variant.method,
+            headers: { "x-forwarded-for": "198.51.100.35" },
+            ip: "127.0.0.1",
+          }),
+          getResponse: () => ({ setHeader: () => undefined }),
+        }),
+      } as never);
+      expect(allowed).toBe(true);
+    }
+
+    expect(consumedKeys).toHaveLength(variants.length);
+    expect(new Set(consumedKeys)).toEqual(new Set(["rl:public_directory:198.51.100.35"]));
   });
 });

@@ -245,7 +245,7 @@ export default function App() {
                 accessibilityLabel="Pedir comida"
                 onPress={() => {
                   setHomeNotice(
-                    "El catálogo de restaurantes está en preparación. Consulta tarifas y tu cuenta desde domigoo-web.vercel.app.",
+                    "Pide por WhatsApp directo a tu restaurante, consulta tarifas y revisa tu cuenta desde domigoo-web.vercel.app.",
                   );
                 }}
               >
