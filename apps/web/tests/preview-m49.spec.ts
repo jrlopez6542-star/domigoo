@@ -32,6 +32,7 @@ test.describe("M49 Preview E2E (3 roles reales contra Vercel Preview)", () => {
     const cliConsents = page.getByTestId("register-consents");
     await cliConsents.locator('input[name="termsAccepted"]').check();
     await cliConsents.locator('input[name="privacyAccepted"]').check();
+    await cliConsents.locator('input[name="internationalTransmissionAccepted"]').check();
     await page.getByRole("button", { name: "Crear cuenta" }).click();
     await expect(page.getByTestId("cliente-home-screen")).toBeVisible({ timeout: 25_000 });
 
@@ -51,6 +52,7 @@ test.describe("M49 Preview E2E (3 roles reales contra Vercel Preview)", () => {
     const restConsents = page.getByTestId("register-consents");
     await restConsents.locator('input[name="termsAccepted"]').check();
     await restConsents.locator('input[name="privacyAccepted"]').check();
+    await restConsents.locator('input[name="internationalTransmissionAccepted"]').check();
     await page.getByRole("button", { name: "Crear cuenta" }).click();
     await expect(page.getByTestId("restaurante-home-screen")).toBeVisible({ timeout: 25_000 });
 
@@ -75,6 +77,7 @@ test.describe("M49 Preview E2E (3 roles reales contra Vercel Preview)", () => {
     const courConsents = page.getByTestId("register-consents");
     await courConsents.locator('input[name="termsAccepted"]').check();
     await courConsents.locator('input[name="privacyAccepted"]').check();
+    await courConsents.locator('input[name="internationalTransmissionAccepted"]').check();
     await courConsents.locator('input[name="sensitiveDataAccepted"]').check();
     await page.getByRole("button", { name: "Crear cuenta" }).click();
     await expect(page.getByTestId("domiciliario-home-screen")).toBeVisible({ timeout: 25_000 });

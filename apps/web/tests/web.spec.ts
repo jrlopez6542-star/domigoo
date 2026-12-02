@@ -500,6 +500,8 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
       const consents = page.getByTestId("register-consents");
       await consents.locator('input[name="termsAccepted"]').check();
       await consents.locator('input[name="privacyAccepted"]').check();
+      // ORDEN 044 (L4-B): la transmisión internacional es una casilla propia y obligatoria.
+      await consents.locator('input[name="internationalTransmissionAccepted"]').check();
       if (item.courier) {
         await consents.locator('input[name="sensitiveDataAccepted"]').check();
       }
