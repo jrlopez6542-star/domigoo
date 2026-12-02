@@ -137,6 +137,8 @@ La base no puede expresarlos todos. Los módulos los comprueban y las pruebas de
 8. Ningún adaptador de push recibe PIN, documento, dirección completa ni teléfono.
 9. Publicar un pedido exige `customerDataDeclaration: true` del restaurante y deja la fila de `order_customer_data_declarations` en la misma transacción (ORDEN 041).
 10. El directorio público solo muestra `branches.publicPhone` con autorización activa para ese número en `branch_public_phone_authorizations` (ORDEN 042).
+11. La matriz de retención (`apps/api/src/retention/retention-matrix.ts`, ORDEN 046) es dato: todos sus plazos son PROPUESTAS. El cron vigente sigue purgando pings GPS y accesos al seguimiento a 90 días (`currentEnforcedDays`); la purga de la matriz corre en simulación por defecto, solo contra bases locales, y nunca borra auditoría ni consentimientos.
+12. `GET /v1/couriers/assignment-policy` (ORDEN 049) expone solo los parámetros de la política operativa `PUBLISHED`; si no hay, responde `{ "published": false }`.
 
 ## 4. Estados
 

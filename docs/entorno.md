@@ -68,3 +68,19 @@ M01 puede completarse solo con Node. M02 y M04 necesitan Docker. Las misiones de
 El preview de la API en Vercel está descrito en [preview-vercel.md](preview-vercel.md). No es el entorno de CI ni el de producción.
 
 Para arrancar la API fuera de las pruebas hacen falta `PIN_PEPPER` y `DATA_ENCRYPTION_KEY`, cada una con 32 bytes en base64 (`openssl rand -base64 32`). No se commitean. Las pruebas generan las suyas al vuelo.
+
+## Variables de la web para el seguimiento público (ORDEN 045, L4-C)
+
+Solo las lee el servidor de `apps/web` (página `/tracking/[token]`). No son secretas, pero **no se crean en Vercel sin autorización expresa del propietario**. Si faltan o no tienen el formato esperado, la línea correspondiente se omite y no se muestra ningún marcador.
+
+| Variable | Finalidad | Ámbito | Formato esperado |
+| --- | --- | --- | --- |
+| `LEGAL_RESPONSIBLE_NAME` | Nombre del responsable del tratamiento, tal como se publique | Web, servidor, cualquier entorno | Texto plano de 3 a 120 caracteres, sin saltos de línea ni `<` `>` |
+| `LEGAL_CONTACT_EMAIL` | Correo para consultas, reclamos y pedir los datos del restaurante | Web, servidor, cualquier entorno | `usuario@dominio` |
+| `LEGAL_CONTACT_PHONE` | Teléfono o WhatsApp de contacto | Web, servidor, cualquier entorno | E.164, por ejemplo `+57` seguido del número; se ignoran espacios y guiones |
+
+Las pruebas usan valores ficticios (`example.invalid`, `+573000000000`).
+
+## Comando de retención (ORDEN 046, L4-C)
+
+`pnpm --filter @domigoo/api retention:dry-run` imprime un informe JSON con conteos por categoría de la matriz `apps/api/src/retention/retention-matrix.ts`. No usa variables nuevas: lee `DATABASE_URL` y se niega a correr si `DATABASE_URL` no apunta a un host local (`127.0.0.1`, `localhost`, `::1`), si `VERCEL` o `VERCEL_ENV` están definidas o si `NODE_ENV=production`. El modo destructivo exige `-- --execute --confirm-database=<nombre exacto de la base local>` y solo aplica las categorías con purga implementada (pings GPS, accesos al seguimiento y anonimización de datos del cliente en pedidos cerrados). Los plazos son propuestas, no plazos legales aprobados. No hay cron ni tarea de Vercel que lo invoque.
