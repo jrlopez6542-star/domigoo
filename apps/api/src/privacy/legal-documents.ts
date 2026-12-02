@@ -84,7 +84,7 @@ export const PRIVACY_PURPOSE_MATRIX: readonly PrivacyPurposeMatrixRow[] = [
       "Correo electrónico y/o número celular E.164, contraseña con hash criptográfico, sesiones y estado de cuenta.",
     requirement: "OBLIGATORIA",
     legalBasis:
-      "Autorización previa, expresa e informada para tratamiento de datos de cuenta conforme a Ley 1581 de 2012 (PENDIENTE revisión jurídica).",
+      "Autorización previa, expresa e informada para tratamiento de datos de cuenta (PENDIENTE revisión jurídica).",
     controllerAndRecipients:
       "Responsable: DOMIGOO. Destinatarios: infraestructura de autenticación, soporte y seguridad/habeas data.",
     evidenceRetained:
@@ -110,7 +110,7 @@ export const PRIVACY_PURPOSE_MATRIX: readonly PrivacyPurposeMatrixRow[] = [
       "Documento de identidad, licencia de conducción, SOAT, revisión tecnomecánica y fotografías de perfil/vehículo del domiciliario.",
     requirement: "OBLIGATORIA",
     legalBasis:
-      "Autorización expresa para tratamiento de datos de verificación y datos sensibles/biométricos de domiciliarios (PENDIENTE revisión jurídica).",
+      "Autorización expresa para tratamiento de documentos de verificación de domiciliarios; la calificación de la foto de perfil como dato sensible depende de si se trata con medios que permitan identificación unívoca (PENDIENTE revisión jurídica).",
     controllerAndRecipients:
       "Responsable: DOMIGOO. Destinatarios: revisores autorizados (REVIEWER/SUPERADMIN) y almacenamiento privado de objetos.",
     evidenceRetained:

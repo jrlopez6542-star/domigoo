@@ -742,8 +742,8 @@ export function ClientCuentaScreen() {
 
         <div className="dg-stack" style={{ marginTop: "12px" }}>
           <div className="dg-alert dg-alert--soon" style={{ marginBottom: 0 }}>
-            Tus consentimientos de Términos y Tratamiento de Datos quedaron registrados al momento
-            de crear tu cuenta conforme a la Ley 1581 de 2012.
+            Tus aceptaciones quedaron registradas con la versión del documento y la fecha. Puedes
+            consultarlas o pedir cambios en esta sección.
           </div>
           <div className="dg-btn-row">
             <Link href="/legal/terminos" className="dg-btn dg-btn--secondary">

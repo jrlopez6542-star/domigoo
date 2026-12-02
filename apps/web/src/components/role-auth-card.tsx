@@ -152,7 +152,7 @@ export function RoleAuthCard({
       }
       if (accountRole === "COURIER" && !sensitiveDataAccepted) {
         setErrorMessage(
-          "Para registrarte como domiciliario debes autorizar el tratamiento de datos sensibles.",
+          "Para registrarte como domiciliario debes autorizar el tratamiento de tus documentos de verificación.",
         );
         return;
       }
@@ -435,8 +435,8 @@ export function RoleAuthCard({
                       }}
                     />
                     <span>
-                      Autorizo el tratamiento de datos sensibles para verificación de domiciliarios
-                      según los{" "}
+                      Autorizo el tratamiento de mis documentos de verificación para la verificación
+                      de domiciliarios según los{" "}
                       <Link href="/legal/domiciliarios" className="dg-inline-link">
                         Términos de Domiciliarios
                       </Link>

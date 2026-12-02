@@ -16,7 +16,7 @@ export type RegistrationDocumentsMap = Partial<Record<RegistrationDocumentKind, 
 export const LEGAL_DOCUMENT_LABELS: Readonly<Record<string, string>> = {
   TERMS: "Términos y Condiciones",
   PRIVACY_NOTICE: "Autorización de Tratamiento de Datos Personales",
-  DOCUMENT_PROCESSING: "Tratamiento de datos sensibles",
+  DOCUMENT_PROCESSING: "Tratamiento de documentos de verificación",
   GEOLOCATION_CONSENT: "Consentimiento de geolocalización",
 };
 

@@ -326,7 +326,7 @@ export function parseRegistrationInput(body: unknown): RegistrationInput {
   if (role === "COURIER" && !sensitiveDataAccepted) {
     throw new AuthError(
       422,
-      "Los domiciliarios deben autorizar el tratamiento de datos sensibles para verificar su identidad",
+      "Los domiciliarios deben autorizar el tratamiento de sus documentos de verificación para verificar su identidad",
     );
   }
 
