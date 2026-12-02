@@ -2,6 +2,14 @@ import type { Metadata } from "next";
 import { TrackingRefreshButton } from "@/components/tracking-refresh-button";
 import { getWebServerConfig } from "@/lib/env";
 import { orderStatusLabel } from "@/lib/order-status";
+import {
+  hasContactChannel,
+  isPrivacyNoticePublished,
+  PRIVACY_NOTICE_ROUTE,
+  readProviderIdentity,
+  SIC_URL,
+  TRACKING_NOTICE_TEXT,
+} from "@/lib/tracking-notices";
 
 export const dynamic = "force-dynamic";
 
@@ -51,10 +59,136 @@ async function fetchTracking(token: string): Promise<TrackingPayload | null> {
   }
 }
 
+// ORDEN 045/041: el enlace a la política solo se muestra si hay un PRIVACY_NOTICE vigente.
+// Ante cualquier error se omite (nunca se enlaza un borrador).
+async function fetchPrivacyNoticePublished(): Promise<boolean> {
+  const { upstream } = getWebServerConfig();
+  if (!upstream.ok) {
+    return false;
+  }
+  try {
+    const res = await fetch(`${upstream.apiBaseUrl}/v1/legal-documents/current`, {
+      cache: "no-store",
+      headers: { accept: "application/json", ...upstream.headers },
+    });
+    if (!res.ok) {
+      return false;
+    }
+    const data = (await res.json()) as { documents?: unknown };
+    return isPrivacyNoticePublished(data.documents);
+  } catch {
+    return false;
+  }
+}
+
+const linkTargetStyle = {
+  display: "inline-flex",
+  alignItems: "center",
+  minHeight: "44px",
+  fontWeight: 600,
+  color: "var(--domigoo-indigo, #29243e)",
+  textUnderlineOffset: "3px",
+} as const;
+
+function TrackingLegalNotices({
+  restaurantName,
+  privacyPublished,
+}: {
+  restaurantName: string;
+  privacyPublished: boolean;
+}) {
+  const identity = readProviderIdentity();
+  const contact = hasContactChannel(identity);
+  return (
+    <section
+      data-testid="tracking-legal-notices"
+      aria-labelledby="tracking-legal-title"
+      style={{
+        marginTop: "1.5rem",
+        paddingTop: "1rem",
+        borderTop: "1px solid #e2e8f0",
+        color: "#334155",
+        fontSize: "0.9rem",
+        lineHeight: 1.5,
+        overflowWrap: "anywhere",
+      }}
+    >
+      <h2 id="tracking-legal-title" style={{ fontSize: "1.05rem", margin: "0 0 0.5rem" }}>
+        Quién presta cada servicio
+      </h2>
+      <p data-testid="tracking-provider-intermediary" style={{ margin: "0 0 0.5rem" }}>
+        {TRACKING_NOTICE_TEXT.intermediary}
+      </p>
+      {identity.responsibleName ? (
+        <p data-testid="tracking-provider-responsible" style={{ margin: "0 0 0.25rem" }}>
+          <strong>Responsable de DOMIGOO:</strong> {identity.responsibleName}
+        </p>
+      ) : null}
+      {contact ? (
+        <p data-testid="tracking-provider-contact" style={{ margin: "0 0 0.5rem" }}>
+          <strong>Contacto:</strong>{" "}
+          {identity.contactEmail ? (
+            <a href={`mailto:${identity.contactEmail}`} style={linkTargetStyle}>
+              {identity.contactEmail}
+            </a>
+          ) : null}
+          {identity.contactEmail && identity.contactPhone ? " · " : null}
+          {identity.contactPhone ? (
+            <a href={`tel:${identity.contactPhone}`} style={linkTargetStyle}>
+              {identity.contactPhone}
+            </a>
+          ) : null}
+        </p>
+      ) : null}
+
+      <h3 style={{ fontSize: "0.95rem", margin: "0.75rem 0 0.25rem" }}>
+        Datos del restaurante para reclamos
+      </h3>
+      <p data-testid="tracking-restaurant-claims" style={{ margin: 0 }}>
+        <strong>Restaurante:</strong> {restaurantName}.
+        {contact ? ` ${TRACKING_NOTICE_TEXT.restaurantClaims}` : null}
+      </p>
+
+      <h3 style={{ fontSize: "0.95rem", margin: "0.75rem 0 0.25rem" }}>Tus datos de entrega</h3>
+      <p data-testid="tracking-customer-data-notice" style={{ margin: 0 }}>
+        {TRACKING_NOTICE_TEXT.customerData}
+      </p>
+      {privacyPublished ? (
+        <p style={{ margin: 0 }}>
+          <a
+            href={PRIVACY_NOTICE_ROUTE}
+            data-testid="tracking-privacy-link"
+            style={linkTargetStyle}
+          >
+            Política de tratamiento de datos
+          </a>
+        </p>
+      ) : null}
+
+      <h3 style={{ fontSize: "0.95rem", margin: "0.75rem 0 0.25rem" }}>Protección al consumidor</h3>
+      <p data-testid="tracking-sic-notice" style={{ margin: 0 }}>
+        {TRACKING_NOTICE_TEXT.sic}
+      </p>
+      <p style={{ margin: 0 }}>
+        <a
+          href={SIC_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="tracking-sic-link"
+          style={linkTargetStyle}
+        >
+          www.sic.gov.co
+        </a>
+      </p>
+    </section>
+  );
+}
+
 export default async function TrackingPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const { appName } = getWebServerConfig();
   const tracking = await fetchTracking(token);
+  const privacyPublished = tracking ? await fetchPrivacyNoticePublished() : false;
 
   if (!tracking) {
     return (
@@ -180,6 +314,11 @@ export default async function TrackingPage({ params }: { params: Promise<{ token
           </ol>
         </section>
       ) : null}
+
+      <TrackingLegalNotices
+        restaurantName={tracking.restaurantName}
+        privacyPublished={privacyPublished}
+      />
     </main>
   );
 }

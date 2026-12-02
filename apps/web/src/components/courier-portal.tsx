@@ -13,6 +13,11 @@ import {
 } from "react";
 import { Bike, Home, MapPin, ShieldCheck, UserCheck } from "lucide-react";
 import { callProxy } from "@/lib/api-client";
+import {
+  assignmentExplanation,
+  readAssignmentPolicy,
+  type AssignmentPolicy,
+} from "@/lib/assignment-transparency";
 import { orderStatusLabel } from "@/lib/order-status";
 import { courierStatusLabel, pickActiveCourierOrder } from "@/lib/portal-helpers";
 import {
@@ -744,6 +749,81 @@ function CourierAvailableOffersSection() {
   );
 }
 
+// ORDEN 049 (L4-C): transparencia de asignación para el domiciliario. Solo describe los
+// criterios que ya usa el código; los valores salen de la política operativa publicada.
+function CourierAssignmentInfoSection() {
+  const { sessionUser } = useCourierPortal();
+  const [policy, setPolicy] = useState<AssignmentPolicy>({ published: false });
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!sessionUser) {
+      return;
+    }
+    let active = true;
+    callProxy<unknown>("couriers/assignment-policy", "GET")
+      .then((data) => {
+        if (active) {
+          setPolicy(readAssignmentPolicy(data));
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setPolicy({ published: false });
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoaded(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [sessionUser]);
+
+  const sections = assignmentExplanation(policy);
+
+  return (
+    <section
+      className="dg-card"
+      aria-labelledby="courier-assignment-title"
+      data-testid="courier-assignment-info"
+    >
+      <h2 id="courier-assignment-title" style={{ marginBottom: "6px" }}>
+        Cómo se asignan las ofertas
+      </h2>
+      <p className="dg-muted" style={{ margin: "0 0 10px" }}>
+        Estas son las reglas que usa hoy DOMIGOO para mostrarte ofertas. No hay otras.
+      </p>
+      {loaded && !policy.published ? (
+        <div
+          className="dg-alert dg-alert--info"
+          data-testid="courier-assignment-no-policy"
+          style={{ marginBottom: "10px" }}
+        >
+          Todavía no hay una política operativa publicada. Sin ella no se publican ofertas.
+        </div>
+      ) : null}
+      <details className="dg-details" data-testid="courier-assignment-details">
+        <summary data-testid="courier-assignment-toggle">Ver criterios de asignación</summary>
+        <div className="dg-stack" style={{ gap: "12px" }}>
+          {sections.map((section) => (
+            <div key={section.title}>
+              <h3 style={{ margin: "0 0 6px", fontSize: "0.98rem" }}>{section.title}</h3>
+              <ul style={{ margin: 0, paddingLeft: "1.2rem", display: "grid", gap: "4px" }}>
+                {section.items.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </details>
+    </section>
+  );
+}
+
 export function CourierHomeScreen() {
   const { availability, courierId, courierStatus, firstName, lastName, orderView } =
     useCourierPortal();
@@ -782,6 +862,8 @@ export function CourierHomeScreen() {
       </div>
 
       <CourierAvailableOffersSection />
+
+      <CourierAssignmentInfoSection />
 
       <div className="dg-grid-2">
         <Link href="/domiciliario/perfil" className="dg-card" style={{ textDecoration: "none" }}>
