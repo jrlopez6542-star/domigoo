@@ -9,7 +9,11 @@ import {
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { IdentityService } from "../identity/identity.service.js";
-import { readHeaders, type AuthenticatedRequest } from "../identity/session.guard.js";
+import {
+  passwordChangeRequiredException,
+  readHeaders,
+  type AuthenticatedRequest,
+} from "../identity/session.guard.js";
 import { RestaurantRepository, type VisibleRestaurant } from "./restaurant.repository.js";
 
 export const ALLOW_ONBOARDING_RESTAURANT_KEY = "allowOnboardingRestaurant";
@@ -35,6 +39,9 @@ export class RestaurantMemberGuard implements CanActivate {
     const auth = await this.identity.authenticate(readHeaders(request));
     if (auth === null) {
       throw new UnauthorizedException();
+    }
+    if (auth.mustChangePassword) {
+      throw passwordChangeRequiredException();
     }
     request.auth = auth;
     const restaurantId = request.params["id"];

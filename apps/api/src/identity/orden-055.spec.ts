@@ -4,6 +4,7 @@ import type { Response } from "express";
 import type { AuditRecorder } from "../audit/audit.service.js";
 import type { Database } from "../database.js";
 import type { RateLimitService } from "../rate-limit/rate-limit.service.js";
+import { RestaurantMemberGuard, type RestaurantRequest } from "../restaurants/restaurant.guard.js";
 import type { RestaurantRepository } from "../restaurants/restaurant.repository.js";
 import { AdminController } from "./admin.controller.js";
 import { AdminGuard, PlatformRolesGuard, type AdminRequest } from "./admin.guard.js";
@@ -189,6 +190,73 @@ describe("ORDEN 055 — Restablecimiento admin, cambio obligatorio y sin fuga de
       status: 403,
       response: { code: PASSWORD_CHANGE_REQUIRED_CODE },
     });
+  });
+
+  it("RestaurantMemberGuard bloquea con 403 PASSWORD_CHANGE_REQUIRED sin consultar restaurantes cuando mustChangePassword es true y permite cuando es false", async () => {
+    const restaurantId = "55555555-5555-4555-8555-555555555555";
+    let findForMemberCalls = 0;
+    const restaurants = {
+      findForMember: () => {
+        findForMemberCalls += 1;
+        return Promise.resolve({ id: restaurantId, tradeName: "Local 055b" });
+      },
+    } as unknown as RestaurantRepository;
+    const reflector = new Reflector();
+    const handler = (): void => undefined;
+
+    const blockedRequest = {
+      headers: { authorization: "Bearer tok-forced" },
+      params: { id: restaurantId },
+    } as unknown as RestaurantRequest;
+    const blockedCtx = {
+      getClass: () => AdminController,
+      getHandler: () => handler,
+      switchToHttp: () => ({
+        getRequest: () => blockedRequest,
+      }),
+    } as unknown as ExecutionContext;
+    const forcedIdentity = {
+      authenticate: () =>
+        Promise.resolve({ userId: "owner-1", sessionId: "s-1", mustChangePassword: true }),
+    } as unknown as IdentityService;
+
+    const blockedGuard = new RestaurantMemberGuard(forcedIdentity, restaurants, reflector);
+    await expect(blockedGuard.canActivate(blockedCtx)).rejects.toMatchObject({
+      status: 403,
+      response: {
+        code: PASSWORD_CHANGE_REQUIRED_CODE,
+        message: PASSWORD_CHANGE_REQUIRED_MESSAGE,
+      },
+    });
+    expect(findForMemberCalls).toBe(0);
+    expect(blockedRequest.auth).toBeUndefined();
+    expect(blockedRequest.restaurant).toBeUndefined();
+
+    const allowedRequest = {
+      headers: { authorization: "Bearer tok-ok" },
+      params: { id: restaurantId },
+    } as unknown as RestaurantRequest;
+    const allowedCtx = {
+      getClass: () => AdminController,
+      getHandler: () => handler,
+      switchToHttp: () => ({
+        getRequest: () => allowedRequest,
+      }),
+    } as unknown as ExecutionContext;
+    const okIdentity = {
+      authenticate: () =>
+        Promise.resolve({ userId: "owner-1", sessionId: "s-2", mustChangePassword: false }),
+    } as unknown as IdentityService;
+
+    const allowedGuard = new RestaurantMemberGuard(okIdentity, restaurants, reflector);
+    await expect(allowedGuard.canActivate(allowedCtx)).resolves.toBe(true);
+    expect(findForMemberCalls).toBe(1);
+    expect(allowedRequest.auth).toEqual({
+      userId: "owner-1",
+      sessionId: "s-2",
+      mustChangePassword: false,
+    });
+    expect(allowedRequest.restaurant).toEqual({ id: restaurantId, tradeName: "Local 055b" });
   });
 
   it("ni el logger ni la auditoría reciben jamás la contraseña temporal ni la nueva contraseña en claro", async () => {

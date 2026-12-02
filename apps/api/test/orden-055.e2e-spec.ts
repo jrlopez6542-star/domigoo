@@ -161,6 +161,29 @@ describe("ORDEN 055 — Restablecimiento por SUPERADMIN y cambio obligatorio de 
         .expect(422);
       expect(record(selfReset.body)["message"]).toBe("Usa Cambiar contraseña");
 
+      // Crear restaurante cuyo dueño es targetUser antes del restablecimiento (para cubrir RestaurantMemberGuard)
+      const createRestaurantRes = await request(server())
+        .post("/v1/restaurants")
+        .set("Authorization", `Bearer ${targetUser.token}`)
+        .send({
+          legalName: "Razon Social 055",
+          tradeName: "Restaurante 055",
+          nit: "900000551",
+          email: "contacto-055@example.invalid",
+          phoneE164: "+573001110551",
+          establishmentName: "Sede 055",
+          branchName: "Principal",
+          addressLine: "Calle 10 # 4-20",
+          longitude: -73.9132,
+          latitude: 4.9655,
+        })
+        .expect(201);
+      const restaurantId = String(record(createRestaurantRes.body)["id"]);
+      await request(server())
+        .get(`/v1/restaurants/${restaurantId}`)
+        .set("Authorization", `Bearer ${targetUser.token}`)
+        .expect(200);
+
       // 2. SUPERADMIN restablece contraseña de targetUser
       const resetRes = await request(server())
         .post("/v1/admin/users/reset-password")
@@ -231,7 +254,7 @@ describe("ORDEN 055 — Restablecimiento por SUPERADMIN y cambio obligatorio de 
         .expect(200);
       const session2Token = String(record(login2.body)["token"]);
 
-      // Mientras mustChangePassword = true: GET /v1/auth/me permitido, rutas protegidas devuelven 403 PASSWORD_CHANGE_REQUIRED
+      // Mientras mustChangePassword = true: GET /v1/auth/me permitido, rutas protegidas (SessionGuard y RestaurantMemberGuard) devuelven 403 PASSWORD_CHANGE_REQUIRED
       const meForced = await request(server())
         .get("/v1/auth/me")
         .set("Authorization", `Bearer ${session1Token}`)
@@ -243,6 +266,15 @@ describe("ORDEN 055 — Restablecimiento por SUPERADMIN y cambio obligatorio de 
         .set("Authorization", `Bearer ${session1Token}`)
         .expect(403);
       expect(record(blockedProtected.body)).toMatchObject({
+        code: PASSWORD_CHANGE_REQUIRED_CODE,
+        message: "Debes cambiar tu contraseña",
+      });
+
+      const blockedRestaurant = await request(server())
+        .get(`/v1/restaurants/${restaurantId}`)
+        .set("Authorization", `Bearer ${session1Token}`)
+        .expect(403);
+      expect(record(blockedRestaurant.body)).toMatchObject({
         code: PASSWORD_CHANGE_REQUIRED_CODE,
         message: "Debes cambiar tu contraseña",
       });
@@ -274,7 +306,7 @@ describe("ORDEN 055 — Restablecimiento por SUPERADMIN y cambio obligatorio de 
       expect(changeRes.headers["cache-control"]).toBe("no-store");
       expect(changeRes.body).toEqual({ ok: true, mustChangePassword: false });
 
-      // Sesión 1 sigue válida y ya no está bloqueada por PASSWORD_CHANGE_REQUIRED (403 sin membresía, no PASSWORD_CHANGE_REQUIRED)
+      // Sesión 1 sigue válida y ya accede tanto a rutas SessionGuard como a RestaurantMemberGuard (200)
       const meAfter = await request(server())
         .get("/v1/auth/me")
         .set("Authorization", `Bearer ${session1Token}`)
@@ -284,8 +316,17 @@ describe("ORDEN 055 — Restablecimiento por SUPERADMIN y cambio obligatorio de 
       const branchesAfter = await request(server())
         .get("/v1/branches/mine")
         .set("Authorization", `Bearer ${session1Token}`)
-        .expect(403);
-      expect(record(branchesAfter.body)["code"]).not.toBe(PASSWORD_CHANGE_REQUIRED_CODE);
+        .expect(200);
+      expect(Array.isArray(record(branchesAfter.body)["branches"])).toBe(true);
+
+      const restaurantAfter = await request(server())
+        .get(`/v1/restaurants/${restaurantId}`)
+        .set("Authorization", `Bearer ${session1Token}`)
+        .expect(200);
+      expect(record(restaurantAfter.body)).toMatchObject({
+        id: restaurantId,
+        tradeName: "Restaurante 055",
+      });
 
       // Sesión 2 fue revocada
       await request(server())
@@ -345,5 +386,5 @@ describe("ORDEN 055 — Restablecimiento por SUPERADMIN y cambio obligatorio de 
     } finally {
       await db.end();
     }
-  });
+  }, 240_000);
 });
