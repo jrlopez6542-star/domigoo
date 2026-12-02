@@ -1434,7 +1434,7 @@ button,
 .dg-legal-nav-link {
   color: #0f5c58;
   text-decoration: underline;
-  min-height: 36px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
 }
