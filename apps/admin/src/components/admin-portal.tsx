@@ -6,6 +6,7 @@ import {
   ADMIN_SECTION_META,
   adminRoleLabel,
   canAccessSection,
+  canCancelAdminOrders,
   canLoadAdminStats,
   dsrActionLabel,
   dsrStatusLabel,
@@ -19,11 +20,15 @@ import {
   type DataSubjectRequestAction,
 } from "@/lib/admin-roles";
 import {
+  ADMIN_ORDER_CANCEL_REASON_MAX,
+  buildAdminCancelOrderPayload,
   buildAdminLoginPayload,
   buildVerificationDecisionPayload,
   formatAdminSessionLabel,
   formatBogotaDateTime,
   formatVerificationLastDecisionReason,
+  isAdminCancellableOrderStatus,
+  normalizeAdminOrderId,
   type AdminSessionIdentity,
   type VerificationCaseLastDecision,
   type VerificationOutcome,
@@ -47,6 +52,12 @@ type AdminStats = {
   eligibleCouriers: number;
   medianAcceptSeconds: number | null;
   openIncidents: number;
+};
+
+type AdminOrderLookup = {
+  id: string;
+  referenceCode: string;
+  status: string;
 };
 
 type DataSubjectRequestItem = {
@@ -127,6 +138,12 @@ export function AdminPortal({
 
   // 4. Estadísticas (SUPERADMIN, OPERATIONS)
   const [stats, setStats] = useState<AdminStats | null>(null);
+
+  // 4b. Cancelación administrativa de pedidos (SUPERADMIN, OPERATIONS)
+  const [cancelOrderId, setCancelOrderId] = useState("");
+  const [cancelOrder, setCancelOrder] = useState<AdminOrderLookup | null>(null);
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
 
   // 5. Privacidad / Habeas data (SUPERADMIN, SECURITY)
   const [dsrList, setDsrList] = useState<DataSubjectRequestItem[]>([]);
@@ -287,6 +304,8 @@ export function AdminPortal({
       setCases([]);
       setCaseId("");
       setStats(null);
+      setCancelOrderId("");
+      resetOrderCancel();
       setDsrList([]);
       setDsrId("");
       setStatusMessage("Sesión administrativa cerrada.");
@@ -434,6 +453,193 @@ export function AdminPortal({
     }
   }
 
+  function resetOrderCancel() {
+    setCancelOrder(null);
+    setCancelConfirmOpen(false);
+    setCancelReason("");
+  }
+
+  async function handleLookupOrder(e: FormEvent) {
+    e.preventDefault();
+    setErrorMessage("");
+    setStatusMessage("");
+    resetOrderCancel();
+    if (!canCancelAdminOrders(adminRole)) {
+      return;
+    }
+    const orderId = normalizeAdminOrderId(cancelOrderId);
+    if (orderId === null) {
+      setErrorMessage("Escribe un identificador de pedido válido.");
+      return;
+    }
+    setLoadingAction("order-lookup");
+    try {
+      const data = await callProxy<AdminOrderLookup>(
+        `admin/orders/${encodeURIComponent(orderId)}`,
+        "GET",
+      );
+      setCancelOrder({ id: data.id, referenceCode: data.referenceCode, status: data.status });
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "No se pudo consultar el pedido.");
+    } finally {
+      setLoadingAction(null);
+    }
+  }
+
+  async function handleConfirmOrderCancel(e: FormEvent) {
+    e.preventDefault();
+    setErrorMessage("");
+    setStatusMessage("");
+    if (cancelOrder === null || !canCancelAdminOrders(adminRole)) {
+      return;
+    }
+    const payload = buildAdminCancelOrderPayload(cancelReason);
+    if (payload === null) {
+      setErrorMessage(
+        `El motivo de cancelación es obligatorio (máximo ${String(ADMIN_ORDER_CANCEL_REASON_MAX)} caracteres).`,
+      );
+      return;
+    }
+    setLoadingAction("order-cancel");
+    try {
+      const res = await callProxy<{ status: string }>(
+        `admin/orders/${encodeURIComponent(cancelOrder.id)}/cancel`,
+        "POST",
+        payload,
+      );
+      setCancelOrder({ ...cancelOrder, status: res.status });
+      setCancelConfirmOpen(false);
+      setCancelReason("");
+      setStatusMessage(
+        `Pedido ${cancelOrder.referenceCode} actualizado: ${orderStatusLabel(res.status)}`,
+      );
+      if (stats !== null) {
+        await handleLoadStats();
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "No se pudo cancelar el pedido.");
+    } finally {
+      setLoadingAction(null);
+    }
+  }
+
+  function renderOrderCancel() {
+    if (!canCancelAdminOrders(adminRole)) {
+      return null;
+    }
+    const cancellable = cancelOrder !== null && isAdminCancellableOrderStatus(cancelOrder.status);
+    return (
+      <div data-testid="admin-order-cancel" style={{ marginTop: "18px" }}>
+        <h3 style={{ margin: "0 0 8px", fontSize: "0.95rem" }}>Cancelar un pedido</h3>
+        <form
+          className="adm-form"
+          onSubmit={(e) => {
+            void handleLookupOrder(e);
+          }}
+        >
+          <label className="adm-field">
+            Identificador del pedido
+            <input
+              className="adm-input"
+              name="orderId"
+              value={cancelOrderId}
+              onChange={(e) => {
+                setCancelOrderId(e.target.value);
+                resetOrderCancel();
+              }}
+              maxLength={64}
+              autoComplete="off"
+              required
+            />
+          </label>
+          <button
+            type="submit"
+            className="adm-btn"
+            data-testid="admin-order-lookup-btn"
+            disabled={loadingAction !== null}
+          >
+            {loadingAction === "order-lookup" ? "Consultando..." : "Consultar pedido"}
+          </button>
+        </form>
+        {cancelOrder !== null ? (
+          <div
+            className="adm-case-item"
+            data-testid="admin-order-summary"
+            style={{ marginTop: 12 }}
+          >
+            Pedido <strong>{cancelOrder.referenceCode}</strong> — Estado:{" "}
+            <strong>{orderStatusLabel(cancelOrder.status)}</strong>
+            {!cancellable ? (
+              <span data-testid="admin-order-not-cancellable" style={{ display: "block" }}>
+                Este pedido ya no se puede cancelar desde operaciones.
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        {cancellable && !cancelConfirmOpen ? (
+          <button
+            type="button"
+            className="adm-btn adm-btn--danger"
+            data-testid="admin-order-cancel-btn"
+            style={{ marginTop: 12 }}
+            disabled={loadingAction !== null}
+            onClick={() => {
+              setCancelConfirmOpen(true);
+            }}
+          >
+            Cancelar pedido
+          </button>
+        ) : null}
+        {cancellable && cancelConfirmOpen ? (
+          <form
+            className="adm-form"
+            data-testid="admin-order-cancel-confirm"
+            style={{ marginTop: 12 }}
+            onSubmit={(e) => {
+              void handleConfirmOrderCancel(e);
+            }}
+          >
+            <label className="adm-field">
+              Motivo de cancelación
+              <input
+                className="adm-input"
+                name="cancelReason"
+                value={cancelReason}
+                onChange={(e) => {
+                  setCancelReason(e.target.value);
+                }}
+                maxLength={ADMIN_ORDER_CANCEL_REASON_MAX}
+                required
+              />
+            </label>
+            <button
+              type="submit"
+              className="adm-btn adm-btn--danger"
+              data-testid="admin-order-confirm-cancel-btn"
+              disabled={
+                loadingAction !== null || buildAdminCancelOrderPayload(cancelReason) === null
+              }
+            >
+              {loadingAction === "order-cancel" ? "Cancelando..." : "Confirmar cancelación"}
+            </button>
+            <button
+              type="button"
+              className="adm-btn"
+              data-testid="admin-order-cancel-back-btn"
+              disabled={loadingAction !== null}
+              onClick={() => {
+                setCancelConfirmOpen(false);
+                setCancelReason("");
+              }}
+            >
+              Volver
+            </button>
+          </form>
+        ) : null}
+      </div>
+    );
+  }
+
   function renderSection(section: AdminSectionId) {
     if (!canAccessSection(adminRole, section)) {
       return null;
@@ -493,6 +699,7 @@ export function AdminPortal({
               </div>
             </div>
           ) : null}
+          {renderOrderCancel()}
         </section>
       );
     }

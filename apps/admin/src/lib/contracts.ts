@@ -123,3 +123,40 @@ export function formatBogotaDateTime(iso: string | null | undefined): string {
     timeZone: "America/Bogota",
   });
 }
+
+export const ADMIN_ORDER_CANCEL_REASON_MAX = 200;
+
+const ADMIN_ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Estados desde los que la API permite CANCELLED_ADMIN (order-machine.ts). La API sigue siendo la
+ * autoridad: si cambia la máquina de estados, un 422 se muestra como mensaje en el panel.
+ */
+export const ADMIN_CANCELLABLE_ORDER_STATUSES: readonly string[] = [
+  "SEEKING_COURIER",
+  "ACCEPTED",
+  "ARRIVING_PICKUP",
+  "AT_PICKUP",
+  "PICKED_UP",
+  "AT_DROPOFF",
+];
+
+export function isAdminCancellableOrderStatus(status: string): boolean {
+  return ADMIN_CANCELLABLE_ORDER_STATUSES.includes(status);
+}
+
+export function normalizeAdminOrderId(raw: string): string | null {
+  const trimmed = raw.trim();
+  return ADMIN_ORDER_ID_PATTERN.test(trimmed) ? trimmed : null;
+}
+
+export type AdminCancelOrderPayload = { reason: string };
+
+/** Contrato de POST /v1/admin/orders/:id/cancel: motivo obligatorio, 1 a 200 caracteres. */
+export function buildAdminCancelOrderPayload(reason: string): AdminCancelOrderPayload | null {
+  const trimmed = reason.trim();
+  if (trimmed.length === 0 || trimmed.length > ADMIN_ORDER_CANCEL_REASON_MAX) {
+    return null;
+  }
+  return { reason: trimmed };
+}

@@ -235,6 +235,11 @@ h3 {
   opacity: 0.65;
 }
 
+.adm-btn--danger,
+.adm-btn--danger:hover {
+  background: var(--dg-error-text);
+}
+
 .adm-alert {
   padding: 12px 14px;
   border-radius: var(--dg-radius-sm);

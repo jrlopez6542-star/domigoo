@@ -84,6 +84,11 @@ export function canLoadAdminStats(role: AdminRole | null | undefined): boolean {
   return role === "SUPERADMIN" || role === "OPERATIONS";
 }
 
+/** Solo SUPERADMIN y OPERATIONS pueden cancelar pedidos (POST /v1/admin/orders/:id/cancel). */
+export function canCancelAdminOrders(role: AdminRole | null | undefined): boolean {
+  return role === "SUPERADMIN" || role === "OPERATIONS";
+}
+
 export function adminRoleLabel(role: AdminRole): string {
   return ROLE_LABELS[role];
 }

@@ -16,6 +16,9 @@ const ALLOWED_PREFIXES = [
   "data-subject-requests",
 ];
 
+// Cancelación administrativa: solo consulta y cancelación de un pedido concreto (no el resto de admin/orders).
+const ADMIN_ORDER_ROUTE = /^admin\/orders\/[A-Za-z0-9_-]{1,64}(\/cancel)?$/;
+
 function hasUnsafeSegment(segment: string): boolean {
   let decoded: string;
   try {
@@ -44,6 +47,9 @@ function isAllowedAdminProxyPath(segments: string[]): boolean {
   }
   const joined = segments.join("/");
   if (ALLOWED_EXACT_ROUTES.has(joined)) {
+    return true;
+  }
+  if (ADMIN_ORDER_ROUTE.test(joined)) {
     return true;
   }
   return ALLOWED_PREFIXES.some((prefix) => joined === prefix || joined.startsWith(`${prefix}/`));
