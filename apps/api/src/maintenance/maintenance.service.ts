@@ -1,6 +1,7 @@
 import { Injectable, Optional } from "@nestjs/common";
 import { Database } from "../database.js";
 import { ExpirationRepository } from "../orders/expiration.repository.js";
+import { currentEnforcedDays } from "../retention/retention-matrix.js";
 
 export type MaintenanceSummary = {
   expiredOrders: number;
@@ -74,11 +75,12 @@ export class MaintenanceService {
       [now],
     );
 
-    // Retención según docs/legal/politica-tratamiento-datos.md:
-    // Recorridos detallados de geolocalización: 90 días (conservando pings ligados a incidentes abiertos).
+    // Retención vigente (comportamiento actual, NO la propuesta de ORDEN 046): el plazo sale
+    // de `currentEnforcedDays` en la matriz de retención (90 días hoy), conservando los pings
+    // ligados a incidentes abiertos. Pasar a 30 días exige autorización del propietario.
     const purgedLocationPings = await this.execCount(
       `DELETE FROM location_pings
-       WHERE "recordedAt" < ($1::timestamptz - interval '90 days')
+       WHERE "recordedAt" < ($1::timestamptz - ($2::int * interval '1 day'))
          AND (
            "orderId" IS NULL
            OR NOT EXISTS (
@@ -87,13 +89,13 @@ export class MaintenanceService {
                AND i.status NOT IN ('RESOLVED', 'DISMISSED')
            )
          )`,
-      [now],
+      [now, currentEnforcedDays("location_pings")],
     );
 
     const purgedTrackingAccesses = await this.execCount(
       `DELETE FROM tracking_accesses
-       WHERE "accessedAt" < ($1::timestamptz - interval '90 days')`,
-      [now],
+       WHERE "accessedAt" < ($1::timestamptz - ($2::int * interval '1 day'))`,
+      [now, currentEnforcedDays("tracking_accesses")],
     );
 
     return {
