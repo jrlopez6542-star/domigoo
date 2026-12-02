@@ -3,6 +3,7 @@ import { AdminModule } from "./admin/admin.module.js";
 import { AuditModule } from "./audit/audit.module.js";
 import { ConfigModule } from "./config/config.module.js";
 import { DatabaseModule } from "./database.module.js";
+import { EmailModule } from "./email/email.module.js";
 import { HealthController } from "./health/health.controller.js";
 import { ReadinessService } from "./health/readiness.service.js";
 import { IdentityModule } from "./identity/identity.module.js";
@@ -25,6 +26,7 @@ import { MaintenanceModule } from "./maintenance/maintenance.module.js";
   imports: [
     ConfigModule,
     DatabaseModule,
+    EmailModule,
     RateLimitModule,
     MaintenanceModule,
     AuditModule,
