@@ -51,6 +51,8 @@ erDiagram
 
 `restaurants` es el suscriptor (razón social, nombre comercial, NIT). `establishments` es el establecimiento de comercio. `branches` es la sucursal que despacha y la que tiene el punto geográfico. Un restaurante de una sola sede se modela con un establecimiento y una sucursal; no hay un atajo de "restaurante con dirección".
 
+`branches.publicPhone` es el WhatsApp público de la sucursal. Desde la ORDEN 042 (L4-B) solo se publica en el directorio si hay una fila activa en `branch_public_phone_authorizations` para ese mismo número (sucursal, número E.164, versión de la declaración, quién y cuándo autorizó, IP, User-Agent y revocación). La tabla solo admite revocar (`revokedAt`/`revokedById` de nulo a valor, por trigger). Quitar el número revoca la autorización. Los números guardados antes de la ORDEN 042 se conservan pero no se publican hasta que el dueño los autorice.
+
 `branch_hours.weekday` sigue ISO-8601: 1 es lunes y 7 es domingo. Varias filas del mismo día son franjas partidas. Los minutos van desde medianoche.
 
 ### Domiciliario
@@ -72,6 +74,10 @@ Un caso recorre el ciclo de la sección 4. `verification_checks` guarda el códi
 `legal_documents` versiona el aviso de privacidad, los términos, el texto de geolocalización y el texto de tratamiento de documentos. El consentimiento apunta a la versión exacta (`contentHash`).
 
 `consent_records` se revoca con `revokedAt`. No se reescribe `grantedAt`.
+
+Desde la ORDEN 044 (L4-B) el registro guarda una fila por finalidad, con casillas separadas: `TERMS_ACCEPTANCE`, `ACCOUNT`, `INTERNATIONAL_TRANSMISSION` (transmisión internacional a Estados Unidos, casilla propia y obligatoria, vinculada a `PRIVACY_NOTICE`), `DOCUMENT_STORAGE` (domiciliarios) y `MARKETING` (opcional, sin marcar).
+
+`order_customer_data_declarations` (ORDEN 041) es la declaración por pedido del restaurante: obtuvo lícitamente los datos del cliente y le avisó por WhatsApp. Una fila por pedido (`orderId` único), escrita en la misma transacción que la publicación, con sucursal, usuario que declara, versión de la declaración, `ORDER_CONTACT_NOTICE` publicado y vigente (o nulo mientras siga en borrador), canal `WHATSAPP`, fecha/hora, IP y User-Agent. Es inmutable (trigger que rechaza `UPDATE`). El restaurante es el responsable de los datos de su cliente.
 
 `data_subject_requests` registra acceso, corrección, supresión, revocatoria y reclamo. El estado operativo no borra por sí solo las filas contables; la misión M37 define qué columnas se anonimizan.
 
@@ -129,6 +135,8 @@ La base no puede expresarlos todos. Los módulos los comprueban y las pruebas de
 6. El monto de la comida no sale en las respuestas del domiciliario ni del tracking.
 7. El teléfono y el nombre del cliente no salen en una oferta todavía `PENDING`.
 8. Ningún adaptador de push recibe PIN, documento, dirección completa ni teléfono.
+9. Publicar un pedido exige `customerDataDeclaration: true` del restaurante y deja la fila de `order_customer_data_declarations` en la misma transacción (ORDEN 041).
+10. El directorio público solo muestra `branches.publicPhone` con autorización activa para ese número en `branch_public_phone_authorizations` (ORDEN 042).
 
 ## 4. Estados
 
