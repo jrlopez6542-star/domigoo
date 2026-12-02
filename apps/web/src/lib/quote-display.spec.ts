@@ -12,12 +12,14 @@ describe("formatQuote y contrato de cotización en /cliente/tarifa (ORDEN 018)",
       deliveryFeeCop: 5500,
     });
     const expectedFee = (5500).toLocaleString("es-CO");
-    expect(text).toBe(`Domicilio estimado: $${expectedFee} COP · Distancia estimada: 1,3 km`);
+    expect(text).toBe(
+      `Tarifa mínima del domicilio: $${expectedFee} COP · Distancia estimada: 1,3 km`,
+    );
     expect(text).toContain("$");
     expect(
       formatQuote({ versionId: "v", zoneCode: null, distanceMeters: 12345, deliveryFeeCop: 12000 }),
     ).toBe(
-      `Domicilio estimado: $${(12000).toLocaleString("es-CO")} COP · Distancia estimada: 12,3 km`,
+      `Tarifa mínima del domicilio: $${(12000).toLocaleString("es-CO")} COP · Distancia estimada: 12,3 km`,
     );
     expect(text).toContain("km");
     expect(text).not.toContain("?");
@@ -30,7 +32,7 @@ describe("formatQuote y contrato de cotización en /cliente/tarifa (ORDEN 018)",
       distanceMeters: 0,
       deliveryFeeCop: 0,
     });
-    expect(text).toBe("Domicilio estimado: $0 COP · Distancia estimada: 0,0 km");
+    expect(text).toBe("Tarifa mínima del domicilio: $0 COP · Distancia estimada: 0,0 km");
     expect(text).not.toContain("?");
   });
 

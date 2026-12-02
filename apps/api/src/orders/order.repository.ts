@@ -38,6 +38,10 @@ export type RestaurantOrderView = {
   status: string;
   foodAmountCop: number;
   deliveryFeeCop: number;
+  /** Valor acordado del domicilio: quién y cuándo lo registró (ORDEN 040). Solo es un registro. */
+  deliveryFeeSetAt: string | null;
+  /** Tarifa mínima publicada que se congeló al publicar (null mientras sea borrador). */
+  minimumDeliveryFeeCop: number | null;
   paymentMethod: string | null;
   customerName: string | null;
   customerPhone: string | null;
@@ -74,7 +78,15 @@ export type MyOrderSummary = {
 
 export type AdminOrderView = RestaurantOrderView & {
   assignedCourierId: string | null;
+  deliveryFeeSetById: string | null;
 };
+
+function isoOrNull(value: Date | string | null): string | null {
+  if (value === null) {
+    return null;
+  }
+  return value instanceof Date ? value.toISOString() : value;
+}
 
 export type OrderViewResult =
   | { kind: "ok"; order: RestaurantOrderView | CourierOrderView | AdminOrderView }
@@ -123,9 +135,10 @@ export class OrderRepository {
         const created = await this.database.pool.query<DraftOrder>(
           `INSERT INTO orders (
              id, "referenceCode", "restaurantId", "branchId", "createdById", status,
-             "foodAmountCop", "deliveryFeeCop", "paymentMethod", "createdAt", "updatedAt"
+             "foodAmountCop", "deliveryFeeCop", "deliveryFeeSetById", "deliveryFeeSetAt",
+             "paymentMethod", "createdAt", "updatedAt"
            ) VALUES (
-             gen_random_uuid(), $1, $2, $3, $4, 'DRAFT', $5, $6, $7::"PaymentMethod", now(), now()
+             gen_random_uuid(), $1, $2, $3, $4, 'DRAFT', $5, $6, $4, now(), $7::"PaymentMethod", now(), now()
            )
            RETURNING id, status::text AS status, "foodAmountCop", "deliveryFeeCop", "paymentMethod"::text AS "paymentMethod"`,
           [
@@ -182,13 +195,17 @@ export class OrderRepository {
       customerPhoneE164: string | null;
       dropoffAddress: string | null;
       pickupPinCiphertext: string | null;
+      deliveryFeeSetById: string | null;
+      deliveryFeeSetAt: Date | string | null;
+      minimumDeliveryFeeCop: number | null;
     }>(
-      `SELECT id, "referenceCode", "restaurantId", status::text AS status,
-              "foodAmountCop", "deliveryFeeCop", "paymentMethod"::text AS "paymentMethod",
-              "assignedCourierId", "customerName", "customerPhoneE164", "dropoffAddress",
-              "pickupPinCiphertext"
-       FROM orders
-       WHERE id = $1`,
+      `SELECT o.id, o."referenceCode", o."restaurantId", o.status::text AS status,
+              o."foodAmountCop", o."deliveryFeeCop", o."paymentMethod"::text AS "paymentMethod",
+              o."assignedCourierId", o."customerName", o."customerPhoneE164", o."dropoffAddress",
+              o."pickupPinCiphertext", o."deliveryFeeSetById", o."deliveryFeeSetAt",
+              (SELECT q."deliveryFeeCop" FROM tariff_quotes q WHERE q."orderId" = o.id) AS "minimumDeliveryFeeCop"
+       FROM orders o
+       WHERE o.id = $1`,
       [id],
     );
     const order = orderResult.rows[0];
@@ -217,6 +234,8 @@ export class OrderRepository {
           status: order.status,
           foodAmountCop: order.foodAmountCop,
           deliveryFeeCop: order.deliveryFeeCop,
+          deliveryFeeSetAt: isoOrNull(order.deliveryFeeSetAt),
+          minimumDeliveryFeeCop: order.minimumDeliveryFeeCop,
           paymentMethod: order.paymentMethod,
           customerName: order.customerName,
           customerPhone: order.customerPhoneE164,
@@ -268,6 +287,9 @@ export class OrderRepository {
         status: order.status,
         foodAmountCop: order.foodAmountCop,
         deliveryFeeCop: order.deliveryFeeCop,
+        deliveryFeeSetAt: isoOrNull(order.deliveryFeeSetAt),
+        deliveryFeeSetById: order.deliveryFeeSetById,
+        minimumDeliveryFeeCop: order.minimumDeliveryFeeCop,
         paymentMethod: order.paymentMethod,
         customerName: order.customerName,
         customerPhone: order.customerPhoneE164,
@@ -297,12 +319,17 @@ export class OrderRepository {
         customerPhoneE164: string | null;
         dropoffAddress: string | null;
         assignedCourierId: string | null;
+        deliveryFeeSetById: string | null;
+        deliveryFeeSetAt: Date | string | null;
+        minimumDeliveryFeeCop: number | null;
       }>(
-        `SELECT id, "referenceCode", status::text AS status,
-                "foodAmountCop", "deliveryFeeCop", "paymentMethod"::text AS "paymentMethod",
-                "customerName", "customerPhoneE164", "dropoffAddress", "assignedCourierId"
-         FROM orders
-         WHERE id = $1`,
+        `SELECT o.id, o."referenceCode", o.status::text AS status,
+                o."foodAmountCop", o."deliveryFeeCop", o."paymentMethod"::text AS "paymentMethod",
+                o."customerName", o."customerPhoneE164", o."dropoffAddress", o."assignedCourierId",
+                o."deliveryFeeSetById", o."deliveryFeeSetAt",
+                (SELECT q."deliveryFeeCop" FROM tariff_quotes q WHERE q."orderId" = o.id) AS "minimumDeliveryFeeCop"
+         FROM orders o
+         WHERE o.id = $1`,
         [id],
       );
     } catch (error) {
@@ -325,6 +352,9 @@ export class OrderRepository {
         status: order.status,
         foodAmountCop: order.foodAmountCop,
         deliveryFeeCop: order.deliveryFeeCop,
+        deliveryFeeSetAt: isoOrNull(order.deliveryFeeSetAt),
+        deliveryFeeSetById: order.deliveryFeeSetById,
+        minimumDeliveryFeeCop: order.minimumDeliveryFeeCop,
         paymentMethod: order.paymentMethod,
         customerName: order.customerName,
         customerPhone: order.customerPhoneE164,

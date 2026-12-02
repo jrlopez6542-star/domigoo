@@ -15,7 +15,12 @@ import { Calculator, Home, MapPin, ShieldCheck, UtensilsCrossed } from "lucide-r
 import { callProxy, extractTrackingToken } from "@/lib/api-client";
 import type { QuotePayload, TariffQuoteResponse } from "@/lib/contracts";
 import { orderStatusLabel } from "@/lib/order-status";
-import { formatQuote, formatQuoteError, QUOTE_UNAVAILABLE_TEXT } from "@/lib/quote-display";
+import {
+  formatQuote,
+  formatQuoteError,
+  QUOTE_MINIMUM_NOTE,
+  QUOTE_UNAVAILABLE_TEXT,
+} from "@/lib/quote-display";
 import {
   clearStoredActiveRole,
   getStoredActiveRole,
@@ -632,7 +637,7 @@ export function ClientTarifaScreen() {
           Calcular tarifa de domicilio
         </h1>
         <p className="dg-muted">
-          Estima el costo de envío en Tocancipá usando tu ubicación actual.
+          Consulta la tarifa mínima del domicilio en Tocancipá usando tu ubicación actual.
         </p>
         <form
           onSubmit={(e) => {
@@ -719,6 +724,15 @@ export function ClientTarifaScreen() {
             style={{ marginTop: "12px" }}
           >
             {quoteText}
+            {quoteText !== QUOTE_UNAVAILABLE_TEXT ? (
+              <p
+                className="dg-muted"
+                style={{ margin: "6px 0 0" }}
+                data-testid="quote-minimum-note"
+              >
+                {QUOTE_MINIMUM_NOTE}
+              </p>
+            ) : null}
           </div>
         ) : null}
       </section>

@@ -71,6 +71,7 @@ model User {
   memberships                RestaurantMembership[]
   courier                    Courier?
   ordersCreated              Order[]                          @relation("OrderCreatedBy")
+  ordersDeliveryFeeSet       Order[]                          @relation("OrderDeliveryFeeSetBy")
   orderEvents                OrderEvent[]                     @relation("OrderEventActor")
   verificationDecisions      VerificationDecision[]           @relation("DecisionReviewer")
   accessInvitesCreated       AccessInvite[]                   @relation("InviteCreatedBy")
@@ -875,7 +876,13 @@ model Order {
   dispatchMode         DispatchMode?
   status               OrderStatus   @default(DRAFT)
   foodAmountCop        Int           @default(0)
+  /// Valor acordado del domicilio entre cliente y domiciliario, registrado por el restaurante.
+  /// Nunca menor que la tarifa mínima publicada (`TariffQuote.deliveryFeeCop`, congelada al publicar).
+  /// Es solo un registro: DOMIGOO no lo cobra ni lo recauda.
   deliveryFeeCop       Int           @default(0)
+  /// Quién y cuándo registró el valor acordado (ORDEN 040). Nulo en pedidos anteriores a esta orden.
+  deliveryFeeSetById   String?       @db.Uuid
+  deliveryFeeSetAt     DateTime?     @db.Timestamptz(6)
   paymentMethod        PaymentMethod?
   customerName         String?       @db.VarChar(120)
   customerPhoneE164    String?       @db.VarChar(20)
@@ -906,6 +913,7 @@ model Order {
   restaurant       Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
   branch           Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
   createdBy        User              @relation("OrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  deliveryFeeSetBy User?             @relation("OrderDeliveryFeeSetBy", fields: [deliveryFeeSetById], references: [id], onDelete: Restrict)
   operationsPolicy OperationsPolicy? @relation(fields: [operationsPolicyId], references: [id], onDelete: Restrict)
   assignedCourier  Courier?          @relation(fields: [assignedCourierId], references: [id], onDelete: Restrict)
   quote            TariffQuote?
@@ -925,6 +933,7 @@ model Order {
 }
 
 /// Instantánea inmutable de la cotización. El pedido no recalcula el domicilio al cambiar la tarifa.
+/// `deliveryFeeCop` es la tarifa MÍNIMA publicada vigente al publicar; el valor acordado vive en `Order`.
 model TariffQuote {
   id              String   @id @default(uuid()) @db.Uuid
   orderId         String   @unique @db.Uuid

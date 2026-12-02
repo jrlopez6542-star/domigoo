@@ -13,6 +13,17 @@ export type PublishedOrder = {
   offer: { id: string; status: "PENDING"; wave: 1 };
 };
 
+/**
+ * ORDEN 040 (L4-A): la tarifa publicada es el valor MÍNIMO del domicilio. El restaurante registra el
+ * valor acordado entre el cliente y el domiciliario, que puede ser mayor, nunca menor. DOMIGOO solo
+ * lo registra: no lo cobra ni lo recauda.
+ */
+export type BelowMinimumFee = {
+  kind: "below_minimum";
+  minimumFeeCop: number;
+  agreedFeeCop: number;
+};
+
 export type OpenWave = {
   id: string;
   status: "SEEKING_COURIER";
@@ -39,7 +50,9 @@ export class PublishRepository {
     longitude: number;
     latitude: number;
     at: Date;
-  }): Promise<PublishedOrder | "missing" | "blocked" | "quote" | "ineligible" | "unpriced"> {
+  }): Promise<
+    PublishedOrder | "missing" | "blocked" | BelowMinimumFee | "ineligible" | "unpriced"
+  > {
     if (!canTransition("DRAFT", "SEEKING_COURIER")) {
       return "missing";
     }
@@ -106,9 +119,13 @@ export class PublishRepository {
         await client.query("ROLLBACK");
         return "unpriced";
       }
-      if (quote.deliveryFeeCop !== current.deliveryFeeCop) {
+      if (current.deliveryFeeCop < quote.deliveryFeeCop) {
         await client.query("ROLLBACK");
-        return "quote";
+        return {
+          kind: "below_minimum",
+          minimumFeeCop: quote.deliveryFeeCop,
+          agreedFeeCop: current.deliveryFeeCop,
+        };
       }
       const eligible = await this.geo.isEligible(
         current.branchId,
@@ -168,6 +185,8 @@ export class PublishRepository {
           JSON.stringify({
             distanceMeters: quote.distanceMeters,
             deliveryFeeCop: quote.deliveryFeeCop,
+            minimumFeeCop: quote.deliveryFeeCop,
+            agreedFeeCop: current.deliveryFeeCop,
           }),
         ],
       );
@@ -194,7 +213,7 @@ export class PublishRepository {
           JSON.stringify({
             offerId,
             orderId: input.orderId,
-            deliveryFeeCop: quote.deliveryFeeCop,
+            deliveryFeeCop: current.deliveryFeeCop,
           }),
         ],
       );
@@ -206,7 +225,13 @@ export class PublishRepository {
          )`,
         [input.orderId, input.userId],
       );
-      const diff = redactDiff({ from: "DRAFT", to: "SEEKING_COURIER", offerId });
+      const diff = redactDiff({
+        from: "DRAFT",
+        to: "SEEKING_COURIER",
+        offerId,
+        minimumFeeCop: quote.deliveryFeeCop,
+        agreedFeeCop: current.deliveryFeeCop,
+      });
       await client.query(
         `INSERT INTO audit_logs
           (id, "actorId", "actorKind", action, "entityType", "entityId", diff, "createdAt")
@@ -217,7 +242,7 @@ export class PublishRepository {
       return {
         id: input.orderId,
         status: "SEEKING_COURIER",
-        deliveryFeeCop: quote.deliveryFeeCop,
+        deliveryFeeCop: current.deliveryFeeCop,
         offer: { id: offerId, status: "PENDING", wave: 1 },
       };
     } catch (error) {
@@ -237,7 +262,7 @@ export class PublishRepository {
     longitude: number;
     latitude: number;
     at: Date;
-  }): Promise<OpenWave | "missing" | "blocked" | "quote" | "ineligible" | "unpriced"> {
+  }): Promise<OpenWave | "missing" | "blocked" | BelowMinimumFee | "ineligible" | "unpriced"> {
     if (!canTransition("DRAFT", "SEEKING_COURIER")) {
       return "missing";
     }
@@ -304,9 +329,13 @@ export class PublishRepository {
         await client.query("ROLLBACK");
         return "unpriced";
       }
-      if (quote.deliveryFeeCop !== current.deliveryFeeCop) {
+      if (current.deliveryFeeCop < quote.deliveryFeeCop) {
         await client.query("ROLLBACK");
-        return "quote";
+        return {
+          kind: "below_minimum",
+          minimumFeeCop: quote.deliveryFeeCop,
+          agreedFeeCop: current.deliveryFeeCop,
+        };
       }
       const courierIds = await this.geo.listEligible(
         current.branchId,
@@ -355,6 +384,8 @@ export class PublishRepository {
           JSON.stringify({
             distanceMeters: quote.distanceMeters,
             deliveryFeeCop: quote.deliveryFeeCop,
+            minimumFeeCop: quote.deliveryFeeCop,
+            agreedFeeCop: current.deliveryFeeCop,
           }),
         ],
       );
@@ -400,7 +431,13 @@ export class PublishRepository {
          ) VALUES (gen_random_uuid(), $1, 'DRAFT', 'SEEKING_COURIER', 'RESTAURANT', $2, now())`,
         [input.orderId, input.userId],
       );
-      const diff = redactDiff({ from: "DRAFT", to: "SEEKING_COURIER", offers: offers.length });
+      const diff = redactDiff({
+        from: "DRAFT",
+        to: "SEEKING_COURIER",
+        offers: offers.length,
+        minimumFeeCop: quote.deliveryFeeCop,
+        agreedFeeCop: current.deliveryFeeCop,
+      });
       await client.query(
         `INSERT INTO audit_logs
           (id, "actorId", "actorKind", action, "entityType", "entityId", diff, "createdAt")
@@ -411,7 +448,7 @@ export class PublishRepository {
       return {
         id: input.orderId,
         status: "SEEKING_COURIER",
-        deliveryFeeCop: quote.deliveryFeeCop,
+        deliveryFeeCop: current.deliveryFeeCop,
         offers,
       };
     } catch (error) {

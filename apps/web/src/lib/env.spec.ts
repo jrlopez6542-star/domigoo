@@ -52,7 +52,7 @@ describe("Seguridad y contratos de @domigoo/web (M29/M30/M39/M46)", () => {
     expect(content).not.toContain("DATABASE_URL");
     expect(content).not.toContain("APP_ENCRYPTION_KEY");
     expect(content).toContain("Valor de la comida (COP)");
-    expect(content).toContain("Valor del domicilio (COP)");
+    expect(content).toContain("Valor acordado del domicilio (COP)");
     expect(content).toContain("addressLine");
     expect(content).toContain("establishmentName");
     expect(content).toContain("phoneE164");

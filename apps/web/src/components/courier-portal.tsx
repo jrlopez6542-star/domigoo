@@ -709,7 +709,7 @@ function CourierAvailableOffersSection() {
                   </span>
                 </div>
                 <span className="dg-pill" style={{ fontWeight: 700 }}>
-                  Tarifa: ${offer.deliveryFeeCop.toLocaleString("es-CO")} COP
+                  Valor del domicilio: ${offer.deliveryFeeCop.toLocaleString("es-CO")} COP
                 </span>
               </div>
               <div className="dg-btn-row" style={{ marginTop: "12px" }}>

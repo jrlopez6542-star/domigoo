@@ -4,14 +4,16 @@ import { SubscriptionRepository } from "../subscriptions/subscription.repository
 import { TariffRepository } from "../tariffs/tariff.repository.js";
 import { PublishRepository } from "./publish.repository.js";
 
-function setupTransactionalPublish() {
+function setupTransactionalPublish(agreedFeeCop = 5500) {
   const clientQueries: string[] = [];
+  const clientParams: unknown[][] = [];
   const poolQueries: string[] = [];
   let released = false;
 
   const client = {
-    query: (sql: string) => {
+    query: (sql: string, params?: unknown[]) => {
       clientQueries.push(sql);
+      clientParams.push(params ?? []);
       if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") {
         return Promise.resolve({ rows: [], rowCount: 0 });
       }
@@ -21,7 +23,7 @@ function setupTransactionalPublish() {
             {
               restaurantId: "rest-1",
               branchId: "branch-1",
-              deliveryFeeCop: 5500,
+              deliveryFeeCop: agreedFeeCop,
               paymentMethod: "CASH",
               longitude: -73.9132,
               latitude: 4.9655,
@@ -99,7 +101,7 @@ function setupTransactionalPublish() {
   const geo = new GeoRepository(db);
   const publish = new PublishRepository(db, tariffs, geo, subscriptions);
 
-  return { publish, clientQueries, poolQueries, getReleased: () => released };
+  return { publish, clientQueries, clientParams, poolQueries, getReleased: () => released };
 }
 
 describe("PublishRepository transacción sin segunda conexión de pool (ORDEN 016)", () => {
@@ -160,5 +162,71 @@ describe("PublishRepository transacción sin segunda conexión de pool (ORDEN 01
     expect(clientQueries.some((q) => q.includes("FROM tariff_versions"))).toBe(true);
     expect(clientQueries.some((q) => q.includes("FROM courier_availabilities"))).toBe(true);
     expect(getReleased()).toBe(true);
+  });
+
+  describe("ORDEN 040: la tarifa publicada es el mínimo y el valor acordado puede ser mayor", () => {
+    const base = {
+      userId: "user-owner-1",
+      customerName: "Cliente Prueba",
+      customerPhone: "+573001110162",
+      dropoffAddress: "Carrera 7 # 10-15",
+      longitude: -73.92,
+      latitude: 4.97,
+      at: new Date("2026-11-24T15:00:00Z"),
+    };
+
+    it("rechaza un valor acordado menor al mínimo sin crear oferta ni cotización (directo)", async () => {
+      const { publish, clientQueries, getReleased } = setupTransactionalPublish(5000);
+      const result = await publish.publishDirect({
+        ...base,
+        orderId: "ord-3",
+        courierId: "cour-1",
+      });
+      expect(result).toEqual({ kind: "below_minimum", minimumFeeCop: 5500, agreedFeeCop: 5000 });
+      expect(clientQueries[clientQueries.length - 1]).toBe("ROLLBACK");
+      expect(clientQueries.some((q) => q.includes("INSERT INTO dispatch_offers"))).toBe(false);
+      expect(clientQueries.some((q) => q.includes("INSERT INTO tariff_quotes"))).toBe(false);
+      expect(getReleased()).toBe(true);
+    });
+
+    it("rechaza un valor acordado menor al mínimo en la ola abierta", async () => {
+      const { publish, clientQueries } = setupTransactionalPublish(5499);
+      const result = await publish.publishOpen({ ...base, orderId: "ord-4" });
+      expect(result).toEqual({ kind: "below_minimum", minimumFeeCop: 5500, agreedFeeCop: 5499 });
+      expect(clientQueries[clientQueries.length - 1]).toBe("ROLLBACK");
+      expect(clientQueries.some((q) => q.includes("INSERT INTO dispatch_offers"))).toBe(false);
+    });
+
+    it("acepta un valor acordado mayor al mínimo, conserva el mínimo en la cotización y notifica el valor acordado", async () => {
+      const { publish, clientQueries, clientParams } = setupTransactionalPublish(7000);
+      const result = await publish.publishDirect({
+        ...base,
+        orderId: "ord-5",
+        courierId: "cour-1",
+      });
+      expect(result).toEqual({
+        id: "ord-5",
+        status: "SEEKING_COURIER",
+        deliveryFeeCop: 7000,
+        offer: { id: "offer-1", status: "PENDING", wave: 1 },
+      });
+      expect(clientQueries[clientQueries.length - 1]).toBe("COMMIT");
+      const quoteIndex = clientQueries.findIndex((q) => q.includes("INSERT INTO tariff_quotes"));
+      expect(clientParams[quoteIndex]?.[4]).toBe(5500);
+      const breakdown = JSON.parse(String(clientParams[quoteIndex]?.[5])) as Record<string, number>;
+      expect(breakdown["minimumFeeCop"]).toBe(5500);
+      expect(breakdown["agreedFeeCop"]).toBe(7000);
+      const outboxIndex = clientQueries.findIndex((q) =>
+        q.includes("INSERT INTO notification_outbox"),
+      );
+      const payload = JSON.parse(String(clientParams[outboxIndex]?.[1])) as Record<string, unknown>;
+      expect(payload["deliveryFeeCop"]).toBe(7000);
+    });
+
+    it("acepta un valor acordado igual al mínimo en la ola abierta", async () => {
+      const { publish } = setupTransactionalPublish(5500);
+      const result = await publish.publishOpen({ ...base, orderId: "ord-6" });
+      expect(result).toMatchObject({ id: "ord-6", deliveryFeeCop: 5500 });
+    });
   });
 });

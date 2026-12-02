@@ -1,5 +1,8 @@
 export const QUOTE_UNAVAILABLE_TEXT = "Valor por confirmar";
 
+export const QUOTE_MINIMUM_NOTE =
+  "Esta es la tarifa mínima publicada. El valor final lo acuerdas con el domiciliario: puede ser mayor, nunca menor, y se paga directamente al domiciliario.";
+
 export function formatQuote(data: unknown): string {
   if (typeof data !== "object" || data === null) {
     return QUOTE_UNAVAILABLE_TEXT;
@@ -22,7 +25,7 @@ export function formatQuote(data: unknown): string {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   });
-  return `Domicilio estimado: $${formattedFee} COP · Distancia estimada: ${formattedKm} km`;
+  return `Tarifa mínima del domicilio: $${formattedFee} COP · Distancia estimada: ${formattedKm} km`;
 }
 
 export function formatQuoteError(err: unknown): { quoteText: string; quoteError: string } {

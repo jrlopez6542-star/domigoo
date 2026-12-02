@@ -23,6 +23,12 @@ import {
   resolveRevokeGeolocationError,
   type CurrentLegalDocument,
 } from "@/lib/legal-consents";
+import {
+  DELIVERY_FEE_MONEY_NOTE,
+  deliveryFeeHint,
+  formatCop,
+  validateAgreedDeliveryFee,
+} from "@/lib/delivery-fee";
 import { orderStatusLabel } from "@/lib/order-status";
 import {
   branchHoursSignature,
@@ -63,6 +69,9 @@ type OrderView = {
   status: string;
   foodAmountCop?: number;
   deliveryFeeCop?: number;
+  /** ORDEN 040: constancia del valor acordado (fecha) y tarifa mínima congelada al publicar. */
+  deliveryFeeSetAt?: string | null;
+  minimumDeliveryFeeCop?: number | null;
   pickupPin?: string;
 };
 
@@ -170,6 +179,7 @@ type RestaurantContextValue = {
   paymentMethod: "CASH" | "TRANSFER";
   setPaymentMethod: (v: "CASH" | "TRANSFER") => void;
   quoteSummary: string;
+  minimumFeeCop: number | null;
   orderId: string;
   setOrderId: (v: string) => void;
   activeOrderReferenceCode: string | null;
@@ -314,6 +324,8 @@ export function RestaurantPortalShell({
   const [deliveryFeeCop, setDeliveryFeeCop] = useState("6000");
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "TRANSFER">("CASH");
   const [quoteSummary, setQuoteSummary] = useState<string>("");
+  // ORDEN 040: tarifa mínima publicada de la última cotización. Se descarta si cambian los puntos.
+  const [minimumFeeCop, setMinimumFeeCop] = useState<number | null>(null);
   const [orderId, setOrderId] = useState("");
 
   // Publicar
@@ -733,6 +745,11 @@ export function RestaurantPortalShell({
     });
   }
 
+  useEffect(() => {
+    setMinimumFeeCop(null);
+    setQuoteSummary("");
+  }, [branchLongitude, branchLatitude, dropoffLongitude, dropoffLatitude]);
+
   async function handleQuote() {
     await runAction("quote", async () => {
       const payload: QuotePayload = {
@@ -751,8 +768,9 @@ export function RestaurantPortalShell({
         "POST",
         payload,
       );
+      setMinimumFeeCop(data.deliveryFeeCop);
       setDeliveryFeeCop(String(data.deliveryFeeCop));
-      setQuoteSummary(`Domicilio cotizado: $${String(data.deliveryFeeCop)} COP`);
+      setQuoteSummary(`Tarifa mínima publicada: ${formatCop(data.deliveryFeeCop)}`);
       setStatusMessage("Cotización calculada.");
     });
   }
@@ -765,6 +783,11 @@ export function RestaurantPortalShell({
     }
     if (restaurantNotActive) {
       setErrorMessage(restaurantInactiveMessage ?? RESTAURANT_INACTIVE_MESSAGE);
+      return;
+    }
+    const feeError = validateAgreedDeliveryFee(deliveryFeeCop, minimumFeeCop);
+    if (feeError !== null) {
+      setErrorMessage(feeError);
       return;
     }
     await runAction("draft", async () => {
@@ -1006,6 +1029,7 @@ export function RestaurantPortalShell({
         paymentMethod,
         setPaymentMethod,
         quoteSummary,
+        minimumFeeCop,
         orderId,
         setOrderId,
         activeOrderReferenceCode,
@@ -1654,6 +1678,7 @@ export function RestaurantNuevoDomicilioScreen() {
     paymentMethod,
     setPaymentMethod,
     quoteSummary,
+    minimumFeeCop,
     orderId,
     handleQuote,
     handleCreateDraft,
@@ -1804,17 +1829,28 @@ export function RestaurantNuevoDomicilioScreen() {
             <h2>Paso 1: Cotizar domicilio</h2>
             <div className="dg-grid-2">
               <label className="dg-field" htmlFor="rest-delivery-fee">
-                <span>Valor del domicilio (COP)</span>
+                <span>Valor acordado del domicilio (COP)</span>
                 <input
                   id="rest-delivery-fee"
                   className="dg-input"
                   type="number"
+                  inputMode="numeric"
+                  min={minimumFeeCop ?? 0}
+                  step={1}
+                  aria-describedby="rest-delivery-fee-help"
                   value={deliveryFeeCop}
                   onChange={(e) => {
                     setDeliveryFeeCop(e.target.value);
                   }}
                   required
                 />
+                <small
+                  id="rest-delivery-fee-help"
+                  className="dg-muted"
+                  data-testid="delivery-fee-help"
+                >
+                  {deliveryFeeHint(minimumFeeCop)} {DELIVERY_FEE_MONEY_NOTE}
+                </small>
               </label>
             </div>
             <div className="dg-btn-row">
@@ -1880,17 +1916,28 @@ export function RestaurantNuevoDomicilioScreen() {
                 />
               </label>
               <label className="dg-field" htmlFor="rest-delivery-fee-step2">
-                <span>Valor del domicilio (COP)</span>
+                <span>Valor acordado del domicilio (COP)</span>
                 <input
                   id="rest-delivery-fee-step2"
                   className="dg-input"
                   type="number"
+                  inputMode="numeric"
+                  min={minimumFeeCop ?? 0}
+                  step={1}
+                  aria-describedby="rest-delivery-fee-step2-help"
                   value={deliveryFeeCop}
                   onChange={(e) => {
                     setDeliveryFeeCop(e.target.value);
                   }}
                   required
                 />
+                <small
+                  id="rest-delivery-fee-step2-help"
+                  className="dg-muted"
+                  data-testid="delivery-fee-help-step2"
+                >
+                  {deliveryFeeHint(minimumFeeCop)} {DELIVERY_FEE_MONEY_NOTE}
+                </small>
               </label>
             </div>
             <div className="dg-btn-row">
@@ -2441,6 +2488,18 @@ export function RestaurantPedidosScreen() {
             )}
             Estado: <strong>{orderStatusLabel(orderView.status)}</strong>
             {orderView.pickupPin ? ` · PIN recogida: ${orderView.pickupPin}` : ""}
+            {typeof orderView.deliveryFeeCop === "number" &&
+            typeof orderView.minimumDeliveryFeeCop === "number" ? (
+              <span data-testid="order-delivery-fee-record">
+                {" "}
+                · Valor acordado del domicilio: {formatCop(orderView.deliveryFeeCop)} (mínimo
+                publicado: {formatCop(orderView.minimumDeliveryFeeCop)}
+                {orderView.deliveryFeeSetAt
+                  ? `, registrado el ${formatBogotaDateTime(orderView.deliveryFeeSetAt)}`
+                  : ""}
+                )
+              </span>
+            ) : null}
           </div>
         ) : null}
         {trackingUrl ? (

@@ -147,7 +147,7 @@ describe("publicación directa", () => {
     await pool.end();
   });
 
-  it("congela la cotización y no ofrece a quien no tiene los documentos aceptados o está lejos", async () => {
+  it("congela la cotización, no ofrece a quien no tiene los documentos aceptados o está lejos y registra el valor acordado mayor o igual al mínimo (ORDEN 040)", async () => {
     const owner = await register("dueno-oferta@example.invalid");
     const reviewer = await register("revisor-oferta@example.invalid");
     const nearToken = await register("cerca-oferta@example.invalid");
@@ -386,5 +386,81 @@ describe("publicación directa", () => {
     expect(frozen.rows[0]?.saved).toBe(5000);
     expect(frozen.rows[0]?.payload).not.toContain(customerName);
     expect(frozen.rows[0]?.payload).not.toContain(customerPhone);
+
+    // ORDEN 040: la tarifa publicada es el mínimo (ahora 9000 tras la edición de arriba). Un valor
+    // acordado menor se rechaza con 422 y el pedido sigue en borrador.
+    const lowDraft = await request(server())
+      .post("/v1/orders")
+      .set("Authorization", `Bearer ${owner}`)
+      .send({ branchId, foodAmountCop: 12000, deliveryFeeCop: 4000, paymentMethod: "CASH" })
+      .expect(201);
+    const lowId = String(record(lowDraft.body)["id"]);
+    const rejected = await request(server())
+      .post(`/v1/orders/${lowId}/publish`)
+      .set("Authorization", `Bearer ${owner}`)
+      .send({ ...publishBody, courierId: nearId })
+      .expect(422);
+    expect(record(rejected.body)["code"]).toBe("DELIVERY_FEE_BELOW_MINIMUM");
+    expect(record(rejected.body)["minimumFeeCop"]).toBe(9000);
+    expect(String(record(rejected.body)["message"])).toContain("tarifa mínima publicada");
+    const lowState = new Pool({ connectionString: databaseUrl });
+    const lowRow = await lowState.query<{ status: string; quotes: string }>(
+      `SELECT o.status::text AS status,
+              (SELECT count(*) FROM tariff_quotes q WHERE q."orderId" = o.id)::text AS quotes
+       FROM orders o WHERE o.id = $1`,
+      [lowId],
+    );
+    await lowState.end();
+    expect(lowRow.rows[0]).toEqual({ status: "DRAFT", quotes: "0" });
+
+    // Un valor acordado mayor al mínimo se publica, se registra quién y cuándo, y la cotización
+    // conserva el mínimo vigente (9000).
+    const highDraft = await request(server())
+      .post("/v1/orders")
+      .set("Authorization", `Bearer ${owner}`)
+      .send({ branchId, foodAmountCop: 12000, deliveryFeeCop: 11000, paymentMethod: "CASH" })
+      .expect(201);
+    const highId = String(record(highDraft.body)["id"]);
+    const highPublished = await request(server())
+      .post(`/v1/orders/${highId}/publish`)
+      .set("Authorization", `Bearer ${owner}`)
+      .send({ ...publishBody, courierId: nearId })
+      .expect(201);
+    expect(record(highPublished.body)["deliveryFeeCop"]).toBe(11000);
+    const evidence = new Pool({ connectionString: databaseUrl });
+    const recorded = await evidence.query<{
+      fee: number;
+      minimum: number;
+      breakdown: Record<string, number>;
+      setBy: string | null;
+      ownerId: string;
+      setAt: Date | null;
+      payload: string;
+    }>(
+      `SELECT o."deliveryFeeCop" AS fee, q."deliveryFeeCop" AS minimum, q.breakdown,
+              o."deliveryFeeSetById" AS "setBy", o."deliveryFeeSetAt" AS "setAt",
+              (SELECT id::text FROM users WHERE email = 'dueno-oferta@example.invalid') AS "ownerId",
+              n.payload::text AS payload
+       FROM orders o
+       JOIN tariff_quotes q ON q."orderId" = o.id
+       JOIN notification_outbox n ON n.payload->>'orderId' = o.id::text
+       WHERE o.id = $1`,
+      [highId],
+    );
+    await evidence.end();
+    expect(recorded.rows[0]?.fee).toBe(11000);
+    expect(recorded.rows[0]?.minimum).toBe(9000);
+    expect(recorded.rows[0]?.breakdown).toMatchObject({ minimumFeeCop: 9000, agreedFeeCop: 11000 });
+    expect(recorded.rows[0]?.setBy).toBe(recorded.rows[0]?.ownerId);
+    expect(recorded.rows[0]?.setAt).toBeInstanceOf(Date);
+    expect(JSON.parse(recorded.rows[0]?.payload ?? "{}")).toMatchObject({ deliveryFeeCop: 11000 });
+
+    const view = await request(server())
+      .get(`/v1/orders/${highId}`)
+      .set("Authorization", `Bearer ${owner}`)
+      .expect(200);
+    expect(record(view.body)["deliveryFeeCop"]).toBe(11000);
+    expect(record(view.body)["minimumDeliveryFeeCop"]).toBe(9000);
+    expect(typeof record(view.body)["deliveryFeeSetAt"]).toBe("string");
   });
 });

@@ -123,8 +123,15 @@ export class OrdersController {
     if (published === "blocked") {
       throw new HttpException({ message: "La suscripción no permite publicar" }, 422);
     }
-    if (published === "quote") {
-      throw new HttpException({ message: "La cotización no coincide con el domicilio" }, 422);
+    if (typeof published === "object" && "kind" in published) {
+      throw new HttpException(
+        {
+          code: "DELIVERY_FEE_BELOW_MINIMUM",
+          message: `El valor del domicilio ($${published.agreedFeeCop.toLocaleString("es-CO")} COP) no puede ser menor a la tarifa mínima publicada ($${published.minimumFeeCop.toLocaleString("es-CO")} COP). Registra un valor igual o mayor.`,
+          minimumFeeCop: published.minimumFeeCop,
+        },
+        422,
+      );
     }
     if (published === "ineligible") {
       throw new HttpException({ message: "El domiciliario no está disponible en el radio" }, 422);
@@ -567,8 +574,10 @@ function readPublish(body: unknown): {
   };
 }
 
+const MAX_INT32 = 2_147_483_647;
+
 function money(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > MAX_INT32) {
     return null;
   }
   return value;
