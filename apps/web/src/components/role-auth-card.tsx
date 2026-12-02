@@ -409,7 +409,7 @@ export function RoleAuthCard({
                       Tratamiento de Datos Personales
                     </Link>{" "}
                     conforme a la{" "}
-                    <Link href="/legal/privacidad" className="dg-inline-link">
+                    <Link href="/privacidad" className="dg-inline-link">
                       Política de Privacidad
                     </Link>
                     . (Obligatorio)

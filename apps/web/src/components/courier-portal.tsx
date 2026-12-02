@@ -1223,7 +1223,7 @@ export function CourierCuentaScreen() {
           <Link href="/legal/domiciliarios" className="dg-btn dg-btn--secondary">
             Términos Domiciliarios
           </Link>
-          <Link href="/legal/privacidad" className="dg-btn dg-btn--secondary">
+          <Link href="/privacidad" className="dg-btn dg-btn--secondary">
             Política de Privacidad
           </Link>
           <Link href="/legal/autorizacion" className="dg-btn dg-btn--secondary">

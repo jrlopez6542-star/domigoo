@@ -2034,7 +2034,7 @@ export function RestaurantNuevoDomicilioScreen() {
                   Usamos tu ubicación únicamente para ubicar el punto de entrega en Tocancipá.
                   Puedes revocar este permiso en cualquier momento o escribir la dirección
                   manualmente. Consulta la{" "}
-                  <Link href="/legal/privacidad" className="dg-inline-link">
+                  <Link href="/privacidad" className="dg-inline-link">
                     Política de Privacidad
                   </Link>
                   .
@@ -2505,7 +2505,7 @@ export function RestaurantCuentaScreen() {
           <Link href="/legal/restaurantes" className="dg-btn dg-btn--secondary">
             Términos Restaurantes
           </Link>
-          <Link href="/legal/privacidad" className="dg-btn dg-btn--secondary">
+          <Link href="/privacidad" className="dg-btn dg-btn--secondary">
             Política de Privacidad
           </Link>
         </div>

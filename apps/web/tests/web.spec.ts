@@ -147,15 +147,19 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
     await expect(consents.locator('input[name="privacyAccepted"]')).not.toBeChecked();
     await expect(consents.locator('input[name="marketingAccepted"]')).not.toBeChecked();
 
-    // Páginas públicas /legal/* con banner "Borrador en revisión legal"
+    // Páginas públicas /privacidad y /legal/* con banner "Borrador en revisión legal"
     for (const route of [
       "/legal/terminos",
+      "/privacidad",
       "/legal/privacidad",
       "/legal/autorizacion",
       "/legal/domiciliarios",
       "/legal/restaurantes",
     ]) {
       await page.goto(route);
+      if (route === "/legal/privacidad") {
+        await expect(page).toHaveURL(/\/privacidad$/);
+      }
       await expect(page.getByTestId("legal-draft-banner")).toContainText(
         "Borrador en revisión legal",
       );

@@ -113,7 +113,7 @@ export function DomigooShell({
             <Link href="/legal/terminos" className="dg-footer-link">
               Términos y Condiciones
             </Link>
-            <Link href="/legal/privacidad" className="dg-footer-link">
+            <Link href="/privacidad" className="dg-footer-link">
               Política de Privacidad
             </Link>
             <Link href="/legal/autorizacion" className="dg-footer-link">

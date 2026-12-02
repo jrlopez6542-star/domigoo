@@ -1,7 +1,7 @@
-import { LegalDocumentView } from "@/components/legal-document-view";
+import { permanentRedirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default function PrivacidadPage() {
-  return <LegalDocumentView slug="privacidad" />;
+export default function LegacyPrivacidadPage() {
+  permanentRedirect("/privacidad");
 }

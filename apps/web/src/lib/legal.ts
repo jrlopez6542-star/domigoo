@@ -13,7 +13,7 @@ export const LEGAL_DOC_MAP: Record<LegalDocSlug, { file: string; title: string; 
   privacidad: {
     file: "politica-tratamiento-datos.md",
     title: "Política de Tratamiento de Datos Personales",
-    route: "/legal/privacidad",
+    route: "/privacidad",
   },
   domiciliarios: {
     file: "terminos-domiciliarios.md",
@@ -31,6 +31,83 @@ export const LEGAL_DOC_MAP: Record<LegalDocSlug, { file: string; title: string; 
     route: "/legal/autorizacion",
   },
 };
+
+export type LegalDocumentMetadata = {
+  versionLabel: string;
+  draftDate: string | null;
+  effectiveDateRaw: string | null;
+  effectiveDateIsPending: boolean;
+};
+
+export function extractLegalDocumentMetadata(markdown: string): LegalDocumentMetadata {
+  const headerLines = markdown.replace(/\r\n/g, "\n").split("\n").slice(0, 12).join("\n");
+
+  const versionMatch = /(Versión\s+[^·\n]+)/i.exec(headerLines);
+  const versionLabel = versionMatch?.[1]?.trim() || "Versión en borrador";
+
+  const draftDateMatch = /Fecha del borrador:\s*([^·\n]+)/i.exec(headerLines);
+  const draftDate = draftDateMatch?.[1]?.trim() || null;
+
+  const effectiveMatch = /Entrada en vigencia:\s*([^·\n]+)/i.exec(headerLines);
+  const effectiveDateRaw = effectiveMatch?.[1]?.trim() || null;
+
+  const effectiveDateIsPending =
+    effectiveDateRaw === null ||
+    /\[[^\]]+\]/.test(effectiveDateRaw) ||
+    /pendiente/i.test(effectiveDateRaw);
+
+  return {
+    versionLabel,
+    draftDate,
+    effectiveDateRaw,
+    effectiveDateIsPending,
+  };
+}
+
+export type LegalInlineToken =
+  | { type: "text"; value: string }
+  | { type: "bold"; value: string }
+  | { type: "code"; value: string }
+  | { type: "link"; label: string; href: string }
+  | { type: "pending"; value: string };
+
+const INLINE_TOKEN_PATTERN = /(\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|`[^`]+`|\[[^[\]\n]{1,120}\])/g;
+
+export function tokenizeLegalInline(text: string): LegalInlineToken[] {
+  const tokens: LegalInlineToken[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  INLINE_TOKEN_PATTERN.lastIndex = 0;
+
+  while ((match = INLINE_TOKEN_PATTERN.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      tokens.push({ type: "text", value: text.slice(lastIndex, match.index) });
+    }
+    const raw = match[0];
+    if (raw.startsWith("**") && raw.endsWith("**")) {
+      tokens.push({ type: "bold", value: raw.slice(2, -2) });
+    } else if (raw.startsWith("`") && raw.endsWith("`")) {
+      tokens.push({ type: "code", value: raw.slice(1, -1) });
+    } else if (raw.startsWith("[")) {
+      const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(raw);
+      if (linkMatch) {
+        tokens.push({
+          type: "link",
+          label: linkMatch[1] ?? "",
+          href: linkMatch[2] ?? "",
+        });
+      } else {
+        tokens.push({ type: "pending", value: raw });
+      }
+    }
+    lastIndex = match.index + raw.length;
+  }
+
+  if (lastIndex < text.length) {
+    tokens.push({ type: "text", value: text.slice(lastIndex) });
+  }
+  return tokens;
+}
 
 export function resolveLegalDocsDir(): string {
   const candidates = [
