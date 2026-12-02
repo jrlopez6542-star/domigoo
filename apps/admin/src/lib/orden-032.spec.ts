@@ -21,6 +21,7 @@ describe("ORDEN 032 - Navegación admin por rol y acceso con /admin/me (D02b)", 
   it("resuelve la matriz exacta de secciones permitidas y sección inicial para los 4 roles y sin perfil", () => {
     expect(getAdminSectionsForRole("SUPERADMIN")).toEqual([
       "stats",
+      "restaurants",
       "verification",
       "subscriptions",
       "privacy",
@@ -28,9 +29,14 @@ describe("ORDEN 032 - Navegación admin por rol y acceso con /admin/me (D02b)", 
     expect(getInitialSectionForRole("SUPERADMIN")).toBe("stats");
     expect(canLoadAdminStats("SUPERADMIN")).toBe(true);
 
-    expect(getAdminSectionsForRole("OPERATIONS")).toEqual(["stats", "subscriptions"]);
+    expect(getAdminSectionsForRole("OPERATIONS")).toEqual([
+      "stats",
+      "restaurants",
+      "subscriptions",
+    ]);
     expect(getInitialSectionForRole("OPERATIONS")).toBe("stats");
     expect(canLoadAdminStats("OPERATIONS")).toBe(true);
+    expect(canAccessSection("OPERATIONS", "restaurants")).toBe(true);
     expect(canAccessSection("OPERATIONS", "verification")).toBe(false);
     expect(canAccessSection("OPERATIONS", "privacy")).toBe(false);
 
@@ -38,6 +44,7 @@ describe("ORDEN 032 - Navegación admin por rol y acceso con /admin/me (D02b)", 
     expect(getInitialSectionForRole("SECURITY")).toBe("privacy");
     expect(canLoadAdminStats("SECURITY")).toBe(false);
     expect(canAccessSection("SECURITY", "stats")).toBe(false);
+    expect(canAccessSection("SECURITY", "restaurants")).toBe(false);
     expect(canAccessSection("SECURITY", "verification")).toBe(false);
     expect(canAccessSection("SECURITY", "subscriptions")).toBe(false);
     expect(canAccessSection("SECURITY", "privacy")).toBe(true);
@@ -46,6 +53,7 @@ describe("ORDEN 032 - Navegación admin por rol y acceso con /admin/me (D02b)", 
     expect(getInitialSectionForRole("REVIEWER")).toBe("verification");
     expect(canLoadAdminStats("REVIEWER")).toBe(false);
     expect(canAccessSection("REVIEWER", "stats")).toBe(false);
+    expect(canAccessSection("REVIEWER", "restaurants")).toBe(false);
     expect(canAccessSection("REVIEWER", "privacy")).toBe(false);
     expect(canAccessSection("REVIEWER", "verification")).toBe(true);
     expect(canAccessSection("REVIEWER", "subscriptions")).toBe(true);

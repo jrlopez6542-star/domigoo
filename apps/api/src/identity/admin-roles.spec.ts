@@ -109,9 +109,21 @@ describe("matriz declarativa de roles admin @AdminRoles + AdminGuard/PlatformRol
         denyStatus: 404,
       },
       {
+        label: "GET /v1/admin/restaurants",
+        ctrl: AdminController,
+        method: "listRestaurants",
+        allowed: ["SUPERADMIN", "OPERATIONS"],
+      },
+      {
         label: "POST /v1/admin/restaurants/:id/activate",
         ctrl: AdminController,
         method: "activateRestaurant",
+        allowed: ["SUPERADMIN", "OPERATIONS"],
+      },
+      {
+        label: "POST /v1/admin/restaurants/:id/return",
+        ctrl: AdminController,
+        method: "returnRestaurant",
         allowed: ["SUPERADMIN", "OPERATIONS"],
       },
       {

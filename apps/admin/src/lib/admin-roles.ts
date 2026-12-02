@@ -1,7 +1,7 @@
 export const ADMIN_ROLES = ["SUPERADMIN", "OPERATIONS", "SECURITY", "REVIEWER"] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 
-export type AdminSectionId = "stats" | "verification" | "subscriptions" | "privacy";
+export type AdminSectionId = "stats" | "restaurants" | "verification" | "subscriptions" | "privacy";
 
 export type AdminSectionMeta = {
   id: AdminSectionId;
@@ -16,6 +16,12 @@ export const ADMIN_SECTION_META: Record<AdminSectionId, AdminSectionMeta> = {
     anchor: "admin-estadisticas",
     navLabel: "Estadísticas",
     title: "Estadísticas operativas",
+  },
+  restaurants: {
+    id: "restaurants",
+    anchor: "admin-restaurantes",
+    navLabel: "Restaurantes",
+    title: "Restaurantes en revisión",
   },
   verification: {
     id: "verification",
@@ -38,8 +44,8 @@ export const ADMIN_SECTION_META: Record<AdminSectionId, AdminSectionMeta> = {
 };
 
 const ROLE_SECTIONS: Record<AdminRole, readonly AdminSectionId[]> = {
-  SUPERADMIN: ["stats", "verification", "subscriptions", "privacy"],
-  OPERATIONS: ["stats", "subscriptions"],
+  SUPERADMIN: ["stats", "restaurants", "verification", "subscriptions", "privacy"],
+  OPERATIONS: ["stats", "restaurants", "subscriptions"],
   SECURITY: ["privacy"],
   REVIEWER: ["verification", "subscriptions"],
 };
@@ -81,6 +87,11 @@ export function canAccessSection(
 }
 
 export function canLoadAdminStats(role: AdminRole | null | undefined): boolean {
+  return role === "SUPERADMIN" || role === "OPERATIONS";
+}
+
+/** Solo SUPERADMIN y OPERATIONS pueden listar, activar o devolver restaurantes (ORDEN 054). */
+export function canManageAdminRestaurants(role: AdminRole | null | undefined): boolean {
   return role === "SUPERADMIN" || role === "OPERATIONS";
 }
 

@@ -50,7 +50,21 @@ export const BRANCH_INACTIVE_MESSAGE =
 export type RestaurantBranchState = {
   status: string;
   restaurantStatus?: string;
+  reviewNote?: string | null | undefined;
 };
+
+export function getRestaurantReturnedNotice(
+  branch: RestaurantBranchState | undefined,
+): string | null {
+  if (!branch || branch.restaurantStatus !== "DRAFT") {
+    return null;
+  }
+  const note = typeof branch.reviewNote === "string" ? branch.reviewNote.trim() : "";
+  if (note.length === 0) {
+    return null;
+  }
+  return `DOMIGOO devolvió tu registro: ${note}. Corrige y vuelve a enviarlo.`;
+}
 
 export function getRestaurantInactiveMessage(
   branch: RestaurantBranchState | undefined,

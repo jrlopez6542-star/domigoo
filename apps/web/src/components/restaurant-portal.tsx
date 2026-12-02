@@ -36,6 +36,7 @@ import {
   buildBranchHoursSlots,
   formatBogotaDateTime,
   getRestaurantInactiveMessage,
+  getRestaurantReturnedNotice,
   hydrateBranchHoursForm,
   isRestaurantOrBranchInactive,
   parseBranchHoursSignature,
@@ -108,6 +109,8 @@ export type RestaurantBranchItem = {
   membershipRole?: "OWNER" | "MANAGER" | "OPERATOR";
   status: string;
   restaurantStatus?: string;
+  /** ORDEN 054: motivo visible solo cuando DOMIGOO devolvió el registro a borrador. */
+  reviewNote?: string | null;
   hours?: BranchHourSlot[];
 };
 
@@ -1297,6 +1300,7 @@ export function RestaurantNegocioScreen() {
   } = useRestaurantPortal();
 
   const activeBranch = selectedBranch;
+  const returnedNotice = getRestaurantReturnedNotice(activeBranch);
   const activeBranchId = activeBranch?.id;
   const activeBranchPublicPhone = activeBranch?.publicPhone ?? "";
   const activeBranchPublicPhoneAuthorized = activeBranch?.publicPhoneAuthorized === true;
@@ -1426,7 +1430,16 @@ export function RestaurantNegocioScreen() {
             </span>
           </div>
 
-          {restaurantNotActive ? (
+          {returnedNotice !== null ? (
+            <div
+              role="status"
+              className="dg-alert dg-alert--error"
+              data-testid="restaurant-returned-notice"
+              style={{ marginBottom: 0 }}
+            >
+              {returnedNotice}
+            </div>
+          ) : restaurantNotActive ? (
             <div role="status" className="dg-alert dg-alert--info" style={{ marginBottom: 0 }}>
               {restaurantInactiveMessage ?? RESTAURANT_INACTIVE_MESSAGE}
             </div>

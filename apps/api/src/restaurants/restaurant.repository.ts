@@ -30,6 +30,8 @@ export type MyBranchItem = {
   restaurantId: string;
   restaurantName: string;
   restaurantStatus: string;
+  /** ORDEN 054: nota de devolución administrativa visible solo a miembros activos de este restaurante. */
+  reviewNote: string | null;
   establishmentName: string;
   name: string;
   addressLine: string;
@@ -40,6 +42,73 @@ export type MyBranchItem = {
   status: string;
   hours: MyBranchHourItem[];
 };
+
+export const ADMIN_RESTAURANT_LIST_STATUSES = ["PENDING_REVIEW", "DRAFT", "ACTIVE"] as const;
+export type AdminRestaurantStatusFilter = (typeof ADMIN_RESTAURANT_LIST_STATUSES)[number];
+
+export type AdminRestaurantBranchSummary = {
+  id: string;
+  name: string;
+  addressLine: string;
+  hasLocation: boolean;
+  hasHours: boolean;
+  status: string;
+};
+
+export type AdminRestaurantListItem = {
+  id: string;
+  tradeName: string;
+  legalName: string;
+  nit: string;
+  email: string;
+  phoneE164: string;
+  status: string;
+  createdAt: string;
+  branches: AdminRestaurantBranchSummary[];
+};
+
+export type AdminRestaurantCursor = {
+  createdAt: string;
+  id: string;
+};
+
+export type AdminRestaurantListPage = {
+  items: AdminRestaurantListItem[];
+  nextCursor: string | null;
+};
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function encodeAdminRestaurantCursor(cursor: AdminRestaurantCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+export function decodeAdminRestaurantCursor(raw: string): AdminRestaurantCursor | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 256) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(trimmed, "base64url").toString("utf8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    const rec = parsed as Record<string, unknown>;
+    if (typeof rec["createdAt"] !== "string" || typeof rec["id"] !== "string") {
+      return null;
+    }
+    if (!UUID_PATTERN.test(rec["id"])) {
+      return null;
+    }
+    const date = new Date(rec["createdAt"]);
+    if (Number.isNaN(date.getTime())) {
+      return null;
+    }
+    return { createdAt: date.toISOString(), id: rec["id"] };
+  } catch {
+    return null;
+  }
+}
 
 export type PublicDirectoryItem = {
   tradeName: string;
@@ -292,12 +361,134 @@ export class RestaurantRepository {
   }
 
   async activateRestaurant(restaurantId: string): Promise<boolean> {
+    if (!UUID_PATTERN.test(restaurantId)) {
+      return false;
+    }
     const result = await this.database.pool.query(
-      `UPDATE restaurants SET status = 'ACTIVE', "updatedAt" = now()
+      `UPDATE restaurants SET status = 'ACTIVE', "reviewNote" = NULL, "updatedAt" = now()
        WHERE id = $1 AND status = 'PENDING_REVIEW'`,
       [restaurantId],
     );
     return (result.rowCount ?? 0) > 0;
+  }
+
+  async returnRestaurantToDraft(input: {
+    restaurantId: string;
+    actorId: string;
+    reason: string;
+  }): Promise<boolean> {
+    if (!UUID_PATTERN.test(input.restaurantId)) {
+      return false;
+    }
+    const client = await this.database.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const updated = await client.query(
+        `UPDATE restaurants
+         SET status = 'DRAFT', "reviewNote" = $2, "updatedAt" = now()
+         WHERE id = $1 AND status = 'PENDING_REVIEW'`,
+        [input.restaurantId, input.reason],
+      );
+      if ((updated.rowCount ?? 0) === 0) {
+        await client.query("ROLLBACK");
+        return false;
+      }
+      await client.query(
+        `INSERT INTO audit_logs
+          (id, "actorId", "actorKind", action, "entityType", "entityId", reason, diff, "createdAt")
+         VALUES (gen_random_uuid(), $1, 'ADMIN'::"ActorKind", 'restaurant.returned_to_draft', 'restaurant', $2, $3, $4::jsonb, now())`,
+        [
+          input.actorId,
+          input.restaurantId,
+          input.reason,
+          JSON.stringify({ status: { from: "PENDING_REVIEW", to: "DRAFT" } }),
+        ],
+      );
+      await client.query("COMMIT");
+      return true;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listForAdmin(input: {
+    status: AdminRestaurantStatusFilter;
+    limit: number;
+    cursor?: AdminRestaurantCursor;
+  }): Promise<AdminRestaurantListPage> {
+    const fetchLimit = input.limit + 1;
+    const result = await this.database.pool.query<{
+      id: string;
+      tradeName: string;
+      legalName: string;
+      nit: string;
+      email: string;
+      phoneE164: string;
+      status: string;
+      createdAt: Date | string;
+      branches: AdminRestaurantBranchSummary[];
+    }>(
+      `SELECT
+         r.id,
+         r."tradeName",
+         r."legalName",
+         r.nit,
+         r.email,
+         r."phoneE164",
+         r.status::text AS status,
+         r."createdAt",
+         COALESCE(
+           (
+             SELECT json_agg(
+               json_build_object(
+                 'id', b.id,
+                 'name', b.name,
+                 'addressLine', b."addressLine",
+                 'hasLocation', (b.location IS NOT NULL),
+                 'hasHours', EXISTS (SELECT 1 FROM branch_hours h WHERE h."branchId" = b.id),
+                 'status', b.status::text
+               )
+               ORDER BY b."createdAt" ASC, b.id ASC
+             )
+             FROM establishments e
+             JOIN branches b ON b."establishmentId" = e.id
+             WHERE e."restaurantId" = r.id
+           ),
+           '[]'::json
+         ) AS branches
+       FROM restaurants r
+       WHERE r.status = $1::"RestaurantStatus"
+         AND ($2::timestamptz IS NULL OR (r."createdAt", r.id) > ($2::timestamptz, $3::uuid))
+       ORDER BY r."createdAt" ASC, r.id ASC
+       LIMIT $4`,
+      [input.status, input.cursor?.createdAt ?? null, input.cursor?.id ?? null, fetchLimit],
+    );
+
+    const hasMore = result.rows.length > input.limit;
+    const sliced = hasMore ? result.rows.slice(0, input.limit) : result.rows;
+    const items: AdminRestaurantListItem[] = sliced.map((row) => ({
+      id: row.id,
+      tradeName: row.tradeName,
+      legalName: row.legalName,
+      nit: row.nit,
+      email: row.email,
+      phoneE164: row.phoneE164,
+      status: row.status,
+      createdAt:
+        row.createdAt instanceof Date
+          ? row.createdAt.toISOString()
+          : new Date(row.createdAt).toISOString(),
+      branches: Array.isArray(row.branches) ? row.branches : [],
+    }));
+    const last = items[items.length - 1];
+    const nextCursor =
+      hasMore && last !== undefined
+        ? encodeAdminRestaurantCursor({ createdAt: last.createdAt, id: last.id })
+        : null;
+    return { items, nextCursor };
   }
 
   private async ownsBranch(branchId: string, userId: string): Promise<boolean> {
@@ -375,6 +566,7 @@ export class RestaurantRepository {
          r.id AS "restaurantId",
          r."tradeName" AS "restaurantName",
          r.status::text AS "restaurantStatus",
+         r."reviewNote" AS "reviewNote",
          e.name AS "establishmentName",
          b.name,
          b."addressLine",

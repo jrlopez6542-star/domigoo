@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { BarChart3, CreditCard, FileCheck2, Lock, LogIn, ShieldCheck } from "lucide-react";
+import { BarChart3, CreditCard, FileCheck2, Lock, LogIn, ShieldCheck, Store } from "lucide-react";
 import {
   ADMIN_SECTION_META,
   adminRoleLabel,
   canAccessSection,
   canCancelAdminOrders,
   canLoadAdminStats,
+  canManageAdminRestaurants,
   dsrActionLabel,
   dsrStatusLabel,
   dsrTypeLabel,
@@ -21,14 +22,21 @@ import {
 } from "@/lib/admin-roles";
 import {
   ADMIN_ORDER_CANCEL_REASON_MAX,
+  ADMIN_RESTAURANT_RETURN_REASON_MAX,
+  ADMIN_RESTAURANT_RETURN_REASON_MIN,
+  adminRestaurantStatusLabel,
   buildAdminCancelOrderPayload,
   buildAdminLoginPayload,
+  buildAdminReturnRestaurantPayload,
   buildVerificationDecisionPayload,
   formatAdminSessionLabel,
   formatBogotaDateTime,
+  formatRelativeAgeEs,
   formatVerificationLastDecisionReason,
   isAdminCancellableOrderStatus,
   normalizeAdminOrderId,
+  type AdminRestaurantItem,
+  type AdminRestaurantStatusFilter,
   type AdminSessionIdentity,
   type VerificationCaseLastDecision,
   type VerificationOutcome,
@@ -69,6 +77,11 @@ type DataSubjectRequestItem = {
   closedAt: string | null;
 };
 
+type AdminRestaurantsPageResponse = {
+  restaurants?: AdminRestaurantItem[];
+  nextCursor?: string | null;
+};
+
 async function callProxy<T>(path: string, method: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/proxy/${path}`, {
     method,
@@ -96,6 +109,8 @@ function sectionIcon(section: AdminSectionId) {
   switch (section) {
     case "stats":
       return <BarChart3 size={18} aria-hidden="true" />;
+    case "restaurants":
+      return <Store size={18} aria-hidden="true" />;
     case "verification":
       return <FileCheck2 size={18} aria-hidden="true" />;
     case "subscriptions":
@@ -139,6 +154,18 @@ export function AdminPortal({
   // 4. Estadísticas (SUPERADMIN, OPERATIONS)
   const [stats, setStats] = useState<AdminStats | null>(null);
 
+  // 4a. Bandeja de revisión de restaurantes (SUPERADMIN, OPERATIONS)
+  const [restaurants, setRestaurants] = useState<AdminRestaurantItem[]>([]);
+  const [restaurantStatusFilter, setRestaurantStatusFilter] =
+    useState<AdminRestaurantStatusFilter>("PENDING_REVIEW");
+  const [restaurantsLoaded, setRestaurantsLoaded] = useState(false);
+  const [restaurantsNextCursor, setRestaurantsNextCursor] = useState<string | null>(null);
+  const [confirmActivateRestaurant, setConfirmActivateRestaurant] =
+    useState<AdminRestaurantItem | null>(null);
+  const [returningRestaurant, setReturningRestaurant] = useState<AdminRestaurantItem | null>(null);
+  const [returnReason, setReturnReason] = useState("");
+  const [returnError, setReturnError] = useState("");
+
   // 4b. Cancelación administrativa de pedidos (SUPERADMIN, OPERATIONS)
   const [cancelOrderId, setCancelOrderId] = useState("");
   const [cancelOrder, setCancelOrder] = useState<AdminOrderLookup | null>(null);
@@ -153,11 +180,47 @@ export function AdminPortal({
   const isAuthenticatedAdmin = adminUserId !== null && adminRole !== null;
   const allowedSections = isAuthenticatedAdmin ? getAdminSectionsForRole(adminRole) : [];
 
+  function resetRestaurantInboxState() {
+    setRestaurants([]);
+    setRestaurantStatusFilter("PENDING_REVIEW");
+    setRestaurantsLoaded(false);
+    setRestaurantsNextCursor(null);
+    setConfirmActivateRestaurant(null);
+    setReturningRestaurant(null);
+    setReturnReason("");
+    setReturnError("");
+  }
+
+  async function fetchAdminRestaurantsPage(
+    status: AdminRestaurantStatusFilter,
+    cursor?: string,
+  ): Promise<{ restaurants: AdminRestaurantItem[]; nextCursor: string | null }> {
+    const params = new URLSearchParams({ status });
+    if (cursor) {
+      params.set("cursor", cursor);
+    }
+    const data = await callProxy<AdminRestaurantsPageResponse | null>(
+      `admin/restaurants?${params.toString()}`,
+      "GET",
+    );
+    return {
+      restaurants: Array.isArray(data?.restaurants) ? data.restaurants : [],
+      nextCursor: typeof data?.nextCursor === "string" ? data.nextCursor : null,
+    };
+  }
+
   async function loadInitialDataForRole(role: AdminRole, isActive: () => boolean): Promise<void> {
     if (canLoadAdminStats(role)) {
       const statsData = await callProxy<AdminStats>("admin/stats", "GET");
       if (!isActive()) return;
       setStats(statsData);
+      if (canManageAdminRestaurants(role)) {
+        const page = await fetchAdminRestaurantsPage("PENDING_REVIEW");
+        if (!isActive()) return;
+        setRestaurants(page.restaurants);
+        setRestaurantsNextCursor(page.nextCursor);
+        setRestaurantsLoaded(true);
+      }
       return;
     }
     if (role === "REVIEWER") {
@@ -235,6 +298,24 @@ export function AdminPortal({
     };
   }, [hasSessionCookie]);
 
+  useEffect(() => {
+    if (confirmActivateRestaurant === null && returningRestaurant === null) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && loadingAction === null) {
+        setConfirmActivateRestaurant(null);
+        setReturningRestaurant(null);
+        setReturnReason("");
+        setReturnError("");
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [confirmActivateRestaurant, returningRestaurant, loadingAction]);
+
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
     setErrorMessage("");
@@ -263,6 +344,7 @@ export function AdminPortal({
         setStats(null);
         setCases([]);
         setDsrList([]);
+        resetRestaurantInboxState();
         setErrorMessage("Esta cuenta no tiene permisos administrativos.");
         return;
       }
@@ -273,6 +355,7 @@ export function AdminPortal({
       setStats(null);
       setCases([]);
       setDsrList([]);
+      resetRestaurantInboxState();
       setStatusMessage("Sesión administrativa iniciada.");
       try {
         await loadInitialDataForRole(role, () => true);
@@ -306,6 +389,7 @@ export function AdminPortal({
       setStats(null);
       setCancelOrderId("");
       resetOrderCancel();
+      resetRestaurantInboxState();
       setDsrList([]);
       setDsrId("");
       setStatusMessage("Sesión administrativa cerrada.");
@@ -640,6 +724,116 @@ export function AdminPortal({
     );
   }
 
+  async function handleLoadRestaurants(
+    status: AdminRestaurantStatusFilter = restaurantStatusFilter,
+    silentStatus = false,
+    options?: { cursor?: string; append?: boolean },
+  ) {
+    if (!canManageAdminRestaurants(adminRole)) {
+      return;
+    }
+    setErrorMessage("");
+    if (!silentStatus) {
+      setStatusMessage("");
+    }
+    setLoadingAction("restaurants-list");
+    try {
+      const page = await fetchAdminRestaurantsPage(status, options?.cursor);
+      setRestaurants((prev) =>
+        options?.append ? [...prev, ...page.restaurants] : page.restaurants,
+      );
+      setRestaurantsNextCursor(page.nextCursor);
+      setRestaurantsLoaded(true);
+      if (!silentStatus) {
+        setStatusMessage(
+          `Restaurantes cargados (${adminRestaurantStatusLabel(status)}): ${String(page.restaurants.length)}`,
+        );
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "No se pudieron cargar los restaurantes.",
+      );
+    } finally {
+      setLoadingAction(null);
+    }
+  }
+
+  async function handleConfirmActivateRestaurant() {
+    if (
+      confirmActivateRestaurant === null ||
+      !canManageAdminRestaurants(adminRole) ||
+      loadingAction !== null
+    ) {
+      return;
+    }
+    const target = confirmActivateRestaurant;
+    setErrorMessage("");
+    setStatusMessage("");
+    setLoadingAction("restaurant-activate");
+    try {
+      await callProxy<{ status: string }>(
+        `admin/restaurants/${encodeURIComponent(target.id)}/activate`,
+        "POST",
+      );
+      setConfirmActivateRestaurant(null);
+      const page = await fetchAdminRestaurantsPage(restaurantStatusFilter);
+      setRestaurants(page.restaurants);
+      setRestaurantsNextCursor(page.nextCursor);
+      setRestaurantsLoaded(true);
+      setStatusMessage(
+        `Restaurante ${target.tradeName} activado. Ya puede recibir y publicar domicilios.`,
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "No se pudo activar el restaurante.");
+    } finally {
+      setLoadingAction(null);
+    }
+  }
+
+  async function handleConfirmReturnRestaurant(e: FormEvent) {
+    e.preventDefault();
+    if (
+      returningRestaurant === null ||
+      !canManageAdminRestaurants(adminRole) ||
+      loadingAction !== null
+    ) {
+      return;
+    }
+    const payload = buildAdminReturnRestaurantPayload(returnReason);
+    if (payload === null) {
+      setReturnError(
+        `Escribe un motivo entre ${String(ADMIN_RESTAURANT_RETURN_REASON_MIN)} y ${String(ADMIN_RESTAURANT_RETURN_REASON_MAX)} caracteres.`,
+      );
+      return;
+    }
+    const target = returningRestaurant;
+    setReturnError("");
+    setErrorMessage("");
+    setStatusMessage("");
+    setLoadingAction("restaurant-return");
+    try {
+      await callProxy<{ status: string; reviewNote: string }>(
+        `admin/restaurants/${encodeURIComponent(target.id)}/return`,
+        "POST",
+        payload,
+      );
+      setReturningRestaurant(null);
+      setReturnReason("");
+      const page = await fetchAdminRestaurantsPage(restaurantStatusFilter);
+      setRestaurants(page.restaurants);
+      setRestaurantsNextCursor(page.nextCursor);
+      setRestaurantsLoaded(true);
+      setStatusMessage(`Restaurante ${target.tradeName} devuelto a borrador.`);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "No se pudo devolver el restaurante a borrador.";
+      setReturnError(msg);
+      setErrorMessage(msg);
+    } finally {
+      setLoadingAction(null);
+    }
+  }
+
   function renderSection(section: AdminSectionId) {
     if (!canAccessSection(adminRole, section)) {
       return null;
@@ -700,6 +894,243 @@ export function AdminPortal({
             </div>
           ) : null}
           {renderOrderCancel()}
+        </section>
+      );
+    }
+
+    if (section === "restaurants") {
+      const emptyLabel =
+        restaurantStatusFilter === "PENDING_REVIEW"
+          ? "No hay restaurantes en revisión."
+          : restaurantStatusFilter === "DRAFT"
+            ? "No hay restaurantes en borrador."
+            : "No hay restaurantes activos.";
+      return (
+        <section
+          key="restaurants"
+          id="admin-restaurantes"
+          data-testid="section-restaurants"
+          className="adm-card"
+        >
+          <h2 className="adm-card-title">
+            <Store size={20} aria-hidden="true" />
+            Restaurantes en revisión
+          </h2>
+          <p style={{ color: "var(--dg-text-muted)", fontSize: "0.9rem", marginTop: 0 }}>
+            Revisa los registros enviados por restaurantes para activarlos o devolverlos a borrador
+            con motivo.
+          </p>
+
+          <div className="adm-btn-row" style={{ alignItems: "flex-end", marginBottom: "12px" }}>
+            <label
+              className="adm-field"
+              style={{ flex: "1 1 180px", minWidth: 0 }}
+              htmlFor="admin-restaurant-status-filter"
+            >
+              Estado
+              <select
+                id="admin-restaurant-status-filter"
+                className="adm-select"
+                data-testid="admin-restaurants-status-filter"
+                value={restaurantStatusFilter}
+                disabled={loadingAction !== null}
+                onChange={(e) => {
+                  const next = e.target.value as AdminRestaurantStatusFilter;
+                  setRestaurantStatusFilter(next);
+                  void handleLoadRestaurants(next, true);
+                }}
+              >
+                <option value="PENDING_REVIEW">En revisión</option>
+                <option value="DRAFT">En borrador</option>
+                <option value="ACTIVE">Activos</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              className="adm-btn adm-btn--secondary"
+              data-testid="admin-restaurants-refresh-btn"
+              disabled={loadingAction !== null}
+              onClick={() => {
+                void handleLoadRestaurants(restaurantStatusFilter, false);
+              }}
+            >
+              {loadingAction === "restaurants-list" ? "Cargando..." : "Actualizar"}
+            </button>
+          </div>
+
+          {loadingAction === "restaurants-list" && !restaurantsLoaded ? (
+            <p
+              data-testid="admin-restaurants-loading"
+              style={{ color: "var(--dg-text-muted)", fontSize: "0.9rem", marginTop: "12px" }}
+            >
+              Cargando restaurantes...
+            </p>
+          ) : restaurants.length === 0 ? (
+            <p
+              data-testid="admin-restaurants-empty"
+              style={{ color: "var(--dg-text-muted)", fontSize: "0.9rem", marginTop: "12px" }}
+            >
+              {emptyLabel}
+            </p>
+          ) : (
+            <ul data-testid="admin-restaurants-list" className="adm-case-list">
+              {restaurants.map((restaurant) => (
+                <li
+                  key={restaurant.id}
+                  data-testid={`admin-restaurant-card-${restaurant.id}`}
+                  className="adm-case-item"
+                  style={{ display: "grid", gap: "10px", padding: "14px 12px" }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ fontSize: "1rem", display: "block" }}>
+                        {restaurant.tradeName}
+                      </strong>
+                      <span style={{ color: "var(--dg-text-muted)", fontSize: "0.84rem" }}>
+                        {restaurant.legalName}
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      <span className="adm-role-pill">
+                        {adminRestaurantStatusLabel(restaurant.status)}
+                      </span>
+                      <span
+                        data-testid={`admin-restaurant-age-${restaurant.id}`}
+                        style={{
+                          fontSize: "0.82rem",
+                          color: "var(--dg-text-muted)",
+                          alignSelf: "center",
+                        }}
+                      >
+                        {formatRelativeAgeEs(restaurant.createdAt)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gap: "4px", fontSize: "0.86rem" }}>
+                    <div>
+                      <strong>NIT:</strong> {restaurant.nit}
+                    </div>
+                    <div>
+                      <strong>Teléfono:</strong> {restaurant.phoneE164}
+                    </div>
+                    <div>
+                      <strong>Correo:</strong> {restaurant.email}
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gap: "6px" }}>
+                    <strong style={{ fontSize: "0.86rem" }}>Sucursales</strong>
+                    {restaurant.branches.length === 0 ? (
+                      <span style={{ color: "var(--dg-text-muted)", fontSize: "0.84rem" }}>
+                        Sin sucursales registradas.
+                      </span>
+                    ) : (
+                      <ul
+                        style={{
+                          listStyle: "none",
+                          margin: 0,
+                          padding: 0,
+                          display: "grid",
+                          gap: "6px",
+                        }}
+                      >
+                        {restaurant.branches.map((branch) => (
+                          <li
+                            key={branch.id}
+                            data-testid={`admin-restaurant-branch-${branch.id}`}
+                            style={{
+                              background: "#ffffff",
+                              border: "1px solid var(--dg-border)",
+                              borderRadius: "8px",
+                              padding: "8px 10px",
+                              display: "grid",
+                              gap: "4px",
+                            }}
+                          >
+                            <div style={{ fontWeight: 600 }}>{branch.name}</div>
+                            <div style={{ color: "var(--dg-text-muted)", fontSize: "0.84rem" }}>
+                              {branch.addressLine}
+                            </div>
+                            {!branch.hasLocation || !branch.hasHours ? (
+                              <div className="adm-btn-row" style={{ gap: "6px" }}>
+                                {!branch.hasLocation ? (
+                                  <span className="adm-warn-pill">Sin ubicación</span>
+                                ) : null}
+                                {!branch.hasHours ? (
+                                  <span className="adm-warn-pill">Sin horarios</span>
+                                ) : null}
+                              </div>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {restaurant.status === "PENDING_REVIEW" ? (
+                    <div className="adm-btn-row" style={{ marginTop: "4px" }}>
+                      <button
+                        type="button"
+                        className="adm-btn"
+                        data-testid={`admin-restaurant-activate-btn-${restaurant.id}`}
+                        disabled={loadingAction !== null}
+                        onClick={() => {
+                          setErrorMessage("");
+                          setStatusMessage("");
+                          setConfirmActivateRestaurant(restaurant);
+                        }}
+                      >
+                        Activar
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-btn adm-btn--secondary"
+                        data-testid={`admin-restaurant-return-btn-${restaurant.id}`}
+                        disabled={loadingAction !== null}
+                        onClick={() => {
+                          setErrorMessage("");
+                          setStatusMessage("");
+                          setReturnReason("");
+                          setReturnError("");
+                          setReturningRestaurant(restaurant);
+                        }}
+                      >
+                        Devolver…
+                      </button>
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {restaurantsNextCursor !== null ? (
+            <div style={{ marginTop: "12px" }}>
+              <button
+                type="button"
+                className="adm-btn adm-btn--secondary"
+                data-testid="admin-restaurants-load-more"
+                disabled={loadingAction !== null}
+                onClick={() => {
+                  void handleLoadRestaurants(restaurantStatusFilter, true, {
+                    cursor: restaurantsNextCursor,
+                    append: true,
+                  });
+                }}
+              >
+                {loadingAction === "restaurants-list" ? "Cargando..." : "Cargar más"}
+              </button>
+            </div>
+          ) : null}
         </section>
       );
     }
@@ -1217,6 +1648,154 @@ export function AdminPortal({
           {isAuthenticatedAdmin ? allowedSections.map((section) => renderSection(section)) : null}
         </main>
       </div>
+
+      {confirmActivateRestaurant !== null ? (
+        <div className="adm-modal-backdrop">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-activate-restaurant-title"
+            data-testid="admin-restaurant-activate-dialog"
+            className="adm-modal"
+          >
+            <h2
+              id="confirm-activate-restaurant-title"
+              className="adm-card-title"
+              style={{ marginBottom: 0 }}
+            >
+              Confirmar activación
+            </h2>
+            <p style={{ margin: 0, fontSize: "0.95rem" }}>
+              ¿Activar {confirmActivateRestaurant.tradeName}? Podrá recibir y publicar domicilios
+            </p>
+            <div className="adm-btn-row" style={{ justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="adm-btn adm-btn--secondary"
+                data-testid="admin-restaurant-cancel-activate-btn"
+                disabled={loadingAction !== null}
+                onClick={() => {
+                  setConfirmActivateRestaurant(null);
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="adm-btn"
+                data-testid="admin-restaurant-confirm-activate-btn"
+                disabled={loadingAction !== null}
+                onClick={() => {
+                  void handleConfirmActivateRestaurant();
+                }}
+              >
+                {loadingAction === "restaurant-activate" ? "Activando..." : "Confirmar activación"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {returningRestaurant !== null ? (
+        <div className="adm-modal-backdrop">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="return-restaurant-title"
+            data-testid="admin-restaurant-return-dialog"
+            className="adm-modal"
+          >
+            <h2 id="return-restaurant-title" className="adm-card-title" style={{ marginBottom: 0 }}>
+              Devolver a borrador: {returningRestaurant.tradeName}
+            </h2>
+            <p style={{ margin: 0, color: "var(--dg-text-muted)", fontSize: "0.88rem" }}>
+              Indica qué debe corregir el restaurante antes de volver a enviar su registro. Este
+              motivo será visible para los miembros activos del restaurante.
+            </p>
+            <form
+              className="adm-form"
+              onSubmit={(e) => {
+                void handleConfirmReturnRestaurant(e);
+              }}
+            >
+              <label className="adm-field" htmlFor="admin-restaurant-return-reason">
+                Motivo de devolución (obligatorio)
+                <textarea
+                  id="admin-restaurant-return-reason"
+                  className="adm-textarea"
+                  name="returnReason"
+                  data-testid="admin-restaurant-return-reason-input"
+                  value={returnReason}
+                  onChange={(e) => {
+                    setReturnReason(e.target.value);
+                    if (returnError) {
+                      setReturnError("");
+                    }
+                  }}
+                  minLength={ADMIN_RESTAURANT_RETURN_REASON_MIN}
+                  maxLength={ADMIN_RESTAURANT_RETURN_REASON_MAX}
+                  placeholder="Ejemplo: Verifica el NIT y completa el horario de la sucursal principal."
+                  required
+                />
+              </label>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                  fontSize: "0.82rem",
+                  color: "var(--dg-text-muted)",
+                }}
+              >
+                <span>
+                  Mínimo {ADMIN_RESTAURANT_RETURN_REASON_MIN} caracteres, máximo{" "}
+                  {ADMIN_RESTAURANT_RETURN_REASON_MAX}.
+                </span>
+                <span data-testid="admin-restaurant-return-counter">
+                  {returnReason.trim().length}/{ADMIN_RESTAURANT_RETURN_REASON_MAX}
+                </span>
+              </div>
+              {returnError ? (
+                <div
+                  role="alert"
+                  className="adm-alert adm-alert--error"
+                  data-testid="admin-restaurant-return-error"
+                >
+                  {returnError}
+                </div>
+              ) : null}
+              <div className="adm-btn-row" style={{ justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="adm-btn adm-btn--secondary"
+                  data-testid="admin-restaurant-cancel-return-btn"
+                  disabled={loadingAction !== null}
+                  onClick={() => {
+                    setReturningRestaurant(null);
+                    setReturnReason("");
+                    setReturnError("");
+                  }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="adm-btn adm-btn--danger"
+                  data-testid="admin-restaurant-confirm-return-btn"
+                  disabled={
+                    loadingAction !== null ||
+                    buildAdminReturnRestaurantPayload(returnReason) === null
+                  }
+                >
+                  {loadingAction === "restaurant-return"
+                    ? "Devolviendo..."
+                    : "Confirmar devolución"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

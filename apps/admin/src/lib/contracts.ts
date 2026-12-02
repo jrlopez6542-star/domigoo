@@ -160,3 +160,82 @@ export function buildAdminCancelOrderPayload(reason: string): AdminCancelOrderPa
   }
   return { reason: trimmed };
 }
+
+export type AdminRestaurantStatusFilter = "PENDING_REVIEW" | "DRAFT" | "ACTIVE";
+
+export type AdminRestaurantBranch = {
+  id: string;
+  name: string;
+  addressLine: string;
+  hasLocation: boolean;
+  hasHours: boolean;
+  status: string;
+};
+
+export type AdminRestaurantItem = {
+  id: string;
+  tradeName: string;
+  legalName: string;
+  nit: string;
+  email: string;
+  phoneE164: string;
+  status: string;
+  createdAt: string;
+  branches: AdminRestaurantBranch[];
+};
+
+export const ADMIN_RESTAURANT_RETURN_REASON_MIN = 5;
+export const ADMIN_RESTAURANT_RETURN_REASON_MAX = 300;
+
+export type AdminReturnRestaurantPayload = { reason: string };
+
+/** Contrato de POST /v1/admin/restaurants/:id/return: motivo obligatorio, 5 a 300 caracteres. */
+export function buildAdminReturnRestaurantPayload(
+  reason: string,
+): AdminReturnRestaurantPayload | null {
+  const trimmed = reason.trim();
+  if (
+    trimmed.length < ADMIN_RESTAURANT_RETURN_REASON_MIN ||
+    trimmed.length > ADMIN_RESTAURANT_RETURN_REASON_MAX
+  ) {
+    return null;
+  }
+  return { reason: trimmed };
+}
+
+const ADMIN_RESTAURANT_STATUS_LABELS: Record<string, string> = {
+  PENDING_REVIEW: "En revisión",
+  DRAFT: "En borrador",
+  ACTIVE: "Activo",
+  SUSPENDED: "Suspendido",
+  CLOSED: "Cerrado",
+};
+
+export function adminRestaurantStatusLabel(status: string): string {
+  return ADMIN_RESTAURANT_STATUS_LABELS[status] ?? status;
+}
+
+/** Antigüedad legible en español de Colombia («hace menos de 1 min», «hace 2 h», «hace 3 d»). */
+export function formatRelativeAgeEs(iso: string | null | undefined, now = new Date()): string {
+  if (!iso) {
+    return "Sin fecha";
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return "Sin fecha";
+  }
+  const diffMs = Math.max(0, now.getTime() - date.getTime());
+  const minutes = Math.floor(diffMs / 60_000);
+  if (minutes < 1) {
+    return "hace menos de 1 min";
+  }
+  if (minutes < 60) {
+    return `hace ${String(minutes)} min`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return `hace ${String(hours)} h`;
+  }
+  const days = Math.floor(hours / 24);
+  return `hace ${String(days)} d`;
+}

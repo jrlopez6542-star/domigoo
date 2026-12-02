@@ -178,9 +178,11 @@ model Restaurant {
   nit       String           @unique @db.VarChar(20)
   email     String           @db.VarChar(254)
   phoneE164 String           @db.VarChar(20)
-  status    RestaurantStatus @default(DRAFT)
-  createdAt DateTime         @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime         @updatedAt @db.Timestamptz(6)
+  status     RestaurantStatus @default(DRAFT)
+  /// ORDEN 054: motivo de devolución administrativa al regresar de PENDING_REVIEW a DRAFT.
+  reviewNote String?          @db.VarChar(300)
+  createdAt  DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime         @updatedAt @db.Timestamptz(6)
 
   establishments    Establishment[]
   memberships       RestaurantMembership[]

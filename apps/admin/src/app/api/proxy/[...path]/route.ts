@@ -21,6 +21,11 @@ const ADMIN_ORDER_ROUTE = /^admin\/orders\/[A-Za-z0-9_-]{1,64}(\/cancel)?$/;
 const ADMIN_ORDER_LOOKUP_ROUTE = /^admin\/orders\/[A-Za-z0-9_-]{1,64}$/;
 const ADMIN_ORDER_CANCEL_ROUTE = /^admin\/orders\/[A-Za-z0-9_-]{1,64}\/cancel$/;
 
+// ORDEN 054: bandeja de revisión de restaurantes — solo listado GET y acciones POST activate/return.
+const ADMIN_RESTAURANTS_LIST_ROUTE = "admin/restaurants";
+const ADMIN_RESTAURANT_ACTION_ROUTE =
+  /^admin\/restaurants\/[A-Za-z0-9_-]{1,64}\/(activate|return)$/;
+
 type AdminOrderProjection = "lookup" | "cancel";
 
 /**
@@ -109,6 +114,12 @@ function isAllowedAdminProxyPath(segments: string[], method: string): boolean {
   const joined = segments.join("/");
   if (ALLOWED_EXACT_ROUTES.has(joined)) {
     return true;
+  }
+  if (joined === ADMIN_RESTAURANTS_LIST_ROUTE) {
+    return method === "GET";
+  }
+  if (ADMIN_RESTAURANT_ACTION_ROUTE.test(joined)) {
+    return method === "POST";
   }
   if (ADMIN_ORDER_ROUTE.test(joined)) {
     // Solo GET admin/orders/:id y POST admin/orders/:id/cancel; cualquier otro método se rechaza.

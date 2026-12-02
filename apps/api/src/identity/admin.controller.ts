@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -6,13 +7,20 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { AuditRecorder } from "../audit/audit.service.js";
 import { Database } from "../database.js";
-import { RestaurantRepository } from "../restaurants/restaurant.repository.js";
+import {
+  ADMIN_RESTAURANT_LIST_STATUSES,
+  decodeAdminRestaurantCursor,
+  RestaurantRepository,
+  type AdminRestaurantListItem,
+  type AdminRestaurantStatusFilter,
+} from "../restaurants/restaurant.repository.js";
 import {
   ALL_ADMIN_ROLES,
   AdminDenyStatus,
@@ -21,6 +29,11 @@ import {
   type PlatformRole,
 } from "./admin-roles.js";
 import { AdminGuard, type AdminRequest } from "./admin.guard.js";
+
+const DEFAULT_ADMIN_RESTAURANTS_LIMIT = 20;
+const MAX_ADMIN_RESTAURANTS_LIMIT = 50;
+const RETURN_REASON_MIN = 5;
+const RETURN_REASON_MAX = 300;
 
 @ApiTags("admin")
 @Controller("v1/admin")
@@ -82,6 +95,26 @@ export class AdminController {
     return { role };
   }
 
+  @Get("restaurants")
+  @UseGuards(AdminGuard)
+  @AdminRoles("SUPERADMIN", "OPERATIONS")
+  @ApiOperation({ summary: "Lista restaurantes por estado para revisión administrativa" })
+  async listRestaurants(
+    @Query("status") rawStatus?: string,
+    @Query("limit") rawLimit?: string,
+    @Query("cursor") rawCursor?: string,
+  ): Promise<{ restaurants: AdminRestaurantListItem[]; nextCursor: string | null }> {
+    const status = parseAdminRestaurantStatus(rawStatus);
+    const limit = parseAdminRestaurantsLimit(rawLimit);
+    const cursor = parseAdminRestaurantsCursor(rawCursor);
+    const page = await this.restaurants.listForAdmin({
+      status,
+      limit,
+      ...(cursor !== undefined ? { cursor } : {}),
+    });
+    return { restaurants: page.items, nextCursor: page.nextCursor };
+  }
+
   @Post("restaurants/:id/activate")
   @UseGuards(AdminGuard)
   @AdminRoles("SUPERADMIN", "OPERATIONS")
@@ -107,6 +140,88 @@ export class AdminController {
     });
     return { status: "ACTIVE" };
   }
+
+  @Post("restaurants/:id/return")
+  @UseGuards(AdminGuard)
+  @AdminRoles("SUPERADMIN", "OPERATIONS")
+  @ApiOperation({ summary: "Devuelve un restaurante en revisión a borrador con un motivo" })
+  async returnRestaurant(
+    @Param("id") restaurantId: string,
+    @Body() body: unknown,
+    @Req() request: AdminRequest,
+  ): Promise<{ status: "DRAFT"; reviewNote: string }> {
+    if (request.auth === undefined) {
+      throw new NotFoundException();
+    }
+    const reason = readReturnReason(body);
+    const returned = await this.restaurants.returnRestaurantToDraft({
+      restaurantId,
+      actorId: request.auth.userId,
+      reason,
+    });
+    if (!returned) {
+      throw new NotFoundException();
+    }
+    return { status: "DRAFT", reviewNote: reason };
+  }
+}
+
+function parseAdminRestaurantStatus(raw?: string): AdminRestaurantStatusFilter {
+  if (raw === undefined || raw.trim() === "") {
+    return "PENDING_REVIEW";
+  }
+  const trimmed = raw.trim();
+  const matched = ADMIN_RESTAURANT_LIST_STATUSES.find((item) => item === trimmed);
+  if (matched === undefined) {
+    throw new BadRequestException("El estado debe ser PENDING_REVIEW, DRAFT o ACTIVE");
+  }
+  return matched;
+}
+
+function parseAdminRestaurantsLimit(raw?: string): number {
+  if (raw === undefined || raw.trim() === "") {
+    return DEFAULT_ADMIN_RESTAURANTS_LIMIT;
+  }
+  if (!/^\d+$/.test(raw.trim())) {
+    throw new BadRequestException("El límite debe ser un número entero entre 1 y 50");
+  }
+  const parsed = Number.parseInt(raw.trim(), 10);
+  if (parsed < 1 || parsed > MAX_ADMIN_RESTAURANTS_LIMIT) {
+    throw new BadRequestException("El límite debe estar entre 1 y 50");
+  }
+  return parsed;
+}
+
+function parseAdminRestaurantsCursor(raw?: string) {
+  if (raw === undefined || raw.trim() === "") {
+    return undefined;
+  }
+  const decoded = decodeAdminRestaurantCursor(raw);
+  if (decoded === null) {
+    throw new BadRequestException("El cursor de paginación no es válido");
+  }
+  return decoded;
+}
+
+function readReturnReason(body: unknown): string {
+  if (typeof body !== "object" || body === null || !("reason" in body)) {
+    throw new BadRequestException(
+      `El motivo es obligatorio y debe tener entre ${String(RETURN_REASON_MIN)} y ${String(RETURN_REASON_MAX)} caracteres`,
+    );
+  }
+  const raw = (body as { reason?: unknown }).reason;
+  if (typeof raw !== "string") {
+    throw new BadRequestException(
+      `El motivo es obligatorio y debe tener entre ${String(RETURN_REASON_MIN)} y ${String(RETURN_REASON_MAX)} caracteres`,
+    );
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length < RETURN_REASON_MIN || trimmed.length > RETURN_REASON_MAX) {
+    throw new BadRequestException(
+      `El motivo debe tener entre ${String(RETURN_REASON_MIN)} y ${String(RETURN_REASON_MAX)} caracteres`,
+    );
+  }
+  return trimmed;
 }
 
 function readPlatformRole(body: unknown): PlatformRole | null {
