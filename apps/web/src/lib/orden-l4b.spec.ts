@@ -226,8 +226,11 @@ describe("L4-B — ORDEN 044 (finalidades separadas), 041 (declaración por pedi
     ]);
   });
 
-  it("UI: casillas de declaración/autorización con área táctil >= 44 px", () => {
+  it("UI: casillas con área táctil >= 44 px y fila de acciones del registro fija al pie en celular", () => {
     const css = read("src/styles/domigoo.css");
     expect(css).toMatch(/\.dg-check-row--touch\s*\{[^}]*min-height:\s*44px/);
+    expect(css).toMatch(
+      /\.dg-auth-form > \.dg-btn-row\s*\{[^}]*position:\s*sticky[^}]*bottom:\s*0/,
+    );
   });
 });

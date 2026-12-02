@@ -1042,6 +1042,24 @@ button,
     font-size: 0.69rem;
   }
 
+  /*
+   * L4-B (mobile.spec a 360 px): el registro creció con las casillas separadas (ORDEN 025/036/044)
+   * y al llevar "Registrarme" a la vista (scrollIntoViewIfNeeded lo centra) el campo de correo
+   * quedaba por encima de la pantalla. En vez de seguir encogiendo letra, la fila de acciones queda
+   * fija al pie de la tarjeta en celular: el botón está visible desde el inicio junto al correo y
+   * sigue al alcance mientras se marcan las casillas. Fondo sólido para no mezclarse con el texto.
+   */
+  .dg-auth-form > .dg-btn-row {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: 0 -10px -8px;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: var(--dg-surface);
+    border-top: 1px solid var(--dg-border);
+    border-radius: 0 0 var(--dg-radius) var(--dg-radius);
+  }
+
   .dg-auth-form .dg-inline-link {
     display: inline-flex;
     align-items: center;
