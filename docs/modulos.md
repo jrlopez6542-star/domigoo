@@ -110,6 +110,8 @@ Prefijo `/v1`. Los cuerpos y los códigos exactos los fija el OpenAPI de cada mi
 | `POST /v1/couriers/me/location` | couriers | El propio, consentimiento vigente |
 | `GET /v1/branches/:id/couriers` | dispatch | Membresía, solo elegibles dentro del radio, sin teléfono del cliente |
 | `POST /v1/orders` | orders | Membresía operativa |
+| `GET /v1/orders/mine` | orders | Listado del restaurante o del domiciliario asignado |
+| `GET /v1/orders/:id` | orders | Proyección diferenciada: restaurante, domiciliario asignado u operaciones (404 para ajenos) |
 | `POST /v1/orders/:id/quote` | orders | Membresía del pedido |
 | `POST /v1/orders/:id/publish` | dispatch | Membresía, modo `DIRECT` u `OPEN` |
 | `POST /v1/orders/:id/offers` | dispatch | Otra oferta directa mientras sigue `SEEKING_COURIER` |
@@ -130,6 +132,15 @@ Prefijo `/v1`. Los cuerpos y los códigos exactos los fija el OpenAPI de cada mi
 | `GET /v1/admin/stats` | stats | `OPERATIONS`, `SECURITY` o `SUPERADMIN` |
 
 `GET /health` y `GET /ready` no llevan prefijo de versión. `ready` falla si la base no responde.
+
+### Proyección del domiciliario asignado (`GET /v1/orders/:id` y `GET /v1/orders/mine`)
+
+Solo el domiciliario asignado al pedido accede a su vista (cualquier otro domiciliario recibe `404`; `GET /v1/offers/available` no expone teléfonos ni coordenadas exactas antes de aceptar):
+
+- **Datos de recogida**: `restaurantName`, `branchName` y `pickupAddress` (`branches.addressLine`).
+- **Solo antes de recoger** (`ACCEPTED`, `ARRIVING_PICKUP`, `AT_PICKUP`): `restaurantPhone` (`restaurants.phoneE164`), `pickupLongitude` y `pickupLatitude`. Se omiten desde `PICKED_UP` y en cualquier estado terminal.
+- **Estados no terminales desde `ACCEPTED`** (`ACCEPTED`, `ARRIVING_PICKUP`, `AT_PICKUP`, `PICKED_UP`, `AT_DROPOFF`): `customerPhone`, `dropoffLongitude` y `dropoffLatitude`.
+- **Estados terminales** (`DELIVERED`, `EXPIRED`, `CANCELLED_*`, `FAILED`): se omiten ambos teléfonos y todas las coordenadas.
 
 ## 4. Máquina del pedido
 
