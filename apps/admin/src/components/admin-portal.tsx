@@ -34,6 +34,7 @@ import {
   formatRelativeAgeEs,
   formatVerificationLastDecisionReason,
   isAdminCancellableOrderStatus,
+  mergeUniqueAdminRestaurants,
   normalizeAdminOrderId,
   type AdminRestaurantItem,
   type AdminRestaurantStatusFilter,
@@ -740,7 +741,7 @@ export function AdminPortal({
     try {
       const page = await fetchAdminRestaurantsPage(status, options?.cursor);
       setRestaurants((prev) =>
-        options?.append ? [...prev, ...page.restaurants] : page.restaurants,
+        options?.append ? mergeUniqueAdminRestaurants(prev, page.restaurants) : page.restaurants,
       );
       setRestaurantsNextCursor(page.nextCursor);
       setRestaurantsLoaded(true);

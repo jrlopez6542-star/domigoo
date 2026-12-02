@@ -439,7 +439,7 @@ export class RestaurantRepository {
          r.email,
          r."phoneE164",
          r.status::text AS status,
-         r."createdAt",
+         date_trunc('milliseconds', r."createdAt") AS "createdAt",
          COALESCE(
            (
              SELECT json_agg(
@@ -461,8 +461,11 @@ export class RestaurantRepository {
          ) AS branches
        FROM restaurants r
        WHERE r.status = $1::"RestaurantStatus"
-         AND ($2::timestamptz IS NULL OR (r."createdAt", r.id) > ($2::timestamptz, $3::uuid))
-       ORDER BY r."createdAt" ASC, r.id ASC
+         AND (
+           $2::timestamptz IS NULL
+           OR (date_trunc('milliseconds', r."createdAt"), r.id) > ($2::timestamptz, $3::uuid)
+         )
+       ORDER BY date_trunc('milliseconds', r."createdAt") ASC, r.id ASC
        LIMIT $4`,
       [input.status, input.cursor?.createdAt ?? null, input.cursor?.id ?? null, fetchLimit],
     );

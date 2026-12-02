@@ -462,4 +462,82 @@ describe("ORDEN 054 — Bandeja admin de restaurantes en revisión, devolución 
       await db.end();
     }
   });
+
+  it("ORDEN 054b: pagina con limit=1 sobre createdAt con microsegundos reales sin repetir elementos ni entrar en bucle", async () => {
+    const opsToken = await registerUser("ops-054b@example.invalid");
+    const ownerToken = await registerUser("dueno-054b@example.invalid");
+
+    const db = new Pool({ connectionString: databaseUrl });
+    try {
+      await db.query(
+        `INSERT INTO admin_profiles ("userId", "displayName", role, "createdAt", "updatedAt")
+         SELECT id, 'Operaciones 054b', 'OPERATIONS'::"PlatformRole", now(), now()
+         FROM users WHERE email = 'ops-054b@example.invalid'`,
+      );
+
+      // Crear 3 restaurantes en PENDING_REVIEW sin fijar createdAt (conservando microsegundos reales de now())
+      const createdIds: string[] = [];
+      for (const idx of [1, 2, 3]) {
+        const created = await createRestaurant({
+          token: ownerToken,
+          legalName: `Comidas Micro ${String(idx)} S.A.S.`,
+          tradeName: `Comidas Micro ${String(idx)}`,
+          nit: `90054900${String(idx)}`,
+          email: `micro-${String(idx)}@example.invalid`,
+          phoneE164: `+57300111940${String(idx)}`,
+          branchName: `Sede ${String(idx)}`,
+          addressLine: `Calle ${String(idx)} # 4-10, Sopó`,
+        });
+        await request(server())
+          .post(`/v1/restaurants/${created.id}/submit`)
+          .set("Authorization", `Bearer ${ownerToken}`)
+          .expect(201);
+        createdIds.push(created.id);
+      }
+
+      const expectedOrder = await db.query<{ id: string }>(
+        `SELECT id
+         FROM restaurants
+         WHERE status = 'PENDING_REVIEW'
+         ORDER BY date_trunc('milliseconds', "createdAt") ASC, id ASC`,
+      );
+      expect(expectedOrder.rows.map((row) => row.id)).toHaveLength(3);
+      expect(new Set(expectedOrder.rows.map((row) => row.id))).toEqual(new Set(createdIds));
+
+      // Recorrer con limit=1 y tope de iteraciones para fallar si hubiera bucle infinito
+      const maxPages = 10;
+      const seenIds: string[] = [];
+      let cursor: string | null = null;
+      let pages = 0;
+
+      for (let i = 0; i < maxPages; i += 1) {
+        const query =
+          cursor === null
+            ? "/v1/admin/restaurants?status=PENDING_REVIEW&limit=1"
+            : `/v1/admin/restaurants?status=PENDING_REVIEW&limit=1&cursor=${encodeURIComponent(cursor)}`;
+        const res = await request(server())
+          .get(query)
+          .set("Authorization", `Bearer ${opsToken}`)
+          .expect(200);
+        const body = record(res.body);
+        const items = body["restaurants"] as Array<Record<string, unknown>>;
+        pages += 1;
+        for (const item of items) {
+          seenIds.push(String(item["id"]));
+        }
+        cursor = typeof body["nextCursor"] === "string" ? body["nextCursor"] : null;
+        if (cursor === null) {
+          break;
+        }
+      }
+
+      expect(cursor).toBeNull();
+      expect(pages).toBe(3);
+      expect(seenIds).toHaveLength(3);
+      expect(new Set(seenIds).size).toBe(3);
+      expect(seenIds).toEqual(expectedOrder.rows.map((row) => row.id));
+    } finally {
+      await db.end();
+    }
+  });
 });

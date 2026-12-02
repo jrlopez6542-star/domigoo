@@ -283,6 +283,67 @@ test.describe("ORDEN 054 — Bandeja admin de restaurantes en revisión (390px y
     });
   }
 
+  test("ORDEN 054b: Cargar más anexa restaurantes nuevos e ignora ids ya presentes (390px y 360px)", async ({
+    page,
+  }) => {
+    const initial = makeInitialRestaurants();
+    const first = initial[0];
+    const second = initial[1];
+    if (!first || !second) {
+      throw new Error("Fixture de prueba incompleto");
+    }
+
+    await page.route("**/api/proxy/**", async (route) => {
+      const reqUrl = new URL(route.request().url());
+      const method = route.request().method();
+      const json = (status: number, body: unknown) =>
+        route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+
+      if (reqUrl.pathname.endsWith("/auth/login") && method === "POST") {
+        return json(200, { id: "usr-ops-054b", email: "ops-054@example.invalid" });
+      }
+      if (reqUrl.pathname.endsWith("/admin/me") && method === "GET") {
+        return json(200, { role: "OPERATIONS" });
+      }
+      if (reqUrl.pathname.endsWith("/admin/stats") && method === "GET") {
+        return json(200, {
+          ordersByStatus: {},
+          eligibleCouriers: 1,
+          medianAcceptSeconds: null,
+          openIncidents: 0,
+        });
+      }
+      if (reqUrl.pathname.endsWith("/admin/restaurants") && method === "GET") {
+        const cursor = reqUrl.searchParams.get("cursor");
+        if (!cursor) {
+          return json(200, { restaurants: [first], nextCursor: "cursor-page-2" });
+        }
+        // Defensa en profundidad: aunque llegara un id repetido junto a uno nuevo, no debe duplicarse
+        return json(200, { restaurants: [first, second], nextCursor: null });
+      }
+      return route.fulfill({ status: 204, body: "" });
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await login(page);
+    await page.getByTestId("nav-restaurants").click();
+
+    await expect(page.getByTestId("admin-restaurant-card-rest-054-1")).toHaveCount(1);
+    const loadMoreBtn = page.getByTestId("admin-restaurants-load-more");
+    await expect(loadMoreBtn).toBeVisible();
+    expect((await loadMoreBtn.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await loadMoreBtn.click();
+
+    await expect(page.getByTestId("admin-restaurant-card-rest-054-1")).toHaveCount(1);
+    await expect(page.getByTestId("admin-restaurant-card-rest-054-2")).toHaveCount(1);
+    await expect(loadMoreBtn).toHaveCount(0);
+
+    for (const width of [390, 360]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectNoOverflow(page);
+    }
+  });
+
   for (const role of ["REVIEWER", "SECURITY"] as const) {
     test(`${role} no ve la sección Restaurantes ni su enlace de navegación`, async ({ page }) => {
       const state: InboxState = {

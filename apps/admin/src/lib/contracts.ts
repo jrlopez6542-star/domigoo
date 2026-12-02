@@ -239,3 +239,19 @@ export function formatRelativeAgeEs(iso: string | null | undefined, now = new Da
   const days = Math.floor(hours / 24);
   return `hace ${String(days)} d`;
 }
+
+/** Anexa páginas de restaurantes ignorando ids ya presentes (defensa en profundidad para «Cargar más»). */
+export function mergeUniqueAdminRestaurants(
+  existing: readonly AdminRestaurantItem[],
+  incoming: readonly AdminRestaurantItem[],
+): AdminRestaurantItem[] {
+  const seen = new Set(existing.map((item) => item.id));
+  const merged = [...existing];
+  for (const item of incoming) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}

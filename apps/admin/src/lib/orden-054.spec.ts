@@ -9,6 +9,8 @@ import {
   adminRestaurantStatusLabel,
   buildAdminReturnRestaurantPayload,
   formatRelativeAgeEs,
+  mergeUniqueAdminRestaurants,
+  type AdminRestaurantItem,
 } from "./contracts.js";
 
 describe("ORDEN 054 - Bandeja admin de restaurantes en revisión", () => {
@@ -168,6 +170,26 @@ describe("ORDEN 054 - Bandeja admin de restaurantes en revisión", () => {
     }
   });
 
+  it("mergeUniqueAdminRestaurants ignora ids ya presentes al anexar páginas (ORDEN 054b)", () => {
+    const makeItem = (id: string, tradeName: string): AdminRestaurantItem => ({
+      id,
+      tradeName,
+      legalName: `${tradeName} S.A.S.`,
+      nit: "900540099",
+      email: `${id}@example.invalid`,
+      phoneE164: "+573001119999",
+      status: "PENDING_REVIEW",
+      createdAt: "2026-12-02T17:00:00.000Z",
+      branches: [],
+    });
+    const r1 = makeItem("r-1", "Uno");
+    const r2 = makeItem("r-2", "Dos");
+    const r3 = makeItem("r-3", "Tres");
+
+    const merged = mergeUniqueAdminRestaurants([r1, r2], [r2, r3, r3, r1]);
+    expect(merged.map((item) => item.id)).toEqual(["r-1", "r-2", "r-3"]);
+  });
+
   it("admin-portal.tsx incluye diálogos accesibles, textos exigidos y avisos de datos incompletos", () => {
     const source = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/admin-portal.tsx"),
@@ -179,5 +201,6 @@ describe("ORDEN 054 - Bandeja admin de restaurantes en revisión", () => {
     expect(source).toContain("No hay restaurantes en revisión.");
     expect(source).toContain("Sin ubicación");
     expect(source).toContain("Sin horarios");
+    expect(source).toContain("mergeUniqueAdminRestaurants(prev, page.restaurants)");
   });
 });
