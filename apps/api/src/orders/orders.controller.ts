@@ -17,6 +17,7 @@ import { validateTocancipaCoverage } from "../geo/tocancipa-coverage.js";
 import { AdminRoles, forbiddenAdminRole } from "../identity/admin-roles.js";
 import { PlatformRolesGuard, type AdminRequest } from "../identity/admin.guard.js";
 import { SessionGuard, type AuthenticatedRequest } from "../identity/session.guard.js";
+import { evidenceMetaFromRequest } from "../privacy/evidence-meta.js";
 import { ExpirationRepository } from "./expiration.repository.js";
 import {
   JourneyRepository,
@@ -32,6 +33,12 @@ import {
   type OrderEventItem,
   type RestaurantOrderView,
 } from "./order.repository.js";
+import {
+  CUSTOMER_DATA_DECLARATION_REQUIRED_CODE,
+  CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE,
+  hasCustomerDataDeclaration,
+  type CustomerDataDeclarationMeta,
+} from "./customer-data-declaration.js";
 import { PublishRepository, type OpenWave, type PublishedOrder } from "./publish.repository.js";
 
 @ApiTags("pedidos")
@@ -87,6 +94,17 @@ export class OrdersController {
     if (userId === undefined || parsed === null) {
       throw new NotFoundException();
     }
+    // ORDEN 041: sin la declaración del restaurante no se cargan datos del cliente (422, cero escrituras).
+    if (!hasCustomerDataDeclaration(body)) {
+      throw new HttpException(
+        {
+          code: CUSTOMER_DATA_DECLARATION_REQUIRED_CODE,
+          message: CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE,
+        },
+        422,
+      );
+    }
+    const customerDataDeclaration: CustomerDataDeclarationMeta = evidenceMetaFromRequest(request);
     const coverage = validateTocancipaCoverage({
       longitude: parsed.longitude,
       latitude: parsed.latitude,
@@ -105,6 +123,7 @@ export class OrdersController {
             longitude: parsed.longitude,
             latitude: parsed.latitude,
             at: new Date(),
+            customerDataDeclaration,
           })
         : await this.publisher.publishDirect({
             orderId: id,
@@ -116,6 +135,7 @@ export class OrdersController {
             longitude: parsed.longitude,
             latitude: parsed.latitude,
             at: new Date(),
+            customerDataDeclaration,
           });
     if (published === "missing") {
       throw new NotFoundException();

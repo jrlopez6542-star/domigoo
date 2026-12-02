@@ -73,7 +73,11 @@ async function registerAdminWithRole(
       email,
       password,
       client: "ADMIN",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const cookie = sessionCookie(res.headers);
@@ -184,7 +188,11 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
           email: "owner-018@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const ownerCookie = sessionCookie(ownerRes.headers);
@@ -605,7 +613,11 @@ describe("matriz de acceso del rol admin REVIEWER y preservación de otros roles
           email: "courier-018@example.invalid",
           password,
           client: "MOBILE",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const courierToken = String(record(courierReg.body)["token"]);

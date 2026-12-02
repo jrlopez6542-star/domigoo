@@ -136,6 +136,7 @@ describe("ORDEN 023 - D19 parte 1: vigencia única, mapa propósito->tipo, conse
         version: "0.1-borrador",
         termsAccepted: true,
         privacyAccepted: true,
+        internationalTransmissionAccepted: true,
         sensitiveDataAccepted: false,
         marketingAccepted: false,
         channel: "WEB",
@@ -145,13 +146,19 @@ describe("ORDEN 023 - D19 parte 1: vigencia única, mapa propósito->tipo, conse
     expect(result.consents).toEqual([
       { purpose: "TERMS_ACCEPTANCE", legalDocumentId: currentUuid, version: "2026-tie-b" },
       { purpose: "ACCOUNT", legalDocumentId: currentUuid, version: "2026-tie-b" },
+      // ORDEN 044 (L4-B): registro propio de la transmisión internacional sobre PRIVACY_NOTICE.
+      {
+        purpose: "INTERNATIONAL_TRANSMISSION",
+        legalDocumentId: currentUuid,
+        version: "2026-tie-b",
+      },
     ]);
     expect(
       queries.some((q) => q.includes('ORDER BY "effectiveFrom" DESC, "publishedAt" DESC, id DESC')),
     ).toBe(true);
   });
 
-  it("2) Mapa propósito -> tipo cubre los 6 propósitos con MARKETING_CONSENT y ORDER_CONTACT_NOTICE (actualizado ORDEN 036)", () => {
+  it("2) Mapa propósito -> tipo cubre los 7 propósitos con MARKETING_CONSENT y ORDER_CONTACT_NOTICE (actualizado ORDEN 036 y ORDEN 044)", () => {
     expect(PURPOSE_TO_LEGAL_DOCUMENT_KIND).toEqual({
       TERMS_ACCEPTANCE: "TERMS",
       ACCOUNT: "PRIVACY_NOTICE",
@@ -159,6 +166,7 @@ describe("ORDEN 023 - D19 parte 1: vigencia única, mapa propósito->tipo, conse
       DOCUMENT_STORAGE: "DOCUMENT_PROCESSING",
       GEOLOCATION: "GEOLOCATION_CONSENT",
       ORDER_CONTACT: "ORDER_CONTACT_NOTICE",
+      INTERNATIONAL_TRANSMISSION: "PRIVACY_NOTICE",
     });
     expect(expectedLegalDocumentKindForPurpose("TERMS_ACCEPTANCE")).toBe("TERMS");
     expect(expectedLegalDocumentKindForPurpose("ACCOUNT")).toBe("PRIVACY_NOTICE");
@@ -166,6 +174,9 @@ describe("ORDEN 023 - D19 parte 1: vigencia única, mapa propósito->tipo, conse
     expect(expectedLegalDocumentKindForPurpose("DOCUMENT_STORAGE")).toBe("DOCUMENT_PROCESSING");
     expect(expectedLegalDocumentKindForPurpose("GEOLOCATION")).toBe("GEOLOCATION_CONSENT");
     expect(expectedLegalDocumentKindForPurpose("ORDER_CONTACT")).toBe("ORDER_CONTACT_NOTICE");
+    expect(expectedLegalDocumentKindForPurpose("INTERNATIONAL_TRANSMISSION")).toBe(
+      "PRIVACY_NOTICE",
+    );
   });
 
   it("3) PrivacyRepository.insertConsent y PrivacyController.grant distinguen inexistente (404), tipo incorrecto (422), desactualizado (422 + currentLegalDocumentId) y ORDER_CONTACT exige ORDER_CONTACT_NOTICE vigente (actualizado ORDEN 036)", async () => {

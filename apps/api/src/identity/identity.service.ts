@@ -76,6 +76,8 @@ export type RegistrationConsentsPayload = {
   requestedDocuments?: RegistrationDocumentsMap;
   termsAccepted: boolean;
   privacyAccepted: boolean;
+  /** ORDEN 044: casilla propia y obligatoria para la transmisión internacional (EE. UU.). */
+  internationalTransmissionAccepted: boolean;
   sensitiveDataAccepted: boolean;
   marketingAccepted: boolean;
 };
@@ -309,6 +311,8 @@ export function parseRegistrationInput(body: unknown): RegistrationInput {
   }
   const termsAccepted = rawConsents["termsAccepted"] === true;
   const privacyAccepted = rawConsents["privacyAccepted"] === true;
+  const internationalTransmissionAccepted =
+    rawConsents["internationalTransmissionAccepted"] === true;
   const sensitiveDataAccepted = rawConsents["sensitiveDataAccepted"] === true;
   const marketingAccepted = rawConsents["marketingAccepted"] === true;
   const rawVersion = optionalString(rawConsents["version"]);
@@ -321,6 +325,12 @@ export function parseRegistrationInput(body: unknown): RegistrationInput {
     throw new AuthError(
       422,
       "Debes aceptar los Términos y Condiciones y la Autorización de Tratamiento de Datos Personales para registrarte",
+    );
+  }
+  if (!internationalTransmissionAccepted) {
+    throw new AuthError(
+      422,
+      "Debes autorizar por separado la transmisión internacional de tus datos (se alojan en servidores de Estados Unidos) para registrarte",
     );
   }
   if (role === "COURIER" && !sensitiveDataAccepted) {
@@ -378,6 +388,7 @@ export function parseRegistrationInput(body: unknown): RegistrationInput {
       ...(requestedDocuments !== undefined ? { requestedDocuments } : {}),
       termsAccepted,
       privacyAccepted,
+      internationalTransmissionAccepted,
       sensitiveDataAccepted,
       marketingAccepted,
     },

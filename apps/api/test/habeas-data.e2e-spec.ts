@@ -70,7 +70,11 @@ describe("solicitudes de habeas data (M37)", () => {
         email: "sec-m37@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const secToken = String(record(secRes.body)["token"]);
@@ -81,7 +85,11 @@ describe("solicitudes de habeas data (M37)", () => {
         email: "owner-m37@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const ownerToken = String(record(ownerRes.body)["token"]);
@@ -92,7 +100,11 @@ describe("solicitudes de habeas data (M37)", () => {
         email: "courier-m37@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const courierToken = String(record(courierRes.body)["token"]);

@@ -62,7 +62,11 @@ async function register(email: string): Promise<string> {
       email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   return String(record(created.body)["token"]);
@@ -287,6 +291,7 @@ describe("oferta abierta", () => {
         customerName: "Cliente Sintetico",
         customerPhone: "+573009990231",
         dropoffAddress: "Calle sintetica 2",
+        customerDataDeclaration: true,
         longitude: -73.9132,
         latitude: 4.9655,
       })
@@ -499,6 +504,7 @@ describe("oferta abierta", () => {
         customerName: "Otro Cliente",
         customerPhone: "+573009990232",
         dropoffAddress: "Calle sintetica 3",
+        customerDataDeclaration: true,
         longitude: -73.9132,
         latitude: 4.9655,
       })
@@ -693,6 +699,7 @@ describe("oferta abierta", () => {
         customerName: "Cliente Concurrente",
         customerPhone: "+573009990999",
         dropoffAddress: "Calle sintetica concurrente 9",
+        customerDataDeclaration: true,
         longitude: -73.9132,
         latitude: 4.9655,
       })

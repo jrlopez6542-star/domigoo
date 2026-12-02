@@ -78,7 +78,11 @@ describe("ORDEN 038 — Los flujos actuales (auth y outbox push) no envían corr
         email,
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const token = String(record(regRes.body)["token"]);

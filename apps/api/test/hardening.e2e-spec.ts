@@ -52,7 +52,11 @@ async function registerUser(email: string): Promise<{ token: string; userId: str
       email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const body = record(res.body);

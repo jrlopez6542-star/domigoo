@@ -14,13 +14,19 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { AuditRecorder } from "../audit/audit.service.js";
 import { validateTocancipaCoverage } from "../geo/tocancipa-coverage.js";
 import { SessionGuard, type AuthenticatedRequest } from "../identity/session.guard.js";
+import { evidenceMetaFromRequest } from "../privacy/evidence-meta.js";
 import {
   AllowOnboardingRestaurant,
   RestaurantMemberGuard,
   type RestaurantRequest,
 } from "./restaurant.guard.js";
 import { INVALID_NIT_MESSAGE, normalizeNit } from "./nit.js";
-import { parsePublicPhoneInput } from "./public-phone.js";
+import {
+  hasPublicPhonePublicationConsent,
+  parsePublicPhoneInput,
+  PUBLIC_PHONE_CONSENT_REQUIRED_CODE,
+  PUBLIC_PHONE_CONSENT_REQUIRED_MESSAGE,
+} from "./public-phone.js";
 import { RestaurantRepository } from "./restaurant.repository.js";
 
 @ApiTags("restaurantes")
@@ -157,14 +163,15 @@ export class RestaurantsController {
   @Patch(":id/branches/:branchId/public-phone")
   @UseGuards(SessionGuard)
   @ApiOperation({
-    summary: "Fija o limpia el teléfono público de WhatsApp de una sucursal. Solo el dueño.",
+    summary:
+      "Fija o limpia el teléfono público de WhatsApp de una sucursal. Solo el dueño. Fijarlo exige publicationConsent=true (ORDEN 042); limpiarlo revoca la autorización.",
   })
   async updatePublicPhone(
     @Param("id") restaurantId: string,
     @Param("branchId") branchId: string,
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
-  ): Promise<{ publicPhone: string | null }> {
+  ): Promise<{ publicPhone: string | null; publicationAuthorized: boolean }> {
     const actorId = request.auth?.userId;
     if (actorId === undefined) {
       throw new NotFoundException();
@@ -173,11 +180,22 @@ export class RestaurantsController {
     if (!parsed.ok) {
       throw new HttpException({ message: parsed.message }, 422);
     }
+    // ORDEN 042: publicar exige la casilla expresa; quitar el número no la necesita.
+    if (parsed.value !== null && !hasPublicPhonePublicationConsent(body)) {
+      throw new HttpException(
+        {
+          code: PUBLIC_PHONE_CONSENT_REQUIRED_CODE,
+          message: PUBLIC_PHONE_CONSENT_REQUIRED_MESSAGE,
+        },
+        422,
+      );
+    }
     const updated = await this.restaurants.updateBranchPublicPhone({
       restaurantId,
       branchId,
       actorId,
       publicPhone: parsed.value,
+      evidence: evidenceMetaFromRequest(request),
     });
     if (updated === null) {
       throw new NotFoundException();
@@ -193,9 +211,13 @@ export class RestaurantsController {
           from: updated.hadPublicPhone ? "configured" : null,
           to: updated.publicPhone !== null ? "configured" : null,
         },
+        publicationAuthorization: updated.publicationAuthorized ? "granted" : "revoked",
       },
     });
-    return { publicPhone: updated.publicPhone };
+    return {
+      publicPhone: updated.publicPhone,
+      publicationAuthorized: updated.publicationAuthorized,
+    };
   }
 }
 

@@ -18,7 +18,11 @@ export async function registerSetupSuperadmin(
       email,
       password: "clave-de-prueba-12",
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const body = res.body as Record<string, unknown>;

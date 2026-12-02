@@ -105,7 +105,11 @@ describe("integridad de documentos legales en registro (ORDEN 020)", () => {
       email: "sin-version@example.invalid",
       password: "clave-de-prueba-12",
       client: "WEB",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     });
     expect(omitted.consents.version).toBe(CURRENT_LEGAL_VERSION);
     expect(omitted.consents.requestedVersion).toBeUndefined();
@@ -114,7 +118,12 @@ describe("integridad de documentos legales en registro (ORDEN 020)", () => {
       email: "con-version@example.invalid",
       password: "clave-de-prueba-12",
       client: "WEB",
-      consents: { termsAccepted: true, privacyAccepted: true, version: "2026-02" },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+        version: "2026-02",
+      },
     });
     expect(explicit.consents.version).toBe("2026-02");
     expect(explicit.consents.requestedVersion).toBe("2026-02");
@@ -132,6 +141,7 @@ describe("integridad de documentos legales en registro (ORDEN 020)", () => {
           version: CURRENT_LEGAL_VERSION,
           termsAccepted: true,
           privacyAccepted: true,
+          internationalTransmissionAccepted: true,
           sensitiveDataAccepted: false,
           marketingAccepted: false,
           channel: "WEB",
@@ -160,6 +170,7 @@ describe("integridad de documentos legales en registro (ORDEN 020)", () => {
         version: CURRENT_LEGAL_VERSION,
         termsAccepted: true,
         privacyAccepted: true,
+        internationalTransmissionAccepted: true,
         sensitiveDataAccepted: false,
         marketingAccepted: false,
         channel: "WEB",
@@ -171,6 +182,12 @@ describe("integridad de documentos legales en registro (ORDEN 020)", () => {
     expect(fake.consents).toEqual([
       { userId: res.user.id, legalDocumentId: "doc-terms-1", purpose: "TERMS_ACCEPTANCE" },
       { userId: res.user.id, legalDocumentId: "doc-priv-2", purpose: "ACCOUNT" },
+      // ORDEN 044 (L4-B): registro separado de la transmisión internacional.
+      {
+        userId: res.user.id,
+        legalDocumentId: "doc-priv-2",
+        purpose: "INTERNATIONAL_TRANSMISSION",
+      },
     ]);
   });
 
@@ -190,6 +207,7 @@ describe("integridad de documentos legales en registro (ORDEN 020)", () => {
           requestedVersion: "x-123",
           termsAccepted: true,
           privacyAccepted: true,
+          internationalTransmissionAccepted: true,
           sensitiveDataAccepted: false,
           marketingAccepted: false,
           channel: "WEB",
@@ -220,6 +238,7 @@ describe("integridad de documentos legales en registro (ORDEN 020)", () => {
           requestedVersion: "2026-01",
           termsAccepted: true,
           privacyAccepted: true,
+          internationalTransmissionAccepted: true,
           sensitiveDataAccepted: false,
           marketingAccepted: false,
           channel: "WEB",
@@ -240,6 +259,7 @@ describe("integridad de documentos legales en registro (ORDEN 020)", () => {
         requestedVersion: "2026-02",
         termsAccepted: true,
         privacyAccepted: true,
+        internationalTransmissionAccepted: true,
         sensitiveDataAccepted: false,
         marketingAccepted: false,
         channel: "WEB",
@@ -250,10 +270,21 @@ describe("integridad de documentos legales en registro (ORDEN 020)", () => {
     expect(fake.consents).toEqual([
       { userId: okRes.user.id, legalDocumentId: "doc-terms-2", purpose: "TERMS_ACCEPTANCE" },
       { userId: okRes.user.id, legalDocumentId: "doc-priv-2", purpose: "ACCOUNT" },
+      // ORDEN 044 (L4-B): registro separado de la transmisión internacional.
+      {
+        userId: okRes.user.id,
+        legalDocumentId: "doc-priv-2",
+        purpose: "INTERNATIONAL_TRANSMISSION",
+      },
     ]);
     expect(okRes.consents).toEqual([
       { purpose: "TERMS_ACCEPTANCE", legalDocumentId: "doc-terms-2", version: "2026-02" },
       { purpose: "ACCOUNT", legalDocumentId: "doc-priv-2", version: "2026-02" },
+      {
+        purpose: "INTERNATIONAL_TRANSMISSION",
+        legalDocumentId: "doc-priv-2",
+        version: "2026-02",
+      },
     ]);
   });
 
@@ -270,7 +301,12 @@ describe("integridad de documentos legales en registro (ORDEN 020)", () => {
           email: "fail422@example.invalid",
           password: "clave-de-prueba-12",
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true, version: "x-123" },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+            version: "x-123",
+          },
         }),
       );
     } catch (err) {
@@ -294,7 +330,12 @@ describe("integridad de documentos legales en registro (ORDEN 020)", () => {
           email: "outdated422@example.invalid",
           password: "clave-de-prueba-12",
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true, version: "2026-01" },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+            version: "2026-01",
+          },
         }),
       );
     } catch (err) {

@@ -66,7 +66,11 @@ async function registerSuperadmin(pool: Pool, email: string): Promise<string> {
       email,
       password,
       client: "ADMIN",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const cookie = sessionCookie(res.headers);
@@ -155,7 +159,11 @@ describe("ofertas de domiciliario suspendido y nota en acknowledge (ORDEN 015)",
           email: "owner-offers-015@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const ownerCookie = sessionCookie(ownerRes.headers);
@@ -218,7 +226,11 @@ describe("ofertas de domiciliario suspendido y nota en acknowledge (ORDEN 015)",
           email: "courier-offers-015@example.invalid",
           password,
           client: "MOBILE",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const courierToken = String(record(courierReg.body)["token"]);
@@ -308,6 +320,7 @@ describe("ofertas de domiciliario suspendido y nota en acknowledge (ORDEN 015)",
           customerName: "Cliente 015",
           customerPhone: "+573001110159",
           dropoffAddress: "Carrera 8 # 11-20",
+          customerDataDeclaration: true,
           longitude: -73.92,
           latitude: 4.97,
         })
@@ -348,7 +361,11 @@ describe("ofertas de domiciliario suspendido y nota en acknowledge (ORDEN 015)",
           email: "owner-ack-015@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const ownerCookie = sessionCookie(ownerRes.headers);

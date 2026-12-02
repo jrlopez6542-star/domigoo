@@ -347,6 +347,7 @@ describe("ORDEN 007 - Correcciones API auditoría 006", () => {
         longitude: -73.92,
         latitude: 4.97,
         at: new Date(),
+        customerDataDeclaration: {},
       });
       const outboxInserts = queries.filter((q) =>
         q.text.includes("INSERT INTO notification_outbox"),

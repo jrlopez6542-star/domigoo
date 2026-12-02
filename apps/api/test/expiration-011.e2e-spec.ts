@@ -52,7 +52,11 @@ async function seedStaleSeekingOrder(params: {
       phoneE164: params.phoneE164,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const ownerToken = String(record(ownerRes.body)["token"]);
@@ -93,7 +97,11 @@ async function seedStaleSeekingOrder(params: {
       email: `courier-${params.nit}@example.invalid`,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   expect(record(courierUserRes.body)["token"]).toBeDefined();

@@ -84,7 +84,11 @@ describe("legalDocumentId inválido o inexistente en POST /v1/consents (ORDEN 01
           email: "admin-019@example.invalid",
           password,
           client: "ADMIN",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const adminCookie = sessionCookie(adminRes.headers);
@@ -100,7 +104,11 @@ describe("legalDocumentId inválido o inexistente en POST /v1/consents (ORDEN 01
           email: "usuario-019@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const userCookie = sessionCookie(userRes.headers);

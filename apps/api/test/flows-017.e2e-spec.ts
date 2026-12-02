@@ -66,7 +66,11 @@ async function registerSuperadmin(pool: Pool, email: string): Promise<string> {
       email,
       password,
       client: "ADMIN",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const cookie = sessionCookie(res.headers);
@@ -141,7 +145,11 @@ async function onboardApprovedCourier(input: {
       email: input.email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const courierToken = String(record(reg.body)["token"]);
@@ -270,7 +278,11 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
           email: "owner-gate-017@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const ownerCookie = sessionCookie(ownerRes.headers);
@@ -429,6 +441,7 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
         customerName: "Cliente Directo 017",
         customerPhone: "+573001110178",
         dropoffAddress: "Carrera 7 # 12-10",
+        customerDataDeclaration: true,
         longitude: -73.92,
         latitude: 4.97,
       };
@@ -437,6 +450,7 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
         customerName: "Cliente Abierto 017",
         customerPhone: "+573001110179",
         dropoffAddress: "Carrera 7 # 12-20",
+        customerDataDeclaration: true,
         longitude: -73.92,
         latitude: 4.97,
       };
@@ -547,7 +561,11 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
           email: "owner-offers-017@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const ownerCookie = sessionCookie(ownerRes.headers);
@@ -621,6 +639,7 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
           customerName: "Cliente Direct 017",
           customerPhone: "+573001110173",
           dropoffAddress: "Carrera 8 # 10-10",
+          customerDataDeclaration: true,
           longitude: -73.92,
           latitude: 4.97,
         })
@@ -647,6 +666,7 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
           customerName: "Cliente Open 017",
           customerPhone: "+573001110174",
           dropoffAddress: "Carrera 8 # 10-20",
+          customerDataDeclaration: true,
           longitude: -73.92,
           latitude: 4.97,
         })
@@ -810,6 +830,7 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
           customerName: "Cliente Aceptado 017",
           customerPhone: "+573001110175",
           dropoffAddress: "Carrera 9 # 14-05",
+          customerDataDeclaration: true,
           longitude: -73.92,
           latitude: 4.97,
         })

@@ -118,6 +118,7 @@ describe("PublishRepository transacción sin segunda conexión de pool (ORDEN 01
       longitude: -73.92,
       latitude: 4.97,
       at: new Date("2026-11-24T15:00:00Z"),
+      customerDataDeclaration: {},
     });
 
     expect(result).toEqual({
@@ -147,6 +148,7 @@ describe("PublishRepository transacción sin segunda conexión de pool (ORDEN 01
       longitude: -73.92,
       latitude: 4.97,
       at: new Date("2026-11-24T15:00:00Z"),
+      customerDataDeclaration: {},
     });
 
     expect(result).toEqual({
@@ -173,6 +175,7 @@ describe("PublishRepository transacción sin segunda conexión de pool (ORDEN 01
       longitude: -73.92,
       latitude: 4.97,
       at: new Date("2026-11-24T15:00:00Z"),
+      customerDataDeclaration: {},
     };
 
     it("rechaza un valor acordado menor al mínimo sin crear oferta ni cotización (directo)", async () => {

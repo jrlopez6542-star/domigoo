@@ -93,7 +93,11 @@ describe("ORDEN 021: duplicados -> 409 (nunca 500) y hours en GET /v1/branches/m
           password,
           client: "WEB",
           role: "RESTAURANT",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const cookie1 = sessionCookie(owner1.headers);
@@ -105,7 +109,11 @@ describe("ORDEN 021: duplicados -> 409 (nunca 500) y hours en GET /v1/branches/m
           password,
           client: "WEB",
           role: "RESTAURANT",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const cookie2 = sessionCookie(owner2.headers);
@@ -166,6 +174,7 @@ describe("ORDEN 021: duplicados -> 409 (nunca 500) y hours en GET /v1/branches/m
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             sensitiveDataAccepted: true,
           },
         })
@@ -182,6 +191,7 @@ describe("ORDEN 021: duplicados -> 409 (nunca 500) y hours en GET /v1/branches/m
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             sensitiveDataAccepted: true,
           },
         })
@@ -227,7 +237,11 @@ describe("ORDEN 021: duplicados -> 409 (nunca 500) y hours en GET /v1/branches/m
           email: "admin-dup-021@example.invalid",
           password,
           client: "ADMIN",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const adminCookie = sessionCookie(adminReg.headers);
@@ -288,7 +302,11 @@ describe("ORDEN 021: duplicados -> 409 (nunca 500) y hours en GET /v1/branches/m
           email: "push-1-021@example.invalid",
           password,
           client: "MOBILE",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const user2 = await request(server())
@@ -297,7 +315,11 @@ describe("ORDEN 021: duplicados -> 409 (nunca 500) y hours en GET /v1/branches/m
           email: "push-2-021@example.invalid",
           password,
           client: "MOBILE",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const token1 = String(record(user1.body)["token"]);
@@ -340,7 +362,11 @@ describe("ORDEN 021: duplicados -> 409 (nunca 500) y hours en GET /v1/branches/m
         password,
         client: "WEB",
         role: "RESTAURANT",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const cookie = sessionCookie(owner.headers);

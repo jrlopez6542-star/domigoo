@@ -59,7 +59,11 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
         email: "ops-m35@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const opsToken = String(record(opsRes.body)["token"]);
@@ -69,7 +73,11 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
         email: "rev-m35@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const revToken = String(record(revRes.body)["token"]);
@@ -79,7 +87,11 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
         email: "owner-m35@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const ownerToken = String(record(ownerRes.body)["token"]);
@@ -89,7 +101,11 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
         email: "courier-m35@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     expect(record(courierRes.body)["token"]).toBeDefined();
@@ -297,6 +313,7 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
           customerName: "Cliente M35",
           customerPhone: "+573001110355",
           dropoffAddress: "Calle 10 # 2-3",
+          customerDataDeclaration: true,
           longitude: -73.9135,
           latitude: 4.9658,
         })
@@ -310,6 +327,7 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
           customerName: "Cliente M35 Open",
           customerPhone: "+573001110356",
           dropoffAddress: "Calle 11 # 2-3",
+          customerDataDeclaration: true,
           longitude: -73.9135,
           latitude: 4.9658,
         })
@@ -341,6 +359,7 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
           customerName: "Cliente M35",
           customerPhone: "+573001110355",
           dropoffAddress: "Calle 10 # 2-3",
+          customerDataDeclaration: true,
           longitude: -73.9135,
           latitude: 4.9658,
         })
@@ -353,6 +372,7 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
           customerName: "Cliente M35 Open",
           customerPhone: "+573001110356",
           dropoffAddress: "Calle 11 # 2-3",
+          customerDataDeclaration: true,
           longitude: -73.9135,
           latitude: 4.9658,
         })

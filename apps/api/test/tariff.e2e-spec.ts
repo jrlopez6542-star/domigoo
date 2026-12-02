@@ -74,7 +74,11 @@ describe("tarifas", () => {
         email: "tarifa@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const pool = new Pool({ connectionString: databaseUrl });

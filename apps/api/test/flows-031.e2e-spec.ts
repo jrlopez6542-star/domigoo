@@ -73,7 +73,11 @@ async function registerAdmin(
       email,
       password,
       client: "ADMIN",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const cookie = sessionCookie(res.headers);
@@ -143,7 +147,11 @@ async function submitVerificationCaseForCourier(
       email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const token = String(record(reg.body)["token"]);
@@ -224,7 +232,11 @@ describe("matriz conservadora de roles admin SUPERADMIN/OPERATIONS/SECURITY/REVI
           email: "owner-031@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const ownerCookie = sessionCookie(ownerRes.headers);

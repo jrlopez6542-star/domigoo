@@ -69,7 +69,11 @@ async function registerAdmin(pool: Pool, email: string): Promise<string> {
       email,
       password,
       client: "ADMIN",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const cookie = sessionCookie(res.headers);
@@ -119,7 +123,11 @@ async function registerAndVerifyRestaurant(
       email: ownerEmail,
       password,
       client: "WEB",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const ownerCookie = sessionCookie(ownerRes.headers);
@@ -210,7 +218,11 @@ async function registerAndVerifyCourier(params: {
       email: params.email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const token = String(record(reg.body)["token"]);
@@ -389,7 +401,11 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
           email: "courier2-m40@example.invalid",
           password,
           client: "MOBILE",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const otherCourierToken = String(record(otherReg.body)["token"]);
@@ -434,6 +450,7 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
           customerName: "Cliente M40",
           customerPhone: "+573007774000",
           dropoffAddress: "Carrera 5 # 12-30",
+          customerDataDeclaration: true,
           longitude: -73.92,
           latitude: 4.97,
         })
@@ -658,6 +675,7 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
           customerName: "Cliente Lock",
           customerPhone: "+573007774001",
           dropoffAddress: "Calle 8 # 9-10",
+          customerDataDeclaration: true,
           longitude: -73.92,
           latitude: 4.97,
         })
@@ -822,6 +840,7 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
           customerName: "Cliente Race",
           customerPhone: "+573007774002",
           dropoffAddress: "Avenida 1 # 2-30",
+          customerDataDeclaration: true,
           longitude: -73.92,
           latitude: 4.97,
         })

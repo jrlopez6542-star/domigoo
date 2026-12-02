@@ -75,7 +75,11 @@ describe("ORDEN 035 - Rate limit del directorio público sin evasión por varian
           email: "owner-035@example.invalid",
           password,
           client: "MOBILE",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const ownerToken = String(record(reg.body)["token"]);
@@ -102,6 +106,16 @@ describe("ORDEN 035 - Rate limit del directorio público sin evasión por varian
       await pool.query(`UPDATE branches SET "publicPhone" = '+57300350999' WHERE id = $1`, [
         branchId,
       ]);
+      // ORDEN 042 (L4-B): el directorio solo publica números con autorización expresa activa.
+      await pool.query(
+        `INSERT INTO branch_public_phone_authorizations
+           (id, "branchId", "phoneE164", "statementVersion", "grantedById", "grantedAt")
+         SELECT gen_random_uuid(), $1, '+57300350999', 'l4b-042-v1', m."userId", now()
+         FROM restaurant_memberships m
+         WHERE m."restaurantId" = $2 AND m.role = 'OWNER'
+         LIMIT 1`,
+        [branchId, restaurantId],
+      );
 
       const clientIp = "198.51.100.35";
 

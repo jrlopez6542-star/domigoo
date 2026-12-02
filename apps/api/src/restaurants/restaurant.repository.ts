@@ -2,7 +2,16 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { APP_ENV, type AppEnv } from "../config/env.js";
 import { Database } from "../database.js";
 import { InvalidNitError, normalizeNit } from "./nit.js";
-import { escapeLikePattern } from "./public-phone.js";
+import { escapeLikePattern, PUBLIC_PHONE_PUBLICATION_STATEMENT_VERSION } from "./public-phone.js";
+
+/**
+ * ORDEN 042: un número se publica solo si la sucursal tiene una autorización activa para ESE número.
+ * Los números guardados antes de esta orden se conservan pero no se publican hasta autorizarlos.
+ */
+const ACTIVE_PUBLIC_PHONE_AUTHORIZATION_SQL = `EXISTS (
+  SELECT 1 FROM branch_public_phone_authorizations a
+  WHERE a."branchId" = b.id AND a."revokedAt" IS NULL AND a."phoneE164" = b."publicPhone"
+)`;
 
 export type VisibleRestaurant = {
   id: string;
@@ -25,6 +34,8 @@ export type MyBranchItem = {
   name: string;
   addressLine: string;
   publicPhone: string | null;
+  /** ORDEN 042: true si el número tiene autorización activa y por tanto se publica. */
+  publicPhoneAuthorized: boolean;
   membershipRole: "OWNER" | "MANAGER" | "OPERATOR";
   status: string;
   hours: MyBranchHourItem[];
@@ -368,6 +379,7 @@ export class RestaurantRepository {
          b.name,
          b."addressLine",
          b."publicPhone",
+         (b."publicPhone" IS NOT NULL AND ${ACTIVE_PUBLIC_PHONE_AUTHORIZATION_SQL}) AS "publicPhoneAuthorized",
          m.role::text AS "membershipRole",
          b.status::text AS status,
          COALESCE(
@@ -402,12 +414,22 @@ export class RestaurantRepository {
     branchId: string;
     actorId: string;
     publicPhone: string | null;
-  }): Promise<{ branchId: string; hadPublicPhone: boolean; publicPhone: string | null } | null> {
+    /** ORDEN 042: evidencia de la autorización (solo se usa cuando publicPhone no es null). */
+    evidence?: { ip?: string; userAgent?: string };
+  }): Promise<{
+    branchId: string;
+    hadPublicPhone: boolean;
+    publicPhone: string | null;
+    publicationAuthorized: boolean;
+  } | null> {
     try {
+      // Una sola sentencia con CTE: actualizar el número, revocar las autorizaciones activas y, si
+      // hay número, registrar la nueva autorización. Es atómica y bloquea la fila de la sucursal.
       const result = await this.database.pool.query<{
         branchId: string;
         hadPublicPhone: boolean;
         publicPhone: string | null;
+        authorizationId: string | null;
       }>(
         `WITH target AS (
            SELECT b.id, (b."publicPhone" IS NOT NULL) AS "hadPublicPhone"
@@ -420,15 +442,54 @@ export class RestaurantRepository {
              AND m.role = 'OWNER'
              AND m.status = 'ACTIVE'
            FOR UPDATE OF b
+         ),
+         updated AS (
+           UPDATE branches b
+           SET "publicPhone" = $4, "updatedAt" = now()
+           FROM target t
+           WHERE b.id = t.id
+           RETURNING b.id AS "branchId", t."hadPublicPhone", b."publicPhone"
+         ),
+         revoked AS (
+           UPDATE branch_public_phone_authorizations a
+           SET "revokedAt" = now(), "revokedById" = $3
+           FROM target t
+           WHERE a."branchId" = t.id AND a."revokedAt" IS NULL
+           RETURNING a.id
+         ),
+         granted AS (
+           INSERT INTO branch_public_phone_authorizations (
+             id, "branchId", "phoneE164", "statementVersion", "grantedById", "grantedAt", ip, "userAgent"
+           )
+           SELECT gen_random_uuid(), t.id, $4, $5, $3, now(), $6, $7
+           FROM target t
+           WHERE $4::varchar IS NOT NULL
+           RETURNING id
          )
-         UPDATE branches b
-         SET "publicPhone" = $4, "updatedAt" = now()
-         FROM target t
-         WHERE b.id = t.id
-         RETURNING b.id AS "branchId", t."hadPublicPhone", b."publicPhone"`,
-        [input.branchId, input.restaurantId, input.actorId, input.publicPhone],
+         SELECT u."branchId", u."hadPublicPhone", u."publicPhone",
+                (SELECT id FROM granted) AS "authorizationId",
+                (SELECT count(*) FROM revoked) AS "revokedCount"
+         FROM updated u`,
+        [
+          input.branchId,
+          input.restaurantId,
+          input.actorId,
+          input.publicPhone,
+          PUBLIC_PHONE_PUBLICATION_STATEMENT_VERSION,
+          input.evidence?.ip ?? null,
+          input.evidence?.userAgent ?? null,
+        ],
       );
-      return result.rows[0] ?? null;
+      const row = result.rows[0];
+      if (row === undefined) {
+        return null;
+      }
+      return {
+        branchId: row.branchId,
+        hadPublicPhone: row.hadPublicPhone,
+        publicPhone: row.publicPhone,
+        publicationAuthorized: row.publicPhone !== null && row.authorizationId !== null,
+      };
     } catch (error) {
       if (pgCode(error) === "22P02") {
         return null;
@@ -447,6 +508,7 @@ export class RestaurantRepository {
       `b.status = 'ACTIVE'`,
       `b."publicPhone" IS NOT NULL`,
       `b."publicPhone" <> ''`,
+      ACTIVE_PUBLIC_PHONE_AUTHORIZATION_SQL,
     ];
     const filterParams: unknown[] = [];
     if (input.q !== null) {

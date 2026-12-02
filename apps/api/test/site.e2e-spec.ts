@@ -69,7 +69,11 @@ describe("sede del restaurante", () => {
         email: "sede@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const stranger = await request(server())
@@ -78,7 +82,11 @@ describe("sede del restaurante", () => {
         email: "otro-sede@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const created = await request(server())

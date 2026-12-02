@@ -70,7 +70,11 @@ describe("enlace público de tracking (M27)", () => {
         email: "owner-m27@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const ownerToken = String(record(ownerRes.body)["token"]);
@@ -81,7 +85,11 @@ describe("enlace público de tracking (M27)", () => {
         email: "courier-m27@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     expect(record(courierRes.body)["token"]).toBeDefined();

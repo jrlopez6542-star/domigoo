@@ -80,7 +80,11 @@ describe("recorrido de punta a punta (M38)", () => {
         email: "owner-m38@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const owner = String(record(ownerRes.body)["token"]);
@@ -91,7 +95,11 @@ describe("recorrido de punta a punta (M38)", () => {
         email: "reviewer-m38@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const reviewer = String(record(reviewerRes.body)["token"]);
@@ -102,7 +110,11 @@ describe("recorrido de punta a punta (M38)", () => {
         email: "courier-m38@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const courier = String(record(courierRes.body)["token"]);
@@ -299,6 +311,7 @@ describe("recorrido de punta a punta (M38)", () => {
           customerName: "Cliente M38",
           customerPhone: "+573007778899",
           dropoffAddress: "Carrera 4 # 8-12",
+          customerDataDeclaration: true,
           longitude: -73.92,
           latitude: 4.97,
         })

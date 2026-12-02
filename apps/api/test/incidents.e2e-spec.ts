@@ -69,7 +69,11 @@ describe("incidentes operativos (M34)", () => {
         email: "owner1-m34@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const owner1Token = String(record(owner1Res.body)["token"]);
@@ -80,7 +84,11 @@ describe("incidentes operativos (M34)", () => {
         email: "owner2-m34@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const owner2Token = String(record(owner2Res.body)["token"]);
@@ -91,7 +99,11 @@ describe("incidentes operativos (M34)", () => {
         email: "ops-m34@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const opsToken = String(record(opsRes.body)["token"]);

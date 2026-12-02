@@ -94,7 +94,12 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
           email: "inexistente-limpia@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true, version: "x-123" },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+            version: "x-123",
+          },
         })
         .expect(422);
       expect(record(badRes.body)["code"]).toBe("LEGAL_DOCUMENT_NOT_CURRENT");
@@ -110,7 +115,11 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
           email: "arranque@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(422);
       expect(record(blockedRes.body)["code"]).toBe("LEGAL_DOCUMENT_NOT_CURRENT");
@@ -133,7 +142,11 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
           email: "admin-legal-020@example.invalid",
           password,
           client: "ADMIN",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const adminCookie = sessionCookie(adminReg.headers);
@@ -173,7 +186,12 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
           email: "spoof-020@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true, version: "x-123" },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+            version: "x-123",
+          },
         })
         .expect(422);
       expect(record(badVersion.body)).toEqual({
@@ -193,7 +211,11 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
           email: "cliente-020@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const nextUserId = String(record(nextUser.body)["id"]);
@@ -213,6 +235,7 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
       );
       expect(consentsRes.rows).toEqual([
         { purpose: "ACCOUNT", legalDocumentId: publishedPrivacyId },
+        { purpose: "INTERNATIONAL_TRANSMISSION", legalDocumentId: publishedPrivacyId },
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: publishedTermsId },
       ]);
     } finally {
@@ -227,7 +250,11 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
         email: "uuid-check-020@example.invalid",
         password,
         client: "WEB",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const cookie = sessionCookie(userRes.headers);
@@ -278,7 +305,11 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
           email: "admin-alta-020@example.invalid",
           password,
           client: "ADMIN",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const adminCookie = sessionCookie(adminReg.headers);
@@ -291,7 +322,11 @@ describe("ORDEN 020: integridad de documentos legales en registro, 22P02 -> 404 
           password,
           client: "WEB",
           role: "RESTAURANT",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const ownerCookie = sessionCookie(ownerReg.headers);

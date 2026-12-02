@@ -308,13 +308,24 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (modelo, matriz de finalidades, borrador/
         version: "2026-12",
         termsAccepted: true,
         privacyAccepted: true,
+        internationalTransmissionAccepted: true,
         sensitiveDataAccepted: false,
         marketingAccepted: false,
         channel: "WEB",
       },
     });
-    expect(ok.consentPurposes).toEqual(["TERMS_ACCEPTANCE", "ACCOUNT"]);
-    expect(consents.map((c) => c.purpose)).toEqual(["TERMS_ACCEPTANCE", "ACCOUNT"]);
+    // ORDEN 044 (L4-B): se agrega el registro separado de la transmisión internacional; sigue sin
+    // crear MARKETING ni ORDER_CONTACT.
+    expect(ok.consentPurposes).toEqual([
+      "TERMS_ACCEPTANCE",
+      "ACCOUNT",
+      "INTERNATIONAL_TRANSMISSION",
+    ]);
+    expect(consents.map((c) => c.purpose)).toEqual([
+      "TERMS_ACCEPTANCE",
+      "ACCOUNT",
+      "INTERNATIONAL_TRANSMISSION",
+    ]);
 
     // marketingAccepted: true sin MARKETING_CONSENT publicado -> LegalDocumentNotCurrentError + ROLLBACK + 0 escrituras nuevas
     const usersBefore = users.length;
@@ -328,6 +339,7 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (modelo, matriz de finalidades, borrador/
           version: "2026-12",
           termsAccepted: true,
           privacyAccepted: true,
+          internationalTransmissionAccepted: true,
           sensitiveDataAccepted: false,
           marketingAccepted: true,
           channel: "WEB",

@@ -57,7 +57,11 @@ async function registerUser(pool: Pool, email: string): Promise<{ token: string;
       email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const body = record(res.body);
@@ -223,6 +227,7 @@ async function createAcceptedOrder(input: {
       customerName: `Cliente ${input.label}`,
       customerPhone: "+573109100001",
       dropoffAddress: "Carrera 4 # 10-20, Tocancipá",
+      customerDataDeclaration: true,
       longitude: -73.9135,
       latitude: 4.9658,
     })
@@ -398,6 +403,7 @@ describe("ORDEN G1V1 (G1-a): revocación de geolocalización de domiciliario en 
         customerName: "Cliente Dos",
         customerPhone: "+573109100002",
         dropoffAddress: "Carrera 5 # 11-30, Tocancipá",
+        customerDataDeclaration: true,
         longitude: -73.9134,
         latitude: 4.9656,
       })

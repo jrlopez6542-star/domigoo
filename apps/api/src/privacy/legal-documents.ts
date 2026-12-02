@@ -22,6 +22,7 @@ export const CONSENT_PURPOSES = [
   "DOCUMENT_STORAGE",
   "ORDER_CONTACT",
   "MARKETING",
+  "INTERNATIONAL_TRANSMISSION",
 ] as const;
 
 export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
@@ -44,6 +45,9 @@ export const PURPOSE_TO_LEGAL_DOCUMENT_KIND: Readonly<Record<ConsentPurpose, Leg
   DOCUMENT_STORAGE: "DOCUMENT_PROCESSING",
   MARKETING: "MARKETING_CONSENT",
   ORDER_CONTACT: "ORDER_CONTACT_NOTICE",
+  // ORDEN 044: la transmisión internacional se informa en la Autorización (PRIVACY_NOTICE, punto
+  // común 5) pero se acepta con su propia casilla y su propio registro de consentimiento.
+  INTERNATIONAL_TRANSMISSION: "PRIVACY_NOTICE",
 };
 
 export type PrivacyPurposeRequirement = "OBLIGATORIA" | "OPCIONAL";
@@ -140,7 +144,20 @@ export const PRIVACY_PURPOSE_MATRIX: readonly PrivacyPurposeMatrixRow[] = [
     controllerAndRecipients:
       "Responsable: DOMIGOO y restaurante que registra el envío. Destinatarios: domiciliario asignado mientras la entrega esté activa y soporte operativo.",
     evidenceRetained:
-      "Registro en consent_records bloqueado salvo versión PUBLISHED vigente de ORDER_CONTACT_NOTICE; anonimización disponible vía habeas data.",
+      "Por pedido (ORDEN 041): declaración obligatoria del restaurante al publicar la solicitud, en order_customer_data_declarations (pedido, sucursal, usuario que declara, versión de la declaración, ORDER_CONTACT_NOTICE vigente si está publicado, canal WHATSAPP, fecha/hora, IP y User-Agent). El restaurante es responsable de los datos de su cliente. El consentimiento de cuenta en consent_records sigue bloqueado salvo versión PUBLISHED vigente de ORDER_CONTACT_NOTICE; anonimización disponible vía habeas data.",
+  },
+  {
+    purpose: "INTERNATIONAL_TRANSMISSION",
+    legalDocumentKind: "PRIVACY_NOTICE",
+    personalData:
+      "Todos los datos de la cuenta y de la operación, alojados y procesados en Estados Unidos por los proveedores de infraestructura (alojamiento y base de datos).",
+    requirement: "OBLIGATORIA",
+    legalBasis:
+      "Autorización separada, previa, expresa e informada de la transmisión internacional mientras no existan los contratos de transmisión con los proveedores (PENDIENTE revisión jurídica).",
+    controllerAndRecipients:
+      "Responsable: DOMIGOO. Destinatarios: proveedores de alojamiento y base de datos en Estados Unidos, como encargados.",
+    evidenceRetained:
+      "Registro propio en consent_records (purpose INTERNATIONAL_TRANSMISSION) vinculado a la versión PUBLISHED vigente de PRIVACY_NOTICE, separado del registro ACCOUNT.",
   },
 ];
 
@@ -204,6 +221,8 @@ export function renderPrivacyPurposeMatrixMarkdown(): string {
     "",
     "- **P1 (separación de finalidades y tipos)**: se agregan `TERMS_RESTAURANT`, `TERMS_COURIER`, `MARKETING_CONSENT` y `ORDER_CONTACT_NOTICE` sin eliminar ni renombrar los tipos existentes (`TERMS`, `PRIVACY_NOTICE`, `GEOLOCATION_CONSENT`, `DOCUMENT_PROCESSING`). `MARKETING` apunta ahora a `MARKETING_CONSENT` y `ORDER_CONTACT` a `ORDER_CONTACT_NOTICE`; las aceptaciones históricas previas se conservan intactas.",
     "- **P2 (bloqueo estricto de `ORDER_CONTACT` y `MARKETING`)**: toda creación de consentimiento con `purpose` igual a `ORDER_CONTACT` o `MARKETING` valida dentro de la misma transacción, antes de cualquier escritura, que el `legalDocumentId` corresponda al tipo esperado, esté en estado `PUBLISHED` y sea la versión vigente (`effectiveFrom <= now()`). En caso contrario responde HTTP `422` con código `LEGAL_DOCUMENT_NOT_CURRENT` y cero filas escritas.",
+    "- **ORDEN 044 (casillas separadas)**: el registro guarda un consentimiento por finalidad: `TERMS_ACCEPTANCE` (términos), `ACCOUNT` (autorización de tratamiento de la sección del rol), `INTERNATIONAL_TRANSMISSION` (transmisión internacional, casilla propia), `DOCUMENT_STORAGE` (solo domiciliarios) y `MARKETING` (opcional, sin marcar por defecto). Ninguna casilla viene marcada.",
+    "- **ORDEN 042 (WhatsApp público de la sucursal)**: no es un `ConsentPurpose` de cuenta; la autorización expresa para publicar el número se guarda en `branch_public_phone_authorizations` (sucursal, número, versión de la declaración, quién, cuándo y revocación). El directorio solo muestra números con autorización activa.",
     "- **P5 (ciclo de vida `DRAFT` / `PUBLISHED` / `RETIRED` y publicación segura)**: `legal_documents` incorpora `status` (con `DEFAULT 'DRAFT'`, dejando toda fila heredada en `DRAFT` con `effectiveFrom = NULL`) y `effectiveFrom`. Solo `PUBLISHED` con `effectiveFrom <= now()` cuenta como vigente (`DRAFT` y `RETIRED` nunca aparecen en `GET /v1/legal-documents/current` y ningún flujo autopublica ni acepta contra un `DRAFT`). Solo `SUPERADMIN` puede crear borradores (`DRAFT` por defecto) y publicarlos explícitamente (`DRAFT -> PUBLISHED`), con auditoría y bloqueo automático (`422 LEGAL_DOCUMENT_HAS_DRAFT_MARKERS`) si el contenido incluye marcadores de borrador (`[PENDIENTE`, `BORRADOR`, `DRAFT`, `TODO`). Las filas heredadas en `DRAFT` pueden retirarse (`DRAFT -> RETIRED`) sin alterar contenido, hash, versión, tipo ni fechas.",
     "",
   );

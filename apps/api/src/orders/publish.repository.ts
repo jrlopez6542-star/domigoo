@@ -4,6 +4,10 @@ import { SubscriptionRepository } from "../subscriptions/subscription.repository
 import { TariffRepository } from "../tariffs/tariff.repository.js";
 import { Database } from "../database.js";
 import { redactDiff } from "../audit/redact-diff.js";
+import {
+  recordCustomerDataDeclaration,
+  type CustomerDataDeclarationMeta,
+} from "./customer-data-declaration.js";
 import { canTransition } from "./order-machine.js";
 
 export type PublishedOrder = {
@@ -50,6 +54,8 @@ export class PublishRepository {
     longitude: number;
     latitude: number;
     at: Date;
+    /** ORDEN 041: el controlador solo llama aquí si el restaurante marcó la declaración. */
+    customerDataDeclaration: CustomerDataDeclarationMeta;
   }): Promise<
     PublishedOrder | "missing" | "blocked" | BelowMinimumFee | "ineligible" | "unpriced"
   > {
@@ -238,6 +244,12 @@ export class PublishRepository {
          VALUES (gen_random_uuid(), $1, 'RESTAURANT', 'order.published', 'order', $2, $3::jsonb, now())`,
         [input.userId, input.orderId, JSON.stringify(diff)],
       );
+      await recordCustomerDataDeclaration(client, {
+        orderId: input.orderId,
+        branchId: current.branchId,
+        userId: input.userId,
+        meta: input.customerDataDeclaration,
+      });
       await client.query("COMMIT");
       return {
         id: input.orderId,
@@ -262,6 +274,8 @@ export class PublishRepository {
     longitude: number;
     latitude: number;
     at: Date;
+    /** ORDEN 041: el controlador solo llama aquí si el restaurante marcó la declaración. */
+    customerDataDeclaration: CustomerDataDeclarationMeta;
   }): Promise<OpenWave | "missing" | "blocked" | BelowMinimumFee | "ineligible" | "unpriced"> {
     if (!canTransition("DRAFT", "SEEKING_COURIER")) {
       return "missing";
@@ -444,6 +458,12 @@ export class PublishRepository {
          VALUES (gen_random_uuid(), $1, 'RESTAURANT', 'order.published', 'order', $2, $3::jsonb, now())`,
         [input.userId, input.orderId, JSON.stringify(diff)],
       );
+      await recordCustomerDataDeclaration(client, {
+        orderId: input.orderId,
+        branchId: current.branchId,
+        userId: input.userId,
+        meta: input.customerDataDeclaration,
+      });
       await client.query("COMMIT");
       return {
         id: input.orderId,

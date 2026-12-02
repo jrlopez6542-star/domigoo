@@ -108,7 +108,11 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
   it("1) parseRegistrationInput valida consents.documents opcional (claves permitidas, UUIDs y tipos requeridos) con 422 en español sin IDs ni enums", () => {
     const withoutDocs = parseRegistrationInput({
       ...basePayload,
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     });
     expect(withoutDocs.consents.requestedDocuments).toBeUndefined();
 
@@ -118,6 +122,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
       consents: {
         termsAccepted: true,
         privacyAccepted: true,
+        internationalTransmissionAccepted: true,
         documents: { TERMS: TERMS_V2, PRIVACY_NOTICE: PRIV_V2 },
       },
     });
@@ -133,6 +138,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
       consents: {
         termsAccepted: true,
         privacyAccepted: true,
+        internationalTransmissionAccepted: true,
         sensitiveDataAccepted: true,
         documents: {
           TERMS: TERMS_V2,
@@ -152,7 +158,12 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
         name: "documents no es objeto",
         body: {
           ...basePayload,
-          consents: { termsAccepted: true, privacyAccepted: true, documents: "invalido" },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+            documents: "invalido",
+          },
         },
       },
       {
@@ -162,6 +173,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             documents: { TERMS: "no-es-uuid", PRIVACY_NOTICE: PRIV_V2 },
           },
         },
@@ -173,6 +185,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             documents: { TERMS: TERMS_V2 },
           },
         },
@@ -185,6 +198,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             sensitiveDataAccepted: true,
             documents: { TERMS: TERMS_V2, PRIVACY_NOTICE: PRIV_V2 },
           },
@@ -197,6 +211,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             documents: {
               TERMS: TERMS_V2,
               PRIVACY_NOTICE: PRIV_V2,
@@ -242,6 +257,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
         },
         termsAccepted: true,
         privacyAccepted: true,
+        internationalTransmissionAccepted: true,
         sensitiveDataAccepted: true,
         marketingAccepted: true,
         channel: "MOBILE",
@@ -252,12 +268,15 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
     expect(res.consents).toEqual([
       { purpose: "TERMS_ACCEPTANCE", legalDocumentId: TERMS_V2, version: "2026-02" },
       { purpose: "ACCOUNT", legalDocumentId: PRIV_V2, version: "2026-02" },
+      // ORDEN 044 (L4-B): registro separado de la transmisión internacional.
+      { purpose: "INTERNATIONAL_TRANSMISSION", legalDocumentId: PRIV_V2, version: "2026-02" },
       { purpose: "DOCUMENT_STORAGE", legalDocumentId: DOC_PROC_V1, version: "0.1-borrador" },
       { purpose: "MARKETING", legalDocumentId: MARKETING_V1, version: "2026-02" },
     ]);
     expect(fake.consents).toEqual([
       { userId: res.user.id, legalDocumentId: TERMS_V2, purpose: "TERMS_ACCEPTANCE" },
       { userId: res.user.id, legalDocumentId: PRIV_V2, purpose: "ACCOUNT" },
+      { userId: res.user.id, legalDocumentId: PRIV_V2, purpose: "INTERNATIONAL_TRANSMISSION" },
       { userId: res.user.id, legalDocumentId: DOC_PROC_V1, purpose: "DOCUMENT_STORAGE" },
       { userId: res.user.id, legalDocumentId: MARKETING_V1, purpose: "MARKETING" },
     ]);
@@ -282,6 +301,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
           requestedDocuments: { TERMS: TERMS_V1, PRIVACY_NOTICE: PRIV_V2 },
           termsAccepted: true,
           privacyAccepted: true,
+          internationalTransmissionAccepted: true,
           sensitiveDataAccepted: false,
           marketingAccepted: false,
           channel: "WEB",
@@ -323,6 +343,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
           requestedDocuments: { TERMS: PRIV_V2, PRIVACY_NOTICE: PRIV_V2 },
           termsAccepted: true,
           privacyAccepted: true,
+          internationalTransmissionAccepted: true,
           sensitiveDataAccepted: false,
           marketingAccepted: false,
           channel: "WEB",
@@ -341,6 +362,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
           requestedDocuments: { TERMS: MISSING_UUID, PRIVACY_NOTICE: PRIV_V2 },
           termsAccepted: true,
           privacyAccepted: true,
+          internationalTransmissionAccepted: true,
           sensitiveDataAccepted: false,
           marketingAccepted: false,
           channel: "WEB",
@@ -360,6 +382,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
           requestedDocuments: { TERMS: TERMS_V2, PRIVACY_NOTICE: PRIV_V2 },
           termsAccepted: true,
           privacyAccepted: true,
+          internationalTransmissionAccepted: true,
           sensitiveDataAccepted: false,
           marketingAccepted: false,
           channel: "WEB",
@@ -379,6 +402,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
           requestedDocuments: { TERMS: TERMS_V2, PRIVACY_NOTICE: PRIV_V2 },
           termsAccepted: true,
           privacyAccepted: true,
+          internationalTransmissionAccepted: true,
           sensitiveDataAccepted: false,
           marketingAccepted: false,
           channel: "WEB",
@@ -411,6 +435,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents en POST /v1/auth/register"
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             documents: { TERMS: TERMS_V1, PRIVACY_NOTICE: PRIV_V2 },
           },
         }),

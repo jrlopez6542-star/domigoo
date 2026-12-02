@@ -67,7 +67,11 @@ async function registerSuperadmin(pool: Pool, email: string): Promise<string> {
       email,
       password,
       client: "ADMIN",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const cookie = sessionCookie(res.headers);
@@ -117,7 +121,11 @@ async function registerAndVerifyRestaurant(
       email: ownerEmail,
       password,
       client: "WEB",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const ownerCookie = sessionCookie(ownerRes.headers);
@@ -194,7 +202,11 @@ async function submitCourierCase(params: {
       email: params.email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const token = String(record(reg.body)["token"]);
@@ -455,6 +467,7 @@ describe("flujo completo de punta a punta, ofertas, tracking y admin (ORDEN 012)
           customerName: "Cliente 012",
           customerPhone: "+573001110129",
           dropoffAddress: "Carrera 5 # 12-30",
+          customerDataDeclaration: true,
           longitude: -73.92,
           latitude: 4.97,
         })

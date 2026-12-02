@@ -52,7 +52,11 @@ async function registerUser(pool: Pool, email: string): Promise<{ token: string;
       email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const body = record(res.body);
@@ -227,6 +231,7 @@ async function setupPublishedOrderAtDropoff(input: {
       customerName: input.customerLabel,
       customerPhone: "+573009990033",
       dropoffAddress: "Calle 10 # 5-33, Tocancipá",
+      customerDataDeclaration: true,
       longitude: -73.915,
       latitude: 4.966,
     })

@@ -51,7 +51,11 @@ async function registerCourier(email: string, _plate: string, docNum: string): P
       email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const token = String(record(reg.body)["token"]);
@@ -98,7 +102,11 @@ describe("recorrido del pedido (M24)", () => {
         email: "owner-m24@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const ownerToken = String(record(ownerRes.body)["token"]);

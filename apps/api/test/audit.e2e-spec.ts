@@ -73,7 +73,11 @@ describe("auditoría de identidad", () => {
         email: "auditado@example.invalid",
         password,
         client: "WEB",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       });
     await request(server()).post("/v1/auth/login").send({
       email: "auditado@example.invalid",
@@ -99,7 +103,11 @@ describe("auditoría de identidad", () => {
         email: "dueno-audit@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       });
     const operator = await request(server())
       .post("/v1/auth/register")
@@ -107,7 +115,11 @@ describe("auditoría de identidad", () => {
         email: "opera@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       });
     const ownerId = (owner.body as { id: string }).id;
     const operatorId = (operator.body as { id: string }).id;

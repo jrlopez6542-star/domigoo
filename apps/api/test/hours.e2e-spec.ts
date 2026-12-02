@@ -67,7 +67,11 @@ describe("horario y activación", () => {
         email: "horario@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const token = String(record(owner.body)["token"]);
@@ -153,7 +157,11 @@ describe("horario y activación", () => {
         email: "activa@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const adminIdPool = new Pool({ connectionString: databaseUrl });

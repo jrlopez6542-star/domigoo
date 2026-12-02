@@ -147,7 +147,12 @@ describe("ORDEN 028 — Directorio público de restaurantes y teléfono público
       const req = { auth: { userId: "manager-1", sessionId: "s-1" } } as AuthenticatedRequest;
 
       await expect(
-        controller.updatePublicPhone("rest-1", "branch-1", { publicPhone: "+573001234567" }, req),
+        controller.updatePublicPhone(
+          "rest-1",
+          "branch-1",
+          { publicPhone: "+573001234567", publicationConsent: true },
+          req,
+        ),
       ).rejects.toBeInstanceOf(NotFoundException);
       expect(auditCalled).toBe(false);
     });
@@ -163,6 +168,7 @@ describe("ORDEN 028 — Directorio público de restaurantes y teléfono público
               branchId: "branch-1",
               hadPublicPhone: false,
               publicPhone: "+573001234567",
+              publicationAuthorized: true,
             });
           },
         } as unknown as RestaurantRepository,
@@ -178,17 +184,20 @@ describe("ORDEN 028 — Directorio público de restaurantes y teléfono público
       const res = await controller.updatePublicPhone(
         "rest-1",
         "branch-1",
-        { publicPhone: "+57 300 123 4567" },
+        { publicPhone: "+57 300 123 4567", publicationConsent: true },
         req,
       );
 
-      expect(res).toEqual({ publicPhone: "+573001234567" });
+      // ORDEN 042 (L4-B): la respuesta indica si quedó autorizada la publicación y el repositorio
+      // recibe la evidencia (sin IP ni User-Agent en esta request de prueba).
+      expect(res).toEqual({ publicPhone: "+573001234567", publicationAuthorized: true });
       expect(calls).toEqual([
         {
           restaurantId: "rest-1",
           branchId: "branch-1",
           actorId: "owner-1",
           publicPhone: "+573001234567",
+          evidence: {},
         },
       ]);
       expect(recorded).toHaveLength(1);
@@ -203,6 +212,7 @@ describe("ORDEN 028 — Directorio público de restaurantes y teléfono público
             from: null,
             to: "configured",
           },
+          publicationAuthorization: "granted",
         },
       });
       expect(JSON.stringify(recorded[0])).not.toContain("+573001234567");

@@ -46,6 +46,7 @@ export type RegistrationConsentInput = {
   requestedDocuments?: RegistrationDocumentsMap;
   termsAccepted: boolean;
   privacyAccepted: boolean;
+  internationalTransmissionAccepted: boolean;
   sensitiveDataAccepted: boolean;
   marketingAccepted: boolean;
   channel: "WEB" | "MOBILE" | "ADMIN";
@@ -145,6 +146,15 @@ export class IdentityRepository {
       await client.query("BEGIN");
 
       const purposes: MappedConsentPurpose[] = ["TERMS_ACCEPTANCE", "ACCOUNT"];
+      // ORDEN 044: la transmisión internacional se registra como finalidad propia. La validación de
+      // la casilla ocurre en parseRegistrationInput; aquí se exige de nuevo por defensa en
+      // profundidad, antes de cualquier escritura.
+      if (!input.consents.internationalTransmissionAccepted) {
+        throw new InvalidLegalDocumentError(
+          "Falta la autorización de la transmisión internacional de datos",
+        );
+      }
+      purposes.push("INTERNATIONAL_TRANSMISSION");
       if (input.consents.sensitiveDataAccepted) {
         purposes.push("DOCUMENT_STORAGE");
       }

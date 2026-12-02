@@ -64,7 +64,11 @@ async function register(email: string): Promise<string> {
       email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   return String(record(created.body)["token"]);
@@ -298,6 +302,7 @@ describe("publicación directa", () => {
       customerName,
       customerPhone,
       dropoffAddress: "Calle sintetica 10",
+      customerDataDeclaration: true,
       longitude: -73.9132,
       latitude: 4.9655,
     };
@@ -356,11 +361,91 @@ describe("publicación directa", () => {
     );
     await shown.end();
 
+    // ORDEN 041 (L4-B): sin la declaración del restaurante (o con un valor distinto de true) la
+    // API responde 422, el pedido sigue en borrador y no queda ninguna evidencia ni oferta.
+    for (const declaration of [undefined, false, "true"]) {
+      const withoutDeclaration: Record<string, unknown> = { ...publishBody };
+      delete withoutDeclaration["customerDataDeclaration"];
+      const noDeclaration = await request(server())
+        .post(`/v1/orders/${orderId}/publish`)
+        .set("Authorization", `Bearer ${owner}`)
+        .send({
+          ...withoutDeclaration,
+          ...(declaration === undefined ? {} : { customerDataDeclaration: declaration }),
+          courierId: nearId,
+        })
+        .expect(422);
+      expect(record(noDeclaration.body)["code"]).toBe("CUSTOMER_DATA_DECLARATION_REQUIRED");
+    }
+    const undeclared = new Pool({ connectionString: databaseUrl });
+    const undeclaredState = await undeclared.query<{
+      status: string;
+      declarations: string;
+      offers: string;
+      customer: string | null;
+    }>(
+      `SELECT o.status::text AS status,
+              (SELECT count(*) FROM order_customer_data_declarations d WHERE d."orderId" = o.id)::text AS declarations,
+              (SELECT count(*) FROM dispatch_offers f WHERE f."orderId" = o.id)::text AS offers,
+              o."customerName" AS customer
+       FROM orders o WHERE o.id = $1`,
+      [orderId],
+    );
+    await undeclared.end();
+    expect(undeclaredState.rows[0]).toEqual({
+      status: "DRAFT",
+      declarations: "0",
+      offers: "0",
+      customer: null,
+    });
+
     const published = await request(server())
       .post(`/v1/orders/${orderId}/publish`)
       .set("Authorization", `Bearer ${owner}`)
+      .set("User-Agent", "Navegador de prueba L4-B")
       .send({ ...publishBody, courierId: nearId })
       .expect(201);
+
+    // ORDEN 041: evidencia por pedido con quién, cuándo, sucursal, canal y versión de la
+    // declaración. Sin ORDER_CONTACT_NOTICE publicado (sigue en borrador), el aviso queda nulo.
+    const declared = new Pool({ connectionString: databaseUrl });
+    const declarationRows = await declared.query<{
+      declaredById: string;
+      branchId: string;
+      noticeLegalDocumentId: string | null;
+      statementVersion: string;
+      channel: string;
+      recent: boolean;
+      userAgent: string | null;
+      ownerMatches: boolean;
+    }>(
+      `SELECT d."declaredById", d."branchId", d."noticeLegalDocumentId", d."statementVersion",
+              d.channel::text AS channel, (d."declaredAt" > now() - interval '5 minutes') AS recent,
+              d."userAgent",
+              (d."declaredById" = o."createdById") AS "ownerMatches"
+       FROM order_customer_data_declarations d
+       JOIN orders o ON o.id = d."orderId"
+       WHERE d."orderId" = $1`,
+      [orderId],
+    );
+    expect(declarationRows.rows).toHaveLength(1);
+    expect(declarationRows.rows[0]).toMatchObject({
+      branchId,
+      noticeLegalDocumentId: null,
+      statementVersion: "l4b-041-v1",
+      channel: "WHATSAPP",
+      recent: true,
+      userAgent: "Navegador de prueba L4-B",
+      ownerMatches: true,
+    });
+    // La evidencia es inmutable.
+    await expect(
+      declared.query(
+        `UPDATE order_customer_data_declarations SET "statementVersion" = 'otra' WHERE "orderId" = $1`,
+        [orderId],
+      ),
+    ).rejects.toThrow(/inmutable/);
+    await declared.end();
     const body = record(published.body);
     const offer = record(body["offer"]);
     expect(body["status"]).toBe("SEEKING_COURIER");

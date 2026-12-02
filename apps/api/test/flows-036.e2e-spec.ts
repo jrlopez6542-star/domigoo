@@ -71,7 +71,11 @@ async function registerUser(email: string, client: "WEB" | "ADMIN" | "MOBILE" = 
       email,
       password,
       client,
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   return {
@@ -341,6 +345,7 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (migración aditiva, vigencia, ORDER_CONT
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             marketingAccepted: true,
           },
         })
@@ -671,13 +676,21 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (migración aditiva, vigencia, ORDER_CONT
     const pool = new Pool({ connectionString: databaseUrl });
     try {
       const customer = await registerUser("cliente-036-sin-mkt@example.invalid", "WEB");
-      expect(customer.body["consentPurposes"]).toEqual(["TERMS_ACCEPTANCE", "ACCOUNT"]);
+      expect(customer.body["consentPurposes"]).toEqual([
+        "TERMS_ACCEPTANCE",
+        "ACCOUNT",
+        "INTERNATIONAL_TRANSMISSION",
+      ]);
 
       const saved = await pool.query<{ purpose: string }>(
         `SELECT purpose::text AS purpose FROM consent_records WHERE "userId" = $1 ORDER BY purpose::text`,
         [customer.id],
       );
-      expect(saved.rows.map((r) => r.purpose)).toEqual(["ACCOUNT", "TERMS_ACCEPTANCE"]);
+      expect(saved.rows.map((r) => r.purpose)).toEqual([
+        "ACCOUNT",
+        "INTERNATIONAL_TRANSMISSION",
+        "TERMS_ACCEPTANCE",
+      ]);
 
       const openapiRes = await request(server()).get("/openapi.json").expect(200);
       const spec = record(openapiRes.body);
@@ -747,7 +760,11 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (migración aditiva, vigencia, ORDER_CONT
           password,
           client: "WEB",
           role: "CUSTOMER",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(422);
       expect(record(regCustomer.body)["code"]).toBe(LEGAL_DOCUMENT_NOT_CURRENT_CODE);
@@ -763,6 +780,7 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (migración aditiva, vigencia, ORDER_CONT
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             sensitiveDataAccepted: true,
             documents: {
               TERMS: String(draftByKind.get("TERMS")),

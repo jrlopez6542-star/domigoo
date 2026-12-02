@@ -29,7 +29,12 @@ describe("parseRegistrationInput (M45 casillas legales)", () => {
         ...base,
         client: "MOBILE",
         role: "COURIER",
-        consents: { termsAccepted: true, privacyAccepted: true, sensitiveDataAccepted: false },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+          sensitiveDataAccepted: false,
+        },
       }),
     ).toThrow(AuthError);
 
@@ -37,7 +42,12 @@ describe("parseRegistrationInput (M45 casillas legales)", () => {
       ...base,
       client: "MOBILE",
       role: "COURIER",
-      consents: { termsAccepted: true, privacyAccepted: true, sensitiveDataAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+        sensitiveDataAccepted: true,
+      },
     });
     expect(parsed.role).toBe("COURIER");
     expect(parsed.consents.sensitiveDataAccepted).toBe(true);
@@ -49,7 +59,11 @@ describe("parseRegistrationInput (M45 casillas legales)", () => {
     const parsed = parseRegistrationInput({
       ...base,
       role: "RESTAURANT",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     });
     expect(parsed.role).toBe("RESTAURANT");
     expect(parsed.consents.marketingAccepted).toBe(false);

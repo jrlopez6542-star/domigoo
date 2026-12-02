@@ -97,6 +97,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             sensitiveDataAccepted: true,
           },
         })
@@ -147,6 +148,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             documents: { TERMS: termsId, PRIVACY_NOTICE: privId },
           },
         })
@@ -155,6 +157,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
       expect(record(customerReg.body)["consents"]).toEqual([
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsId, version: "2026-02" },
         { purpose: "ACCOUNT", legalDocumentId: privId, version: "2026-02" },
+        { purpose: "INTERNATIONAL_TRANSMISSION", legalDocumentId: privId, version: "2026-02" },
       ]);
 
       const customerRows = await pool.query<{ purpose: string; legalDocumentId: string }>(
@@ -164,6 +167,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
       );
       expect(customerRows.rows).toEqual([
         { purpose: "ACCOUNT", legalDocumentId: privId },
+        { purpose: "INTERNATIONAL_TRANSMISSION", legalDocumentId: privId },
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsId },
       ]);
 
@@ -178,6 +182,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             sensitiveDataAccepted: true,
             version: "2026-02",
           },
@@ -207,6 +212,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             sensitiveDataAccepted: true,
             marketingAccepted: true,
             documents: {
@@ -222,6 +228,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
       expect(record(courierReg.body)["consents"]).toEqual([
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsId, version: "2026-02" },
         { purpose: "ACCOUNT", legalDocumentId: privId, version: "2026-02" },
+        { purpose: "INTERNATIONAL_TRANSMISSION", legalDocumentId: privId, version: "2026-02" },
         { purpose: "DOCUMENT_STORAGE", legalDocumentId: docProcId, version: "2026-test-1" },
         { purpose: "MARKETING", legalDocumentId: marketingId, version: "2026-02" },
       ]);
@@ -234,6 +241,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
       expect(courierRows.rows).toEqual([
         { purpose: "ACCOUNT", legalDocumentId: privId },
         { purpose: "DOCUMENT_STORAGE", legalDocumentId: docProcId },
+        { purpose: "INTERNATIONAL_TRANSMISSION", legalDocumentId: privId },
         { purpose: "MARKETING", legalDocumentId: marketingId },
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsId },
       ]);
@@ -255,6 +263,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             sensitiveDataAccepted: true,
           },
         })
@@ -299,6 +308,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             documents: { TERMS: termsV1Id, PRIVACY_NOTICE: privV2Id },
           },
         })
@@ -321,6 +331,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             documents: { TERMS: privV2Id, PRIVACY_NOTICE: privV2Id },
           },
         })
@@ -337,6 +348,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             documents: {
               TERMS: "00000000-0000-4000-8000-000000000000",
               PRIVACY_NOTICE: privV2Id,
@@ -356,6 +368,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             documents: { TERMS: "no-uuid", PRIVACY_NOTICE: privV2Id },
           },
         })
@@ -372,6 +385,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             sensitiveDataAccepted: true,
             documents: { TERMS: termsV2Id, PRIVACY_NOTICE: privV2Id },
           },
@@ -388,6 +402,7 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             version: "2026-test-1",
             documents: { TERMS: termsV2Id, PRIVACY_NOTICE: privV2Id },
           },
@@ -406,12 +421,17 @@ describe("ORDEN 025 - D19 parte 3: consents.documents por tipo en registro", () 
           email: "sin-documents-025@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       expect(record(legacyReg.body)["consents"]).toEqual([
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsV2Id, version: "2026-02" },
         { purpose: "ACCOUNT", legalDocumentId: privV2Id, version: "2026-02" },
+        { purpose: "INTERNATIONAL_TRANSMISSION", legalDocumentId: privV2Id, version: "2026-02" },
       ]);
     } finally {
       await pool.end();

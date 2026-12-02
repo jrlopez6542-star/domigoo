@@ -52,7 +52,11 @@ async function registerUser(pool: Pool, email: string): Promise<{ token: string;
       email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const row = await pool.query<{ id: string }>(`SELECT id FROM users WHERE email = $1`, [email]);
@@ -243,6 +247,7 @@ describe("ORDEN 034 (D07a + D11a): 404 genérico a domiciliario no asignado y ú
           customerName: "Cliente D07a",
           customerPhone: "+573009990034",
           dropoffAddress: "Carrera 7 # 12-34, Tocancipá",
+          customerDataDeclaration: true,
           longitude: -73.915,
           latitude: 4.966,
         })

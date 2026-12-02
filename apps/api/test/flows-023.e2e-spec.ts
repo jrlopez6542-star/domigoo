@@ -92,7 +92,11 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
           email: "admin-consents-023@example.invalid",
           password,
           client: "ADMIN",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const adminCookie = sessionCookie(adminReg.headers);
@@ -104,7 +108,11 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
           email: "usuario-consents-023@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const userCookie = sessionCookie(userReg.headers);
@@ -268,7 +276,11 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
           email: "empate-023@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const regCookie = sessionCookie(regRes.headers);
@@ -276,6 +288,11 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
       expect(record(regRes.body)["consents"]).toEqual([
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsHighId, version: "2026-tie-high" },
         { purpose: "ACCOUNT", legalDocumentId: privHighId, version: "2026-tie-high" },
+        {
+          purpose: "INTERNATIONAL_TRANSMISSION",
+          legalDocumentId: privHighId,
+          version: "2026-tie-high",
+        },
       ]);
 
       // 3) POST /v1/consents rechaza el id menor del empate y acepta el id mayor
@@ -309,7 +326,11 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
           email: "admin-reg-023@example.invalid",
           password,
           client: "ADMIN",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const adminCookie = sessionCookie(adminReg.headers);
@@ -373,6 +394,7 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             version: "2026-test-1",
           },
         })
@@ -396,6 +418,7 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             sensitiveDataAccepted: true,
             marketingAccepted: true,
           },
@@ -407,12 +430,14 @@ describe("ORDEN 023 - D19 parte 1: integridad de consentimientos en la API", () 
       expect(record(okReg.body)["consentPurposes"]).toEqual([
         "TERMS_ACCEPTANCE",
         "ACCOUNT",
+        "INTERNATIONAL_TRANSMISSION",
         "DOCUMENT_STORAGE",
         "MARKETING",
       ]);
       const expectedConsents = [
         { purpose: "TERMS_ACCEPTANCE", legalDocumentId: termsV2Id, version: "2026-02" },
         { purpose: "ACCOUNT", legalDocumentId: privV2Id, version: "2026-02" },
+        { purpose: "INTERNATIONAL_TRANSMISSION", legalDocumentId: privV2Id, version: "2026-02" },
         { purpose: "DOCUMENT_STORAGE", legalDocumentId: docProcV2Id, version: "2026-02" },
         { purpose: "MARKETING", legalDocumentId: marketingV2Id, version: "2026-02" },
       ];

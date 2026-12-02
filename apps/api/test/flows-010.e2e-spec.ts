@@ -55,7 +55,11 @@ async function registerUser(email: string, phoneE164?: string): Promise<string> 
       ...(phoneE164 !== undefined ? { phoneE164 } : {}),
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   return String(record(res.body)["token"]);
@@ -377,6 +381,7 @@ describe("ORDEN 010 - flujos E2E completos e aislamiento", () => {
           customerName: "Cliente Directo 010",
           customerPhone: "+573001110190",
           dropoffAddress: "Calle 20 # 5-10",
+          customerDataDeclaration: true,
           longitude: -73.914,
           latitude: 4.966,
         })
@@ -565,6 +570,7 @@ describe("ORDEN 010 - flujos E2E completos e aislamiento", () => {
           customerName: "Cliente Abierto 010",
           customerPhone: "+573001110191",
           dropoffAddress: "Carrera 5 # 12-30",
+          customerDataDeclaration: true,
           longitude: -73.914,
           latitude: 4.966,
         })
@@ -628,6 +634,7 @@ describe("ORDEN 010 - flujos E2E completos e aislamiento", () => {
           customerName: "Intento IDOR",
           customerPhone: "+573001110199",
           dropoffAddress: "Calle Falsa 123",
+          customerDataDeclaration: true,
           longitude: -73.914,
           latitude: 4.966,
         })

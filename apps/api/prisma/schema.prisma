@@ -86,6 +86,9 @@ model User {
   deviceTokens               DevicePushToken[]
   outboxMessages             NotificationOutbox[]
   idempotencyKeys            IdempotencyKey[]
+  customerDataDeclarations   OrderCustomerDataDeclaration[]   @relation("CustomerDataDeclaredBy")
+  publicPhoneGrants          BranchPublicPhoneAuthorization[] @relation("PublicPhoneGrantedBy")
+  publicPhoneRevocations     BranchPublicPhoneAuthorization[] @relation("PublicPhoneRevokedBy")
 
   @@index([status])
   @@map("users")
@@ -247,6 +250,8 @@ model Branch {
   establishment Establishment @relation(fields: [establishmentId], references: [id], onDelete: Cascade)
   hours         BranchHour[]
   orders        Order[]
+  customerDataDeclarations OrderCustomerDataDeclaration[]
+  publicPhoneAuthorizations BranchPublicPhoneAuthorization[]
 
   @@index([establishmentId])
   @@index([status])
@@ -558,6 +563,8 @@ enum ConsentPurpose {
   DOCUMENT_STORAGE
   ORDER_CONTACT
   MARKETING
+  /// ORDEN 044: autorización separada de la transmisión internacional (alojamiento en EE. UU.).
+  INTERNATIONAL_TRANSMISSION
 }
 
 enum ConsentChannel {
@@ -593,6 +600,7 @@ model LegalDocument {
   effectiveFrom DateTime?           @db.Timestamptz(6)
 
   consents ConsentRecord[]
+  customerDataDeclarations OrderCustomerDataDeclaration[]
 
   @@unique([kind, version])
   @@index([kind, status, effectiveFrom])
@@ -923,6 +931,7 @@ model Order {
   trackingLink     TrackingLink?
   incidents        Incident[]
   locationPings    LocationPing[]
+  customerDataDeclaration OrderCustomerDataDeclaration?
 
   @@index([restaurantId, status, createdAt])
   @@index([assignedCourierId, status])
@@ -1214,3 +1223,58 @@ model RateLimitBucket {
   @@map("rate_limit_buckets")
 }
 
+
+// --- L4-B: evidencias de tratamiento de datos ---------------------------------
+
+enum CustomerNoticeChannel {
+  WHATSAPP
+}
+
+/// ORDEN 041: declaración del restaurante, por pedido, de que informó al cliente (aviso por
+/// WhatsApp) y obtuvo su autorización para compartir nombre, teléfono y dirección con DOMIGOO y con
+/// el domiciliario. El restaurante es responsable de los datos de sus clientes. Evidencia inmutable
+/// (trigger sin UPDATE). `noticeLegalDocumentId` apunta al ORDER_CONTACT_NOTICE PUBLICADO y vigente
+/// al momento de declarar; es nulo mientras ese documento no esté publicado.
+model OrderCustomerDataDeclaration {
+  id                    String                @id @default(uuid()) @db.Uuid
+  orderId               String                @unique @db.Uuid
+  branchId              String                @db.Uuid
+  declaredById          String                @db.Uuid
+  noticeLegalDocumentId String?               @db.Uuid
+  statementVersion      String                @db.VarChar(40)
+  channel               CustomerNoticeChannel @default(WHATSAPP)
+  declaredAt            DateTime              @default(now()) @db.Timestamptz(6)
+  ip                    String?               @db.VarChar(45)
+  userAgent             String?               @db.VarChar(255)
+
+  order          Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  branch         Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  declaredBy     User           @relation("CustomerDataDeclaredBy", fields: [declaredById], references: [id], onDelete: Restrict)
+  noticeDocument LegalDocument? @relation(fields: [noticeLegalDocumentId], references: [id], onDelete: Restrict)
+
+  @@index([declaredById])
+  @@map("order_customer_data_declarations")
+}
+
+/// ORDEN 042: autorización expresa y separada para publicar el WhatsApp de una sucursal en el
+/// directorio público. Una fila por autorización; al quitar el número se marca `revokedAt` y deja
+/// de publicarse. El directorio solo muestra números con autorización activa para ese mismo número.
+model BranchPublicPhoneAuthorization {
+  id               String    @id @default(uuid()) @db.Uuid
+  branchId         String    @db.Uuid
+  phoneE164        String    @db.VarChar(20)
+  statementVersion String    @db.VarChar(40)
+  grantedById      String    @db.Uuid
+  grantedAt        DateTime  @default(now()) @db.Timestamptz(6)
+  revokedAt        DateTime? @db.Timestamptz(6)
+  revokedById      String?   @db.Uuid
+  ip               String?   @db.VarChar(45)
+  userAgent        String?   @db.VarChar(255)
+
+  branch    Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  grantedBy User   @relation("PublicPhoneGrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+  revokedBy User?  @relation("PublicPhoneRevokedBy", fields: [revokedById], references: [id], onDelete: Restrict)
+
+  @@index([branchId, revokedAt])
+  @@map("branch_public_phone_authorizations")
+}

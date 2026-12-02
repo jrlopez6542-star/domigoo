@@ -122,7 +122,11 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
           email: "admin-legal-024@example.invalid",
           password,
           client: "ADMIN",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const adminCookie = sessionCookie(adminReg.headers);
@@ -229,7 +233,11 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
           email: "admin-consent-024@example.invalid",
           password,
           client: "ADMIN",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const adminCookie = sessionCookie(adminReg.headers);
@@ -265,7 +273,11 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
           email: "user-consent-024@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const userCookie = sessionCookie(userReg.headers);
@@ -471,7 +483,11 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
           email: "admin-ver-024@example.invalid",
           password,
           client: "ADMIN",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const adminCookie = sessionCookie(adminReg.headers);
@@ -514,7 +530,11 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
           email: "user-a-024@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const userAId = String(record(userA.body)["id"]);
@@ -553,10 +573,11 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
       };
 
       const beforeNewVersion = await loadUserAcceptances(userAId);
-      expect(beforeNewVersion).toHaveLength(3);
+      expect(beforeNewVersion).toHaveLength(4);
       expect(beforeNewVersion.map((r) => ({ purpose: r.purpose, version: r.version }))).toEqual([
         { purpose: "ACCOUNT", version: "2026-024-v1" },
         { purpose: "GEOLOCATION", version: "2026-024-v1" },
+        { purpose: "INTERNATIONAL_TRANSMISSION", version: "2026-024-v1" },
         { purpose: "TERMS_ACCEPTANCE", version: "2026-024-v1" },
       ]);
       expect(beforeNewVersion.find((r) => r.purpose === "TERMS_ACCEPTANCE")?.legalDocumentId).toBe(
@@ -612,7 +633,11 @@ describe("ORDEN 024 - D19 parte 2: inmutabilidad en BD de legal_documents y cons
           email: "user-b-024@example.invalid",
           password,
           client: "WEB",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       expect(record(userB.body)["legalVersion"]).toBe("2026-024-v2");

@@ -76,7 +76,11 @@ describe("puerto de push y bandeja de salida (M28)", () => {
         email: "courier-m28@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const courierToken = String(record(courierRes.body)["token"]);

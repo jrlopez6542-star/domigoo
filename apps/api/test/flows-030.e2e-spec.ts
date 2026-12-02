@@ -64,7 +64,11 @@ async function registerUser(
       email,
       password,
       client,
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const body = record(res.body);
@@ -247,6 +251,7 @@ async function createAcceptedOrder(input: {
       customerName: "Cliente 030",
       customerPhone: "+573001110399",
       dropoffAddress: "Carrera 7 # 10-30, Tocancipá",
+      customerDataDeclaration: true,
       longitude: -73.92,
       latitude: 4.97,
     })

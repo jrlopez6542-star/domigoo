@@ -71,7 +71,11 @@ async function registerRestaurantOwner(email: string): Promise<string> {
       password,
       client: "WEB",
       role: "RESTAURANT",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   return sessionCookie(res.headers);

@@ -69,7 +69,11 @@ describeDb("Contratos HTTP reales para Web, Admin y Móvil (M39)", () => {
         email: "rest-m39@example.invalid",
         password,
         client: "WEB",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
 
@@ -86,7 +90,11 @@ describeDb("Contratos HTTP reales para Web, Admin y Móvil (M39)", () => {
         phoneE164: "+573001119939",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
 
@@ -142,7 +150,11 @@ describeDb("Contratos HTTP reales para Web, Admin y Móvil (M39)", () => {
         email: "admin-m39@example.invalid",
         password,
         client: "ADMIN",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const adminLogin = await request(server())

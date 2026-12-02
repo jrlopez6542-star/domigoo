@@ -100,7 +100,11 @@ describe("ORDEN 022: push-token atómico, tariffs 404/422 sin 500, verification-
           email: "push-a-022@example.invalid",
           password,
           client: "MOBILE",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const userB = await request(server())
@@ -109,7 +113,11 @@ describe("ORDEN 022: push-token atómico, tariffs 404/422 sin 500, verification-
           email: "push-b-022@example.invalid",
           password,
           client: "MOBILE",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const tokenA = String(record(userA.body)["token"]);
@@ -162,7 +170,11 @@ describe("ORDEN 022: push-token atómico, tariffs 404/422 sin 500, verification-
           email: "admin-tariffs-022@example.invalid",
           password,
           client: "ADMIN",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const adminCookie = sessionCookie(adminReg.headers);
@@ -255,7 +267,11 @@ describe("ORDEN 022: push-token atómico, tariffs 404/422 sin 500, verification-
           email: "reviewer-022@example.invalid",
           password,
           client: "ADMIN",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const reviewerCookie = sessionCookie(reviewerReg.headers);
@@ -271,6 +287,7 @@ describe("ORDEN 022: push-token atómico, tariffs 404/422 sin 500, verification-
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             sensitiveDataAccepted: true,
           },
         })
@@ -349,6 +366,7 @@ describe("ORDEN 022: push-token atómico, tariffs 404/422 sin 500, verification-
         consents: {
           termsAccepted: true,
           privacyAccepted: true,
+          internationalTransmissionAccepted: true,
           sensitiveDataAccepted: true,
         },
       })
@@ -365,6 +383,7 @@ describe("ORDEN 022: push-token atómico, tariffs 404/422 sin 500, verification-
         consents: {
           termsAccepted: true,
           privacyAccepted: true,
+          internationalTransmissionAccepted: true,
           sensitiveDataAccepted: true,
         },
       })

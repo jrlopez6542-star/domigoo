@@ -96,7 +96,11 @@ describe("cuenta y sesión", () => {
       email: "cuenta@example.invalid",
       password,
       client: "WEB",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     });
     expect(created.status).toBe(201);
     const cookie = String(created.headers["set-cookie"]);
@@ -124,7 +128,11 @@ describe("cuenta y sesión", () => {
         phoneE164: "+573001112233",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     expect(created.headers["set-cookie"]).toBeUndefined();
@@ -148,7 +156,11 @@ describe("cuenta y sesión", () => {
         email: "existe@example.invalid",
         password,
         client: "WEB",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
 
@@ -196,7 +208,11 @@ describe("cuenta y sesión", () => {
         phoneE164: "+573009998877",
         password,
         client: "WEB",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     await request(server())
@@ -205,7 +221,11 @@ describe("cuenta y sesión", () => {
         email: "unica@example.invalid",
         password,
         client: "WEB",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(409);
     await request(server())
@@ -214,7 +234,11 @@ describe("cuenta y sesión", () => {
         phoneE164: "+573009998877",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(409);
   });
@@ -236,6 +260,24 @@ describe("cuenta y sesión", () => {
       })
       .expect(422);
 
+    // ORDEN 044 (L4-B): sin la casilla separada de transmisión internacional rechaza con 422
+    // aunque términos y tratamiento estén aceptados; no se crea el usuario.
+    for (const intl of [undefined, false, "true"]) {
+      await request(server())
+        .post("/v1/auth/register")
+        .send({
+          email: "sin-transmision@example.invalid",
+          password,
+          client: "WEB",
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            ...(intl === undefined ? {} : { internationalTransmissionAccepted: intl }),
+          },
+        })
+        .expect(422);
+    }
+
     // 2. Domiciliario sin autorización de datos sensibles rechaza con 422
     await request(server())
       .post("/v1/auth/register")
@@ -244,7 +286,12 @@ describe("cuenta y sesión", () => {
         password,
         client: "MOBILE",
         role: "COURIER",
-        consents: { termsAccepted: true, privacyAccepted: true, sensitiveDataAccepted: false },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+          sensitiveDataAccepted: false,
+        },
       })
       .expect(422);
 
@@ -269,6 +316,7 @@ describe("cuenta y sesión", () => {
           consents: {
             termsAccepted: true,
             privacyAccepted: true,
+            internationalTransmissionAccepted: true,
             sensitiveDataAccepted: true,
             marketingAccepted: true,
             version: "2026-test-1",
@@ -281,6 +329,7 @@ describe("cuenta y sesión", () => {
       expect(record(res.body)["consentPurposes"]).toEqual([
         "TERMS_ACCEPTANCE",
         "ACCOUNT",
+        "INTERNATIONAL_TRANSMISSION",
         "DOCUMENT_STORAGE",
         "MARKETING",
       ]);
@@ -303,7 +352,7 @@ describe("cuenta y sesión", () => {
          ORDER BY cr.purpose::text`,
         [userId],
       );
-      expect(rows.rows).toHaveLength(4);
+      expect(rows.rows).toHaveLength(5);
       for (const row of rows.rows) {
         expect(row.version).toBe("2026-test-1");
         expect(row.channel).toBe("MOBILE");
@@ -313,6 +362,7 @@ describe("cuenta y sesión", () => {
       expect(rows.rows.map((r) => r.purpose)).toEqual([
         "ACCOUNT",
         "DOCUMENT_STORAGE",
+        "INTERNATIONAL_TRANSMISSION",
         "MARKETING",
         "TERMS_ACCEPTANCE",
       ]);

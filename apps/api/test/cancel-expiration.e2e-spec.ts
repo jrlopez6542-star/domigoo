@@ -70,7 +70,11 @@ describe("cancelación y vencimiento (M26)", () => {
         email: "owner-m26@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const ownerToken = String(record(ownerRes.body)["token"]);
@@ -81,7 +85,11 @@ describe("cancelación y vencimiento (M26)", () => {
         email: "courier-m26@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     expect(record(courierRes.body)["token"]).toBeDefined();

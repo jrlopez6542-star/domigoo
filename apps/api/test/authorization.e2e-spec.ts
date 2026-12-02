@@ -65,7 +65,11 @@ async function tokenFor(email: string): Promise<string> {
       email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     });
   if (response.status !== 201) {
     throw new Error(`No se pudo registrar ${email}`);

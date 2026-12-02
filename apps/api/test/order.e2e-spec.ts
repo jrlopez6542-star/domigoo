@@ -68,7 +68,11 @@ describe("borrador del pedido", () => {
         email: "dueno-pedido@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const stranger = await request(server())
@@ -77,7 +81,11 @@ describe("borrador del pedido", () => {
         email: "ajeno-pedido@example.invalid",
         password,
         client: "MOBILE",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const ownerToken = String(record(owner.body)["token"]);

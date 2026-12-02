@@ -86,7 +86,11 @@ describe("disponibilidad según couriers.status (ORDEN 013)", () => {
           email: "admin-013@example.invalid",
           password,
           client: "ADMIN",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const adminCookie = sessionCookie(adminReg.headers);
@@ -123,7 +127,11 @@ describe("disponibilidad según couriers.status (ORDEN 013)", () => {
           email: "courier-013@example.invalid",
           password,
           client: "MOBILE",
-          consents: { termsAccepted: true, privacyAccepted: true },
+          consents: {
+            termsAccepted: true,
+            privacyAccepted: true,
+            internationalTransmissionAccepted: true,
+          },
         })
         .expect(201);
       const courierToken = String(record(courierReg.body)["token"]);
@@ -266,7 +274,11 @@ describe("disponibilidad según couriers.status (ORDEN 013)", () => {
         email: "cliente-sin-domi-014@example.invalid",
         password,
         client: "WEB",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       })
       .expect(201);
     const customerCookie = sessionCookie(customerReg.headers);

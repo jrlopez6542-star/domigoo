@@ -3,6 +3,26 @@ export const COLOMBIA_PUBLIC_PHONE_PATTERN = /^\+57\d{10}$/;
 export const INVALID_PUBLIC_PHONE_MESSAGE =
   "El teléfono público de WhatsApp debe tener formato +57 seguido de 10 dígitos";
 
+/**
+ * ORDEN 042 (L4-B): publicar el WhatsApp de una sucursal en el directorio público exige una
+ * autorización expresa y separada del dueño, que se guarda con evidencia (versión de la
+ * declaración, quién, cuándo, IP y User-Agent). Quitar el número la revoca y deja de publicarse.
+ */
+export const PUBLIC_PHONE_CONSENT_FIELD = "publicationConsent";
+export const PUBLIC_PHONE_CONSENT_REQUIRED_CODE = "PUBLIC_PHONE_CONSENT_REQUIRED";
+export const PUBLIC_PHONE_CONSENT_REQUIRED_MESSAGE =
+  "Para publicar el WhatsApp de la sucursal en el directorio debes autorizar expresamente su publicación.";
+/** Subir esta versión si cambia el texto de la casilla en la web. */
+export const PUBLIC_PHONE_PUBLICATION_STATEMENT_VERSION = "l4b-042-v1";
+
+/** Solo `true` literal cuenta como autorización. */
+export function hasPublicPhonePublicationConsent(body: unknown): boolean {
+  if (typeof body !== "object" || body === null) {
+    return false;
+  }
+  return (body as Record<string, unknown>)[PUBLIC_PHONE_CONSENT_FIELD] === true;
+}
+
 export const PUBLIC_DIRECTORY_DEFAULT_LIMIT = 20;
 export const PUBLIC_DIRECTORY_MAX_LIMIT = 50;
 export const PUBLIC_DIRECTORY_MAX_OFFSET = 100000;

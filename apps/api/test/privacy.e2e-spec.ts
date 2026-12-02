@@ -44,7 +44,11 @@ async function register(email: string): Promise<string> {
       email,
       password,
       client: "MOBILE",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     });
   const token = (response.body as { token?: string }).token;
   if (response.status !== 201 || token === undefined) {

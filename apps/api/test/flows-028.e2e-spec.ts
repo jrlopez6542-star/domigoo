@@ -63,7 +63,11 @@ async function registerUser(email: string): Promise<{ userId: string; cookie: st
       password,
       client: "WEB",
       role: "RESTAURANT",
-      consents: { termsAccepted: true, privacyAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+      },
     })
     .expect(201);
   const body = record(res.body);
@@ -90,6 +94,12 @@ async function seedRestaurantBranch(
     neighborhood: string | null;
     addressLine?: string;
     ownerUserId?: string;
+    /**
+     * ORDEN 042 (L4-B): por defecto la sucursal sembrada con publicPhone trae su autorización
+     * activa (como si el dueño hubiera marcado la casilla). `false` simula un número heredado,
+     * guardado antes de la ORDEN 042, sin autorización.
+     */
+    publicationAuthorized?: boolean;
   },
 ): Promise<{ restaurantId: string; establishmentId: string; branchId: string }> {
   const rest = await pool.query<{ id: string }>(
@@ -147,6 +157,24 @@ async function seedRestaurantBranch(
   const branchId = br.rows[0]?.id;
   if (branchId === undefined) {
     throw new Error("No se pudo insertar sucursal de prueba");
+  }
+
+  if (input.publicPhone !== null && input.publicationAuthorized !== false) {
+    const granter =
+      input.ownerUserId ??
+      (
+        await pool.query<{ id: string }>(
+          `INSERT INTO users (id, email, status, "createdAt", "updatedAt")
+           VALUES (gen_random_uuid(), $1, 'ACTIVE', now(), now()) RETURNING id`,
+          [`dueno-${input.nit}@example.invalid`],
+        )
+      ).rows[0]?.id;
+    await pool.query(
+      `INSERT INTO branch_public_phone_authorizations
+         (id, "branchId", "phoneE164", "statementVersion", "grantedById", "grantedAt")
+       VALUES (gen_random_uuid(), $1, $2, 'l4b-042-v1', $3, now())`,
+      [branchId, input.publicPhone, granter],
+    );
   }
 
   if (input.ownerUserId !== undefined) {
@@ -212,6 +240,23 @@ describe("ORDEN 028 — Directorio público de restaurantes y WhatsApp (PostGIS)
           });
         }
       }
+
+      // ORDEN 042 (L4-B): sucursal ACTIVE/ACTIVE con número heredado SIN autorización NO aparece
+      // (el número se conserva en la base pero no se publica hasta que el dueño lo autorice).
+      await seedRestaurantBranch(pool, {
+        nit: "9002800098",
+        legalName: "Numero Heredado SAS",
+        tradeName: "Invisible Sin Autorizacion",
+        email: "heredado-wa@example.invalid",
+        privateRestaurantPhone: "+573119999998",
+        restaurantStatus: "ACTIVE",
+        establishmentStatus: "ACTIVE",
+        branchName: "Principal",
+        branchStatus: "ACTIVE",
+        publicPhone: "+573002800098",
+        publicationAuthorized: false,
+        neighborhood: "Centro",
+      });
 
       // Sucursal ACTIVE/ACTIVE sin publicPhone NO debe aparecer
       await seedRestaurantBranch(pool, {
@@ -379,7 +424,7 @@ describe("ORDEN 028 — Directorio público de restaurantes y WhatsApp (PostGIS)
         await request(server())
           .patch(urlA)
           .set("Cookie", cookie)
-          .send({ publicPhone: "+573004445566" })
+          .send({ publicPhone: "+573004445566", publicationConsent: true })
           .expect(404);
       }
 
@@ -387,12 +432,12 @@ describe("ORDEN 028 — Directorio público de restaurantes y WhatsApp (PostGIS)
       await request(server())
         .patch(`/v1/restaurants/${restA.restaurantId}/branches/${restB.branchId}/public-phone`)
         .set("Cookie", ownerA.cookie)
-        .send({ publicPhone: "+573004445566" })
+        .send({ publicPhone: "+573004445566", publicationConsent: true })
         .expect(404);
       await request(server())
         .patch(`/v1/restaurants/no-uuid/branches/no-uuid/public-phone`)
         .set("Cookie", ownerA.cookie)
-        .send({ publicPhone: "+573004445566" })
+        .send({ publicPhone: "+573004445566", publicationConsent: true })
         .expect(404);
 
       // Validación E.164 Colombia -> 422 en español sin ids internos
@@ -411,13 +456,66 @@ describe("ORDEN 028 — Directorio público de restaurantes y WhatsApp (PostGIS)
         expect(record(res422.body)).toEqual({ message: INVALID_PUBLIC_PHONE_MESSAGE });
       }
 
-      // OWNER activo de A fija el número con espacios -> se guarda normalizado y aparece en directorio y branches/mine
+      // ORDEN 042 (L4-B): sin la casilla expresa (o con un valor distinto de true) -> 422 con
+      // código, nada se guarda ni se publica.
+      for (const consent of [undefined, false, "true"]) {
+        const noConsent = await request(server())
+          .patch(urlA)
+          .set("Cookie", ownerA.cookie)
+          .send({
+            publicPhone: "+57 300 444 5566",
+            ...(consent === undefined ? {} : { publicationConsent: consent }),
+          })
+          .expect(422);
+        expect(record(noConsent.body)["code"]).toBe("PUBLIC_PHONE_CONSENT_REQUIRED");
+      }
+      const notSaved = await pool.query<{ publicPhone: string | null; grants: string }>(
+        `SELECT b."publicPhone",
+                (SELECT count(*) FROM branch_public_phone_authorizations a WHERE a."branchId" = b.id)::text AS grants
+         FROM branches b WHERE b.id = $1`,
+        [restA.branchId],
+      );
+      expect(notSaved.rows[0]).toEqual({ publicPhone: null, grants: "0" });
+
+      // OWNER activo de A fija el número con espacios y la casilla -> se guarda normalizado, queda la
+      // evidencia de la autorización y aparece en directorio y branches/mine
       const setRes = await request(server())
         .patch(urlA)
         .set("Cookie", ownerA.cookie)
-        .send({ publicPhone: "+57 300 444 5566" })
+        .set("User-Agent", "Navegador de prueba 042")
+        .send({ publicPhone: "+57 300 444 5566", publicationConsent: true })
         .expect(200);
-      expect(record(setRes.body)).toEqual({ publicPhone: "+573004445566" });
+      expect(record(setRes.body)).toEqual({
+        publicPhone: "+573004445566",
+        publicationAuthorized: true,
+      });
+      const grant = await pool.query<{
+        phoneE164: string;
+        statementVersion: string;
+        grantedById: string;
+        revokedAt: Date | null;
+        userAgent: string | null;
+      }>(
+        `SELECT "phoneE164", "statementVersion", "grantedById", "revokedAt", "userAgent"
+         FROM branch_public_phone_authorizations WHERE "branchId" = $1`,
+        [restA.branchId],
+      );
+      expect(grant.rows).toEqual([
+        {
+          phoneE164: "+573004445566",
+          statementVersion: "l4b-042-v1",
+          grantedById: ownerA.userId,
+          revokedAt: null,
+          userAgent: "Navegador de prueba 042",
+        },
+      ]);
+      // La evidencia solo admite revocación: cambiar el número autorizado falla.
+      await expect(
+        pool.query(
+          `UPDATE branch_public_phone_authorizations SET "phoneE164" = '+573000000000' WHERE "branchId" = $1`,
+          [restA.branchId],
+        ),
+      ).rejects.toThrow(/solo se permite revocar/);
 
       const dirAfterSet = await request(server()).get("/v1/public/restaurants").expect(200);
       expect(record(dirAfterSet.body)["items"]).toEqual([
@@ -437,6 +535,7 @@ describe("ORDEN 028 — Directorio público de restaurantes y WhatsApp (PostGIS)
         expect.objectContaining({
           id: restA.branchId,
           publicPhone: "+573004445566",
+          publicPhoneAuthorized: true,
           membershipRole: "OWNER",
         }),
       ]);
@@ -472,7 +571,14 @@ describe("ORDEN 028 — Directorio público de restaurantes y WhatsApp (PostGIS)
         .set("Cookie", ownerA.cookie)
         .send({ publicPhone: "" })
         .expect(200);
-      expect(record(clearEmpty.body)).toEqual({ publicPhone: null });
+      expect(record(clearEmpty.body)).toEqual({ publicPhone: null, publicationAuthorized: false });
+      const revoked = await pool.query<{ active: string; revokedBy: string | null }>(
+        `SELECT count(*) FILTER (WHERE "revokedAt" IS NULL)::text AS active,
+                max("revokedById"::text) AS "revokedBy"
+         FROM branch_public_phone_authorizations WHERE "branchId" = $1`,
+        [restA.branchId],
+      );
+      expect(revoked.rows[0]).toEqual({ active: "0", revokedBy: ownerA.userId });
 
       const dirAfterEmpty = await request(server()).get("/v1/public/restaurants").expect(200);
       expect(record(dirAfterEmpty.body)["total"]).toBe(0);
@@ -482,14 +588,14 @@ describe("ORDEN 028 — Directorio público de restaurantes y WhatsApp (PostGIS)
       await request(server())
         .patch(urlA)
         .set("Cookie", ownerA.cookie)
-        .send({ publicPhone: "+573009998877" })
+        .send({ publicPhone: "+573009998877", publicationConsent: true })
         .expect(200);
       const clearNull = await request(server())
         .patch(urlA)
         .set("Cookie", ownerA.cookie)
         .send({ publicPhone: null })
         .expect(200);
-      expect(record(clearNull.body)).toEqual({ publicPhone: null });
+      expect(record(clearNull.body)).toEqual({ publicPhone: null, publicationAuthorized: false });
 
       const dirAfterNull = await request(server()).get("/v1/public/restaurants").expect(200);
       expect(record(dirAfterNull.body)["total"]).toBe(0);
@@ -515,10 +621,14 @@ describe("ORDEN 028 — Directorio público de restaurantes y WhatsApp (PostGIS)
         action: "branch.public_phone_updated",
         entityType: "branch",
         entityId: restA.branchId,
-        diff: { publicPhone: { from: null, to: "configured" } },
+        diff: {
+          publicPhone: { from: null, to: "configured" },
+          publicationAuthorization: "granted",
+        },
       });
       expect(audits.rows[1]?.diff).toEqual({
         publicPhone: { from: "configured", to: null },
+        publicationAuthorization: "revoked",
       });
       const serializedAudits = JSON.stringify(audits.rows);
       expect(serializedAudits).not.toContain("+573004445566");

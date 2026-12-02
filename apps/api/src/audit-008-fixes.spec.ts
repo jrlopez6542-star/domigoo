@@ -56,6 +56,7 @@ describe("ORDEN 008 - Correcciones API", () => {
         longitude: -73.92,
         latitude: 4.97,
         at: new Date(),
+        customerDataDeclaration: {},
       });
       expect(direct).toBe("missing");
       const open = await publisher.publishOpen({
@@ -67,6 +68,7 @@ describe("ORDEN 008 - Correcciones API", () => {
         longitude: -73.92,
         latitude: 4.97,
         at: new Date(),
+        customerDataDeclaration: {},
       });
       expect(open).toBe("missing");
       const orderSelects = queries.filter((q) => q.text.includes("FROM orders o"));

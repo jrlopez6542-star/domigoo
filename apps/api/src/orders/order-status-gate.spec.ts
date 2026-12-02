@@ -217,6 +217,7 @@ describe("Compuerta de estado ACTIVE en restaurante y sucursal (ORDEN 017)", () 
           longitude: -73.92,
           latitude: 4.97,
           at: new Date("2026-11-24T15:00:00Z"),
+          customerDataDeclaration: {},
         });
 
         const lockQuery = clientQueries.find(
@@ -266,6 +267,7 @@ describe("Compuerta de estado ACTIVE en restaurante y sucursal (ORDEN 017)", () 
           longitude: -73.92,
           latitude: 4.97,
           at: new Date("2026-11-24T15:00:00Z"),
+          customerDataDeclaration: {},
         });
 
         const lockQuery = clientQueries.find(

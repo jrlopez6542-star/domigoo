@@ -22,7 +22,11 @@ function registerBody(): Record<string, unknown> {
     email: "test@example.invalid",
     password: "clave-de-prueba-12",
     client: "WEB",
-    consents: { termsAccepted: true, privacyAccepted: true },
+    consents: {
+      termsAccepted: true,
+      privacyAccepted: true,
+      internationalTransmissionAccepted: true,
+    },
   };
 }
 
