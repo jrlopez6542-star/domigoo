@@ -18,6 +18,67 @@ const ALLOWED_PREFIXES = [
 
 // Cancelación administrativa: solo consulta y cancelación de un pedido concreto (no el resto de admin/orders).
 const ADMIN_ORDER_ROUTE = /^admin\/orders\/[A-Za-z0-9_-]{1,64}(\/cancel)?$/;
+const ADMIN_ORDER_LOOKUP_ROUTE = /^admin\/orders\/[A-Za-z0-9_-]{1,64}$/;
+const ADMIN_ORDER_CANCEL_ROUTE = /^admin\/orders\/[A-Za-z0-9_-]{1,64}\/cancel$/;
+
+type AdminOrderProjection = "lookup" | "cancel";
+
+/**
+ * H1: la consulta y la cancelación de un pedido en el panel solo necesitan id, referencia y estado.
+ * La API devuelve la proyección operativa completa (incluye datos personales del cliente), así que el
+ * proxy filtra en el servidor con lista blanca y nunca reenvía el cuerpo original al navegador.
+ */
+function adminOrderProjectionFor(method: string, joined: string): AdminOrderProjection | null {
+  if (method === "GET" && ADMIN_ORDER_LOOKUP_ROUTE.test(joined)) {
+    return "lookup";
+  }
+  if (method === "POST" && ADMIN_ORDER_CANCEL_ROUTE.test(joined)) {
+    return "cancel";
+  }
+  return null;
+}
+
+function readStringField(source: Record<string, unknown>, key: string): string | null {
+  const value = source[key];
+  return typeof value === "string" && value.length > 0 && value.length <= 128 ? value : null;
+}
+
+function projectAdminOrderBody(
+  projection: AdminOrderProjection,
+  status: number,
+  responseText: string,
+): { status: number; body: Record<string, string> } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(responseText);
+  } catch {
+    parsed = null;
+  }
+  const source =
+    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  if (status < 200 || status >= 300) {
+    const message = typeof source["message"] === "string" ? source["message"].slice(0, 300) : null;
+    return {
+      status,
+      body: { message: message ?? "No se pudo completar la operación sobre el pedido" },
+    };
+  }
+  const id = readStringField(source, "id");
+  const orderStatus = readStringField(source, "status");
+  if (projection === "lookup") {
+    const referenceCode = readStringField(source, "referenceCode");
+    if (id === null || orderStatus === null || referenceCode === null) {
+      return { status: 502, body: { message: "Respuesta inesperada del servicio de API" } };
+    }
+    return { status, body: { id, referenceCode, status: orderStatus } };
+  }
+  if (id === null || orderStatus === null) {
+    return { status: 502, body: { message: "Respuesta inesperada del servicio de API" } };
+  }
+  return { status, body: { id, status: orderStatus } };
+}
 
 function hasUnsafeSegment(segment: string): boolean {
   let decoded: string;
@@ -38,7 +99,7 @@ function hasUnsafeSegment(segment: string): boolean {
   );
 }
 
-function isAllowedAdminProxyPath(segments: string[]): boolean {
+function isAllowedAdminProxyPath(segments: string[], method: string): boolean {
   if (segments.length === 0) {
     return false;
   }
@@ -50,7 +111,8 @@ function isAllowedAdminProxyPath(segments: string[]): boolean {
     return true;
   }
   if (ADMIN_ORDER_ROUTE.test(joined)) {
-    return true;
+    // Solo GET admin/orders/:id y POST admin/orders/:id/cancel; cualquier otro método se rechaza.
+    return adminOrderProjectionFor(method, joined) !== null;
   }
   return ALLOWED_PREFIXES.some((prefix) => joined === prefix || joined.startsWith(`${prefix}/`));
 }
@@ -60,7 +122,7 @@ async function forward(
   context: { params: Promise<{ path: string[] }> },
 ): Promise<NextResponse> {
   const { path } = await context.params;
-  if (!isAllowedAdminProxyPath(path)) {
+  if (!isAllowedAdminProxyPath(path, request.method)) {
     return NextResponse.json({ message: "Not Found" }, { status: 404 });
   }
   const { upstream: upstreamConfig } = getAdminServerConfig();
@@ -119,6 +181,14 @@ async function forward(
   }
 
   const responseText = await upstream.text();
+  const projection = adminOrderProjectionFor(request.method, path.join("/"));
+  if (projection !== null) {
+    const projected = projectAdminOrderBody(projection, upstream.status, responseText);
+    return NextResponse.json(projected.body, {
+      status: projected.status,
+      headers: { "cache-control": "no-store" },
+    });
+  }
   const isNullBodyStatus =
     upstream.status === 204 || upstream.status === 205 || upstream.status === 304;
   const response = new NextResponse(isNullBodyStatus ? null : responseText, {

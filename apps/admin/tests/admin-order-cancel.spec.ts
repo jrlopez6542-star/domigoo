@@ -31,18 +31,11 @@ async function mockSession(page: Page, role: Role, state: CancelState) {
       });
     }
     if (url.endsWith(`/admin/orders/${ORDER_ID}`) && method === "GET") {
+      // H1: el proxy del servidor solo deja pasar id, referenceCode y status.
       return json(200, {
         id: ORDER_ID,
         referenceCode: "DOM-CANCEL-1",
         status: state.status,
-        foodAmountCop: 25000,
-        deliveryFeeCop: 6000,
-        paymentMethod: "CASH",
-        customerName: null,
-        customerPhone: null,
-        dropoffAddress: null,
-        assignedCourierId: null,
-        events: [],
       });
     }
     if (url.endsWith(`/admin/orders/${ORDER_ID}/cancel`) && method === "POST") {
@@ -53,12 +46,7 @@ async function mockSession(page: Page, role: Role, state: CancelState) {
         });
       }
       state.status = "CANCELLED_ADMIN";
-      return json(201, {
-        id: ORDER_ID,
-        fromStatus: "ACCEPTED",
-        toStatus: "CANCELLED_ADMIN",
-        status: "CANCELLED_ADMIN",
-      });
+      return json(201, { id: ORDER_ID, status: "CANCELLED_ADMIN" });
     }
     return route.fulfill({ status: 204, body: "" });
   });
