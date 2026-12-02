@@ -121,8 +121,14 @@ describe("Hash de contraseñas argon2id (formato PHC) con node:crypto nativo y r
 
   it("un hash alterado en un solo carácter no verifica", async () => {
     const encoded = await hashPassword(LEGACY_PASSWORD);
-    const last = encoded.slice(-1);
-    const tampered = encoded.slice(0, -1) + (last === "A" ? "B" : "A");
+    const parts = encoded.split("$");
+    const hashSegment = parts[5] ?? "";
+    const idx = Math.floor(hashSegment.length / 2);
+    const originalChar = hashSegment[idx];
+    const replacementChar = originalChar === "A" ? "B" : "A";
+    const tamperedHash = hashSegment.slice(0, idx) + replacementChar + hashSegment.slice(idx + 1);
+    const tampered = [...parts.slice(0, 5), tamperedHash].join("$");
+    expect(tampered).not.toBe(encoded);
     await expect(verifyPassword(LEGACY_PASSWORD, tampered)).resolves.toBe(false);
   });
 
