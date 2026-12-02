@@ -33,7 +33,7 @@ try {
       `INSERT INTO users (id, email, "passwordHash", status, "createdAt", "updatedAt")
        VALUES (gen_random_uuid(), $1, $2, 'ACTIVE', now(), now())
        RETURNING id`,
-      [email, hashPassword(password)],
+      [email, await hashPassword(password)],
     );
     userId = inserted.rows[0]?.id;
   }

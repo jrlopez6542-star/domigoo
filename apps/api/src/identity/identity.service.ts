@@ -50,7 +50,16 @@ export class AuthError extends Error {
 }
 
 const INVALID = "Credenciales inválidas";
-const DUMMY_PASSWORD = hashPassword("marcador-interno-no-es-una-clave");
+let dummyPasswordHash: Promise<string> | undefined;
+
+// Hash de relleno para igualar el costo del login de un usuario inexistente; se calcula una sola vez y de forma perezosa.
+function getDummyPasswordHash(): Promise<string> {
+  dummyPasswordHash ??= hashPassword("marcador-interno-no-es-una-clave").catch((error: unknown) => {
+    dummyPasswordHash = undefined;
+    throw error;
+  });
+  return dummyPasswordHash;
+}
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ALLOWED_REGISTRATION_DOCUMENT_KINDS = new Set<string>([
   "TERMS",
@@ -96,7 +105,7 @@ export class IdentityService {
     consentPurposes: string[];
     consents: RecordedRegistrationConsent[];
   }> {
-    const passwordHash = hashPassword(input.password);
+    const passwordHash = await hashPassword(input.password);
     try {
       const { user, consentPurposes, legalVersion, consents } =
         await this.repository.insertUserWithConsents({
@@ -153,8 +162,8 @@ export class IdentityService {
       input.email !== null
         ? await this.repository.findByEmail(input.email)
         : await this.repository.findByPhone(input.phoneE164 ?? "");
-    const hash = stored?.passwordHash ?? DUMMY_PASSWORD;
-    const matches = verifyPassword(input.password, hash);
+    const hash = stored?.passwordHash ?? (await getDummyPasswordHash());
+    const matches = await verifyPassword(input.password, hash);
     if (stored === null || stored.passwordHash === null || !matches || stored.status !== "ACTIVE") {
       if (this.rateLimit !== undefined) {
         await this.rateLimit.recordLoginFailure(key, ip);

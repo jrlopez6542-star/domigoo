@@ -103,7 +103,7 @@ async function main(): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const passwordHash = hashPassword(seedPassword);
+    const passwordHash = await hashPassword(seedPassword);
 
     // 1. Admin REVIEWER ficticio
     const adminUserId = await ensureUser(client, adminEmail, passwordHash);

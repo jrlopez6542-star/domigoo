@@ -1,35 +1,144 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import { argon2id } from "@noble/hashes/argon2.js";
+import * as nodeCrypto from "node:crypto";
+import { argon2idAsync } from "@noble/hashes/argon2.js";
 
-const ITERATIONS = 2;
-const MEMORY_KIB = 19_456;
-const PARALLELISM = 1;
-const HASH_BYTES = 32;
-const SALT_BYTES = 16;
+// Parámetros de producción (OWASP argon2id m=19 MiB, t=2, p=1). NO se reducen: los hashes ya
+// guardados deben seguir verificando sin pedir un cambio de clave.
+export const ARGON2_PARAMETERS = {
+  iterations: 2,
+  memoryKib: 19_456,
+  parallelism: 1,
+  hashBytes: 32,
+  saltBytes: 16,
+} as const;
 
-const OPTIONS = {
+const {
+  iterations: ITERATIONS,
+  memoryKib: MEMORY_KIB,
+  parallelism: PARALLELISM,
+} = ARGON2_PARAMETERS;
+const { hashBytes: HASH_BYTES, saltBytes: SALT_BYTES } = ARGON2_PARAMETERS;
+
+const NOBLE_OPTIONS = {
   t: ITERATIONS,
   m: MEMORY_KIB,
   p: PARALLELISM,
   dkLen: HASH_BYTES,
 } as const;
 
-export function hashPassword(password: string): string {
-  const salt = randomBytes(SALT_BYTES);
-  const hash = argon2id(Buffer.from(password, "utf8"), salt, OPTIONS);
+/**
+ * "native": crypto.argon2 de node:crypto (OpenSSL, hilos de libuv; Node >= 24.7).
+ * "noble": argon2id de @noble/hashes (JavaScript puro, versión asíncrona que cede el event loop).
+ * Los dos producen exactamente la misma salida para los mismos parámetros y sal.
+ */
+export type Argon2Backend = "native" | "noble";
+
+type NativeArgon2 = (
+  algorithm: "argon2id",
+  parameters: {
+    message: Buffer;
+    nonce: Buffer;
+    parallelism: number;
+    tagLength: number;
+    memory: number;
+    passes: number;
+  },
+  callback: (error: Error | null, derivedKey: Buffer) => void,
+) => void;
+
+function nativeArgon2(): NativeArgon2 | null {
+  const candidate = (nodeCrypto as unknown as { argon2?: unknown }).argon2;
+  return typeof candidate === "function" ? (candidate as NativeArgon2) : null;
+}
+
+/** true cuando el runtime tiene crypto.argon2 (Node >= 24.7); Node 22 no lo tiene. */
+export function nativeArgon2Available(): boolean {
+  return nativeArgon2() !== null;
+}
+
+/** Backend que se usa por defecto: nativo si existe, si no @noble/hashes. */
+export function defaultArgon2Backend(): Argon2Backend {
+  return nativeArgon2Available() ? "native" : "noble";
+}
+
+function deriveNative(password: string, salt: Uint8Array): Promise<Uint8Array> {
+  const fn = nativeArgon2();
+  if (fn === null) {
+    return Promise.reject(new Error("crypto.argon2 no está disponible en este runtime de Node"));
+  }
+  return new Promise<Uint8Array>((resolve, reject) => {
+    fn(
+      "argon2id",
+      {
+        message: Buffer.from(password, "utf8"),
+        nonce: Buffer.from(salt),
+        parallelism: PARALLELISM,
+        tagLength: HASH_BYTES,
+        memory: MEMORY_KIB,
+        passes: ITERATIONS,
+      },
+      (error, derivedKey) => {
+        if (error !== null) {
+          reject(error);
+          return;
+        }
+        resolve(new Uint8Array(derivedKey));
+      },
+    );
+  });
+}
+
+async function deriveNoble(password: string, salt: Uint8Array): Promise<Uint8Array> {
+  return new Uint8Array(await argon2idAsync(Buffer.from(password, "utf8"), salt, NOBLE_OPTIONS));
+}
+
+async function derive(
+  backend: Argon2Backend,
+  password: string,
+  salt: Uint8Array,
+): Promise<Uint8Array> {
+  if (backend === "noble") {
+    return deriveNoble(password, salt);
+  }
+  try {
+    return await deriveNative(password, salt);
+  } catch (error) {
+    if (!nativeArgon2Available()) {
+      throw error;
+    }
+    // OpenSSL sin soporte de argon2 u otro fallo del backend nativo: el resultado es idéntico
+    // con la implementación de respaldo, así que no se rompe el registro ni el inicio de sesión.
+    return deriveNoble(password, salt);
+  }
+}
+
+export async function hashPassword(
+  password: string,
+  backend: Argon2Backend = defaultArgon2Backend(),
+): Promise<string> {
+  const salt = nodeCrypto.randomBytes(SALT_BYTES);
+  const hash = await derive(backend, password, salt);
   return encode(salt, hash);
 }
 
-export function verifyPassword(password: string, encoded: string): boolean {
+export async function verifyPassword(
+  password: string,
+  encoded: string,
+  backend: Argon2Backend = defaultArgon2Backend(),
+): Promise<boolean> {
   const parsed = decode(encoded);
   if (parsed === null) {
     return false;
   }
-  const hash = argon2id(Buffer.from(password, "utf8"), parsed.salt, OPTIONS);
-  if (hash.length !== parsed.hash.length) {
+  const hash = await derive(backend, password, parsed.salt);
+  return constantTimeEquals(hash, parsed.hash);
+}
+
+/** Comparación en tiempo constante; longitudes distintas devuelven false sin lanzar. */
+export function constantTimeEquals(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) {
     return false;
   }
-  return timingSafeEqual(hash, parsed.hash);
+  return nodeCrypto.timingSafeEqual(a, b);
 }
 
 function encode(salt: Uint8Array, hash: Uint8Array): string {
