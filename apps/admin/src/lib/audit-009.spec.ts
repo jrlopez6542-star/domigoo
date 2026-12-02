@@ -142,7 +142,7 @@ describe("ORDEN 009 - Admin SEC-05, SEC-03, UI-02, UI-03", () => {
     );
     expect(tsx).toMatch(/\{isAuthenticatedAdmin\s*\?\s*allowedSections\.map\(/);
     expect(tsx).toMatch(
-      /\{isAuthenticatedAdmin \? allowedSections\.map\(\(section\) => renderSection\(section\)\) : null\}/,
+      /\{isAuthenticatedAdmin\s*\?\s*allowedSections\.map\(\(section\) => renderSection\(section\)\)\s*:\s*null\}/,
     );
   });
 

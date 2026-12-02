@@ -26,6 +26,12 @@ const ADMIN_RESTAURANTS_LIST_ROUTE = "admin/restaurants";
 const ADMIN_RESTAURANT_ACTION_ROUTE =
   /^admin\/restaurants\/[A-Za-z0-9_-]{1,64}\/(activate|return)$/;
 
+// ORDEN 055: cambio propio de contraseña y restablecimiento por SUPERADMIN — solo POST.
+const ADMIN_POST_ONLY_EXACT_ROUTES = new Set([
+  "auth/change-password",
+  "admin/users/reset-password",
+]);
+
 type AdminOrderProjection = "lookup" | "cancel";
 
 /**
@@ -114,6 +120,9 @@ function isAllowedAdminProxyPath(segments: string[], method: string): boolean {
   const joined = segments.join("/");
   if (ALLOWED_EXACT_ROUTES.has(joined)) {
     return true;
+  }
+  if (ADMIN_POST_ONLY_EXACT_ROUTES.has(joined)) {
+    return method === "POST";
   }
   if (joined === ADMIN_RESTAURANTS_LIST_ROUTE) {
     return method === "GET";

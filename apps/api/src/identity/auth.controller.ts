@@ -17,8 +17,10 @@ import {
   AuthError,
   IdentityService,
   LoginLimitedError,
+  parseChangePasswordInput,
   parseCredentials,
   parseRegistrationInput,
+  type ChangePasswordInput,
   type Credentials,
   type RegistrationInput,
 } from "./identity.service.js";
@@ -68,7 +70,7 @@ export class AuthController {
     @Body() body: unknown,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<Record<string, string | null>> {
+  ): Promise<Record<string, string | boolean | null>> {
     const credentials = this.credentials(body);
     const ip = extractClientIp(request);
     const result = await this.run(() => this.identity.login(credentials, ip), response);
@@ -87,18 +89,46 @@ export class AuthController {
     response.setHeader("Set-Cookie", clearSessionCookie(this.env.cookieSecure));
   }
 
+  @Post("change-password")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Cambia la contraseña de la sesión actual y revoca las demás sesiones",
+  })
+  async changePassword(
+    @Body() body: unknown,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<{ ok: true; mustChangePassword: false }> {
+    response.setHeader("Cache-Control", "no-store");
+    const parsed = this.changePasswordInput(body);
+    const ip = extractClientIp(request);
+    return this.run(
+      () => this.identity.changePassword(headerValues(request), parsed, ip),
+      response,
+    );
+  }
+
   @Get("me")
   @ApiOperation({ summary: "Devuelve la cuenta de la sesión, sin secreto" })
   @ApiOkResponse({
-    schema: { example: { id: "uuid", email: null, phoneE164: null, status: "ACTIVE" } },
+    schema: {
+      example: {
+        id: "uuid",
+        email: null,
+        phoneE164: null,
+        status: "ACTIVE",
+        mustChangePassword: false,
+      },
+    },
   })
-  async me(@Req() request: Request): Promise<Record<string, string | null>> {
+  async me(@Req() request: Request): Promise<Record<string, string | boolean | null>> {
     const user = await this.run(() => this.identity.me(headerValues(request)));
     return {
       id: user.id,
       email: user.email,
       phoneE164: user.phoneE164,
       status: user.status,
+      mustChangePassword: user.mustChangePassword,
     };
   }
 
@@ -116,6 +146,17 @@ export class AuthController {
   private registration(body: unknown): RegistrationInput {
     try {
       return parseRegistrationInput(body);
+    } catch (error) {
+      if (error instanceof AuthError) {
+        throw httpError(error);
+      }
+      throw error;
+    }
+  }
+
+  private changePasswordInput(body: unknown): ChangePasswordInput {
+    try {
+      return parseChangePasswordInput(body);
     } catch (error) {
       if (error instanceof AuthError) {
         throw httpError(error);
@@ -149,15 +190,22 @@ export class AuthController {
   }
 
   private publicBody(
-    user: { id: string; email: string | null; phoneE164: string | null; status: string },
+    user: {
+      id: string;
+      email: string | null;
+      phoneE164: string | null;
+      status: string;
+      mustChangePassword?: boolean;
+    },
     client: Credentials["client"],
     token: string,
-  ): Record<string, string | null> {
-    const body: Record<string, string | null> = {
+  ): Record<string, string | boolean | null> {
+    const body: Record<string, string | boolean | null> = {
       id: user.id,
       email: user.email,
       phoneE164: user.phoneE164,
       status: user.status,
+      mustChangePassword: Boolean(user.mustChangePassword),
     };
     if (client === "MOBILE") {
       body["token"] = token;

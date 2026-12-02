@@ -127,6 +127,12 @@ describe("matriz declarativa de roles admin @AdminRoles + AdminGuard/PlatformRol
         allowed: ["SUPERADMIN", "OPERATIONS"],
       },
       {
+        label: "POST /v1/admin/users/reset-password",
+        ctrl: AdminController,
+        method: "resetUserPassword",
+        allowed: ["SUPERADMIN"],
+      },
+      {
         label: "POST /v1/admin/tariffs/versions",
         ctrl: TariffsController,
         method: "createVersion",

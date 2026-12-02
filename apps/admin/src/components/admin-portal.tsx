@@ -1,13 +1,23 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { BarChart3, CreditCard, FileCheck2, Lock, LogIn, ShieldCheck, Store } from "lucide-react";
+import {
+  BarChart3,
+  CreditCard,
+  FileCheck2,
+  KeyRound,
+  Lock,
+  LogIn,
+  ShieldCheck,
+  Store,
+} from "lucide-react";
 import {
   ADMIN_SECTION_META,
   adminRoleLabel,
   canAccessSection,
   canCancelAdminOrders,
   canLoadAdminStats,
+  canManageAdminAccounts,
   canManageAdminRestaurants,
   dsrActionLabel,
   dsrStatusLabel,
@@ -22,11 +32,18 @@ import {
 } from "@/lib/admin-roles";
 import {
   ADMIN_ORDER_CANCEL_REASON_MAX,
+  ADMIN_PASSWORD_RESET_REASON_MAX,
+  ADMIN_PASSWORD_RESET_REASON_MIN,
   ADMIN_RESTAURANT_RETURN_REASON_MAX,
   ADMIN_RESTAURANT_RETURN_REASON_MIN,
+  CHANGE_PASSWORD_MAX_LENGTH,
+  CHANGE_PASSWORD_MIN_LENGTH,
+  PASSWORD_CHANGE_REQUIRED_CODE,
+  TEMP_PASSWORD_NOTICE,
   adminRestaurantStatusLabel,
   buildAdminCancelOrderPayload,
   buildAdminLoginPayload,
+  buildAdminResetPasswordPayload,
   buildAdminReturnRestaurantPayload,
   buildVerificationDecisionPayload,
   formatAdminSessionLabel,
@@ -36,6 +53,7 @@ import {
   isAdminCancellableOrderStatus,
   mergeUniqueAdminRestaurants,
   normalizeAdminOrderId,
+  validateAdminChangePasswordFields,
   type AdminRestaurantItem,
   type AdminRestaurantStatusFilter,
   type AdminSessionIdentity,
@@ -46,6 +64,8 @@ import {
   verificationOutcomeLabel,
 } from "@/lib/contracts";
 import { orderStatusLabel } from "@/lib/order-status";
+
+const ADMIN_PASSWORD_CHANGE_REQUIRED_EVENT = "domigoo:admin-password-change-required";
 
 type VerificationCase = {
   id: string;
@@ -101,6 +121,20 @@ async function callProxy<T>(path: string, method: string, body?: unknown): Promi
     }
   }
   if (!res.ok) {
+    const code =
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "code" in parsed &&
+      typeof (parsed as { code?: unknown }).code === "string"
+        ? (parsed as { code: string }).code
+        : undefined;
+    if (
+      res.status === 403 &&
+      code === PASSWORD_CHANGE_REQUIRED_CODE &&
+      typeof window !== "undefined"
+    ) {
+      window.dispatchEvent(new CustomEvent(ADMIN_PASSWORD_CHANGE_REQUIRED_EVENT));
+    }
     throw new Error(formatAdminApiError(res.status, parsed));
   }
   return parsed as T;
@@ -118,6 +152,8 @@ function sectionIcon(section: AdminSectionId) {
       return <CreditCard size={18} aria-hidden="true" />;
     case "privacy":
       return <Lock size={18} aria-hidden="true" />;
+    case "accounts":
+      return <KeyRound size={18} aria-hidden="true" />;
   }
 }
 
@@ -178,8 +214,43 @@ export function AdminPortal({
   const [dsrId, setDsrId] = useState("");
   const [dsrAction, setDsrAction] = useState<DataSubjectRequestAction>("COMPLETE");
 
-  const isAuthenticatedAdmin = adminUserId !== null && adminRole !== null;
+  // 6. Contraseña propia obligatoria o voluntaria + Cuentas (SUPERADMIN, ORDEN 055)
+  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [showVoluntaryPasswordChange, setShowVoluntaryPasswordChange] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [changePasswordError, setChangePasswordError] = useState("");
+  const [changePasswordSuccess, setChangePasswordSuccess] = useState("");
+
+  const [resetIdentifier, setResetIdentifier] = useState("");
+  const [resetReason, setResetReason] = useState("");
+  const [resetError, setResetError] = useState("");
+  const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
+  const [tempPasswordCopied, setTempPasswordCopied] = useState(false);
+
+  const isAuthenticatedAdmin = adminUserId !== null && adminRole !== null && !mustChangePassword;
   const allowedSections = isAuthenticatedAdmin ? getAdminSectionsForRole(adminRole) : [];
+
+  function resetPasswordFormsState() {
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setShowCurrentPassword(false);
+    setShowNewPassword(false);
+    setShowConfirmPassword(false);
+    setChangePasswordError("");
+    setChangePasswordSuccess("");
+    setShowVoluntaryPasswordChange(false);
+    setResetIdentifier("");
+    setResetReason("");
+    setResetError("");
+    setTemporaryPassword(null);
+    setTempPasswordCopied(false);
+  }
 
   function resetRestaurantInboxState() {
     setRestaurants([]);
@@ -253,6 +324,34 @@ export function AdminPortal({
   }
 
   useEffect(() => {
+    function handlePasswordChangeRequired() {
+      setMustChangePassword(true);
+      setTemporaryPassword(null);
+      setTempPasswordCopied(false);
+    }
+    window.addEventListener(ADMIN_PASSWORD_CHANGE_REQUIRED_EVENT, handlePasswordChangeRequired);
+    return () => {
+      window.removeEventListener(
+        ADMIN_PASSWORD_CHANGE_REQUIRED_EVENT,
+        handlePasswordChangeRequired,
+      );
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeSection !== "accounts") {
+      setTemporaryPassword(null);
+      setTempPasswordCopied(false);
+    }
+  }, [activeSection]);
+
+  useEffect(() => {
+    return () => {
+      setTemporaryPassword(null);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!hasSessionCookie) {
       setCheckingSession(false);
       return;
@@ -261,13 +360,25 @@ export function AdminPortal({
     const isActive = () => active;
     async function rehydrate() {
       try {
-        const me = await callProxy<{ id?: string } | null>("auth/me", "GET");
+        const me = await callProxy<
+          (AdminSessionIdentity & { mustChangePassword?: boolean }) | null
+        >("auth/me", "GET");
+        if (me?.mustChangePassword === true) {
+          if (!isActive()) return;
+          setAdminUserId(me.id ?? "activo");
+          setAdminSessionLabel(formatAdminSessionLabel(me));
+          setAdminRole(null);
+          setActiveSection(null);
+          setMustChangePassword(true);
+          return;
+        }
         const adminMe = await callProxy<{ role?: unknown } | null>("admin/me", "GET");
         const role = parseAdminRole(adminMe?.role);
         if (role === null) {
           throw new Error("Esta cuenta no tiene permisos administrativos.");
         }
         if (!isActive()) return;
+        setMustChangePassword(false);
         setAdminUserId(me?.id ?? "activo");
         setAdminRole(role);
         setAdminSessionLabel(formatAdminSessionLabel(me));
@@ -287,6 +398,7 @@ export function AdminPortal({
         setAdminRole(null);
         setAdminSessionLabel(null);
         setActiveSection(null);
+        setMustChangePassword(false);
       } finally {
         if (isActive()) {
           setCheckingSession(false);
@@ -317,6 +429,52 @@ export function AdminPortal({
     };
   }, [confirmActivateRestaurant, returningRestaurant, loadingAction]);
 
+  async function completeAdminSessionAfterAuth(
+    userId: string,
+    sessionLabel: string,
+    successText: string,
+  ): Promise<void> {
+    let role: AdminRole | null = null;
+    try {
+      const adminMe = await callProxy<{ role?: unknown } | null>("admin/me", "GET");
+      role = parseAdminRole(adminMe?.role);
+    } catch {
+      // Mantiene role = null para cerrar sesión si no tiene permisos administrativos.
+    }
+    if (role === null) {
+      await callProxy<unknown>("auth/logout", "POST").catch(() => undefined);
+      setAdminUserId(null);
+      setAdminRole(null);
+      setAdminSessionLabel(null);
+      setActiveSection(null);
+      setMustChangePassword(false);
+      setStats(null);
+      setCases([]);
+      setDsrList([]);
+      resetRestaurantInboxState();
+      resetPasswordFormsState();
+      setErrorMessage("Esta cuenta no tiene permisos administrativos.");
+      return;
+    }
+    setMustChangePassword(false);
+    setAdminUserId(userId);
+    setAdminRole(role);
+    setAdminSessionLabel(sessionLabel);
+    setActiveSection(getInitialSectionForRole(role));
+    setStats(null);
+    setCases([]);
+    setDsrList([]);
+    resetRestaurantInboxState();
+    setStatusMessage(successText);
+    try {
+      await loadInitialDataForRole(role, () => true);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "No se pudieron cargar los datos iniciales.",
+      );
+    }
+  }
+
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
     setErrorMessage("");
@@ -324,47 +482,31 @@ export function AdminPortal({
     setLoadingAction("login");
     try {
       const payload = buildAdminLoginPayload(identifier, password);
-      const data = await callProxy<AdminSessionIdentity & { user?: AdminSessionIdentity }>(
-        "auth/login",
-        "POST",
-        payload,
-      );
-      let role: AdminRole | null = null;
-      try {
-        const adminMe = await callProxy<{ role?: unknown } | null>("admin/me", "GET");
-        role = parseAdminRole(adminMe?.role);
-      } catch {
-        role = null;
-      }
-      if (role === null) {
-        await callProxy<unknown>("auth/logout", "POST").catch(() => undefined);
-        setAdminUserId(null);
+      const data = await callProxy<
+        AdminSessionIdentity & {
+          mustChangePassword?: boolean;
+          user?: AdminSessionIdentity & { mustChangePassword?: boolean };
+        }
+      >("auth/login", "POST", payload);
+      const resolvedId = data.id ?? data.user?.id ?? "activo";
+      const resolvedLabel = formatAdminSessionLabel(data.user ?? data, identifier);
+      const needsChange =
+        data.mustChangePassword === true || data.user?.mustChangePassword === true;
+      if (needsChange) {
+        setAdminUserId(resolvedId);
+        setAdminSessionLabel(resolvedLabel);
         setAdminRole(null);
-        setAdminSessionLabel(null);
         setActiveSection(null);
-        setStats(null);
-        setCases([]);
-        setDsrList([]);
-        resetRestaurantInboxState();
-        setErrorMessage("Esta cuenta no tiene permisos administrativos.");
+        setMustChangePassword(true);
+        setPassword("");
+        resetPasswordFormsState();
         return;
       }
-      setAdminUserId(data.id ?? data.user?.id ?? "activo");
-      setAdminRole(role);
-      setAdminSessionLabel(formatAdminSessionLabel(data.user ?? data, identifier));
-      setActiveSection(getInitialSectionForRole(role));
-      setStats(null);
-      setCases([]);
-      setDsrList([]);
-      resetRestaurantInboxState();
-      setStatusMessage("Sesión administrativa iniciada.");
-      try {
-        await loadInitialDataForRole(role, () => true);
-      } catch (err) {
-        setErrorMessage(
-          err instanceof Error ? err.message : "No se pudieron cargar los datos iniciales.",
-        );
-      }
+      await completeAdminSessionAfterAuth(
+        resolvedId,
+        resolvedLabel,
+        "Sesión administrativa iniciada.",
+      );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "No se pudo iniciar sesión.");
     } finally {
@@ -385,16 +527,114 @@ export function AdminPortal({
       setAdminRole(null);
       setAdminSessionLabel(null);
       setActiveSection(null);
+      setMustChangePassword(false);
       setCases([]);
       setCaseId("");
       setStats(null);
       setCancelOrderId("");
       resetOrderCancel();
       resetRestaurantInboxState();
+      resetPasswordFormsState();
       setDsrList([]);
       setDsrId("");
       setStatusMessage("Sesión administrativa cerrada.");
       setLoadingAction(null);
+    }
+  }
+
+  async function handleSubmitChangePassword(e: FormEvent) {
+    e.preventDefault();
+    if (loadingAction !== null) {
+      return;
+    }
+    setChangePasswordError("");
+    setChangePasswordSuccess("");
+    const validated = validateAdminChangePasswordFields({
+      currentPassword,
+      newPassword,
+      confirmPassword,
+    });
+    if (!validated.ok) {
+      setChangePasswordError(validated.message);
+      return;
+    }
+    const wasForced = mustChangePassword;
+    setLoadingAction("change-password");
+    try {
+      await callProxy<{ ok: boolean; mustChangePassword: boolean }>(
+        "auth/change-password",
+        "POST",
+        validated.payload,
+      );
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setShowCurrentPassword(false);
+      setShowNewPassword(false);
+      setShowConfirmPassword(false);
+      if (wasForced) {
+        await completeAdminSessionAfterAuth(
+          adminUserId ?? "activo",
+          adminSessionLabel ?? "Sesión activa",
+          "Contraseña actualizada. Sesión administrativa lista.",
+        );
+      } else {
+        setChangePasswordSuccess("Contraseña actualizada correctamente.");
+      }
+    } catch (err) {
+      setChangePasswordError(
+        err instanceof Error ? err.message : "No se pudo cambiar la contraseña.",
+      );
+    } finally {
+      setLoadingAction(null);
+    }
+  }
+
+  async function handleResetUserPassword(e: FormEvent) {
+    e.preventDefault();
+    if (!canManageAdminAccounts(adminRole) || loadingAction !== null) {
+      return;
+    }
+    setResetError("");
+    setErrorMessage("");
+    setStatusMessage("");
+    const payload = buildAdminResetPasswordPayload(resetIdentifier, resetReason);
+    if (payload === null) {
+      setResetError(
+        `Ingresa un correo o teléfono válido y un motivo entre ${String(ADMIN_PASSWORD_RESET_REASON_MIN)} y ${String(ADMIN_PASSWORD_RESET_REASON_MAX)} caracteres.`,
+      );
+      return;
+    }
+    setLoadingAction("reset-password");
+    try {
+      const res = await callProxy<{ temporaryPassword: string }>(
+        "admin/users/reset-password",
+        "POST",
+        payload,
+      );
+      setTemporaryPassword(res.temporaryPassword);
+      setTempPasswordCopied(false);
+      setResetIdentifier("");
+      setResetReason("");
+      setStatusMessage("Contraseña temporal generada. Entrégala por un canal seguro.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "No se pudo restablecer la contraseña.";
+      setResetError(msg);
+      setErrorMessage(msg);
+    } finally {
+      setLoadingAction(null);
+    }
+  }
+
+  async function handleCopyTemporaryPassword() {
+    if (!temporaryPassword) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(temporaryPassword);
+      setTempPasswordCopied(true);
+    } catch {
+      setResetError("No se pudo copiar automáticamente. Cópiala manualmente desde el recuadro.");
     }
   }
 
@@ -1354,6 +1594,176 @@ export function AdminPortal({
       );
     }
 
+    if (section === "accounts") {
+      return (
+        <section
+          key="accounts"
+          id="admin-cuentas"
+          data-testid="section-accounts"
+          className="adm-card"
+        >
+          <h2 className="adm-card-title">
+            <KeyRound size={20} aria-hidden="true" />
+            Cuentas y restablecimiento de contraseña
+          </h2>
+          <p style={{ color: "var(--dg-text-muted)", fontSize: "0.9rem", marginTop: 0 }}>
+            Genera una contraseña temporal para un restaurante o domiciliario que olvidó su clave.
+            No se envía correo electrónico; todas las sesiones previas de esa cuenta se cierran de
+            inmediato.
+          </p>
+
+          <form
+            className="adm-form"
+            data-testid="admin-reset-password-form"
+            onSubmit={(e) => {
+              void handleResetUserPassword(e);
+            }}
+          >
+            <label className="adm-field" htmlFor="admin-reset-identifier">
+              Correo o teléfono del usuario (+57...)
+              <input
+                id="admin-reset-identifier"
+                className="adm-input"
+                name="resetIdentifier"
+                data-testid="admin-reset-identifier-input"
+                value={resetIdentifier}
+                onChange={(e) => {
+                  setResetIdentifier(e.target.value);
+                  if (resetError) setResetError("");
+                }}
+                placeholder="usuario@ejemplo.com o +573001112233"
+                autoComplete="off"
+                required
+              />
+            </label>
+
+            <label className="adm-field" htmlFor="admin-reset-reason">
+              Motivo del restablecimiento (obligatorio)
+              <textarea
+                id="admin-reset-reason"
+                className="adm-textarea"
+                name="resetReason"
+                data-testid="admin-reset-reason-input"
+                value={resetReason}
+                onChange={(e) => {
+                  setResetReason(e.target.value);
+                  if (resetError) setResetError("");
+                }}
+                minLength={ADMIN_PASSWORD_RESET_REASON_MIN}
+                maxLength={ADMIN_PASSWORD_RESET_REASON_MAX}
+                placeholder="Ejemplo: Solicitud verificada por llamada del propietario del restaurante."
+                required
+              />
+            </label>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "8px",
+                fontSize: "0.82rem",
+                color: "var(--dg-text-muted)",
+              }}
+            >
+              <span>
+                Mínimo {ADMIN_PASSWORD_RESET_REASON_MIN} caracteres, máximo{" "}
+                {ADMIN_PASSWORD_RESET_REASON_MAX}.
+              </span>
+              <span data-testid="admin-reset-reason-counter">
+                {resetReason.trim().length}/{ADMIN_PASSWORD_RESET_REASON_MAX}
+              </span>
+            </div>
+
+            {resetError ? (
+              <div
+                role="alert"
+                className="adm-alert adm-alert--error"
+                data-testid="admin-reset-password-error"
+              >
+                {resetError}
+              </div>
+            ) : null}
+
+            <div>
+              <button
+                type="submit"
+                className="adm-btn"
+                data-testid="admin-reset-password-submit-btn"
+                disabled={
+                  loadingAction !== null ||
+                  buildAdminResetPasswordPayload(resetIdentifier, resetReason) === null
+                }
+              >
+                {loadingAction === "reset-password"
+                  ? "Restableciendo..."
+                  : "Restablecer contraseña"}
+              </button>
+            </div>
+          </form>
+
+          {temporaryPassword !== null ? (
+            <div
+              className="adm-case-item"
+              data-testid="admin-temp-password-box"
+              style={{
+                marginTop: "16px",
+                padding: "14px 12px",
+                display: "grid",
+                gap: "10px",
+                borderColor: "var(--domigoo-indigo)",
+              }}
+            >
+              <strong style={{ fontSize: "0.95rem" }}>Contraseña temporal generada</strong>
+              <div
+                data-testid="admin-temp-password-value"
+                style={{
+                  fontFamily: "monospace",
+                  fontSize: "1.1rem",
+                  fontWeight: 700,
+                  letterSpacing: "0.06em",
+                  padding: "10px 12px",
+                  borderRadius: "8px",
+                  background: "#ffffff",
+                  border: "1px solid var(--dg-border-strong)",
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {temporaryPassword}
+              </div>
+              <p
+                data-testid="admin-temp-password-notice"
+                style={{ margin: 0, fontSize: "0.88rem", color: "var(--domigoo-indigo)" }}
+              >
+                {TEMP_PASSWORD_NOTICE}
+              </p>
+              <div className="adm-btn-row">
+                <button
+                  type="button"
+                  className="adm-btn"
+                  data-testid="admin-temp-password-copy-btn"
+                  onClick={() => {
+                    void handleCopyTemporaryPassword();
+                  }}
+                >
+                  {tempPasswordCopied ? "Copiada" : "Copiar"}
+                </button>
+                <button
+                  type="button"
+                  className="adm-btn adm-btn--secondary"
+                  data-testid="admin-temp-password-close-btn"
+                  onClick={() => {
+                    setTemporaryPassword(null);
+                    setTempPasswordCopied(false);
+                  }}
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      );
+    }
+
     return (
       <section
         key="privacy"
@@ -1490,6 +1900,161 @@ export function AdminPortal({
     );
   }
 
+  function renderChangePasswordForm(mode: "forced" | "voluntary") {
+    const idPrefix = mode === "forced" ? "adm-forced-pwd" : "adm-voluntary-pwd";
+    return (
+      <form
+        className="adm-form"
+        data-testid={
+          mode === "forced"
+            ? "admin-forced-change-password-form"
+            : "admin-voluntary-change-password-form"
+        }
+        onSubmit={(e) => {
+          void handleSubmitChangePassword(e);
+        }}
+      >
+        {changePasswordSuccess ? (
+          <div
+            role="status"
+            className="adm-alert adm-alert--success"
+            data-testid="admin-change-password-success"
+          >
+            {changePasswordSuccess}
+          </div>
+        ) : null}
+
+        {changePasswordError ? (
+          <div
+            role="alert"
+            className="adm-alert adm-alert--error"
+            data-testid="admin-change-password-error"
+          >
+            {changePasswordError}
+          </div>
+        ) : null}
+
+        <div className="adm-field">
+          <label htmlFor={`${idPrefix}-current`}>Contraseña actual</label>
+          <div style={{ display: "flex", gap: "8px", alignItems: "stretch" }}>
+            <input
+              id={`${idPrefix}-current`}
+              className="adm-input"
+              style={{ flex: "1 1 0", minWidth: 0 }}
+              name="currentPassword"
+              type={showCurrentPassword ? "text" : "password"}
+              value={currentPassword}
+              onChange={(e) => {
+                setCurrentPassword(e.target.value);
+                if (changePasswordError) setChangePasswordError("");
+              }}
+              autoComplete="current-password"
+              maxLength={CHANGE_PASSWORD_MAX_LENGTH}
+              required
+            />
+            <button
+              type="button"
+              className="adm-btn adm-btn--secondary"
+              style={{ minWidth: "44px", minHeight: "44px", flexShrink: 0 }}
+              aria-pressed={showCurrentPassword}
+              aria-label={
+                showCurrentPassword ? "Ocultar contraseña actual" : "Mostrar contraseña actual"
+              }
+              onClick={() => {
+                setShowCurrentPassword((v) => !v);
+              }}
+            >
+              {showCurrentPassword ? "Ocultar" : "Mostrar"}
+            </button>
+          </div>
+        </div>
+
+        <div className="adm-field">
+          <label htmlFor={`${idPrefix}-new`}>Nueva contraseña (mínimo 12 caracteres)</label>
+          <div style={{ display: "flex", gap: "8px", alignItems: "stretch" }}>
+            <input
+              id={`${idPrefix}-new`}
+              className="adm-input"
+              style={{ flex: "1 1 0", minWidth: 0 }}
+              name="newPassword"
+              type={showNewPassword ? "text" : "password"}
+              value={newPassword}
+              onChange={(e) => {
+                setNewPassword(e.target.value);
+                if (changePasswordError) setChangePasswordError("");
+              }}
+              autoComplete="new-password"
+              minLength={CHANGE_PASSWORD_MIN_LENGTH}
+              maxLength={CHANGE_PASSWORD_MAX_LENGTH}
+              required
+            />
+            <button
+              type="button"
+              className="adm-btn adm-btn--secondary"
+              style={{ minWidth: "44px", minHeight: "44px", flexShrink: 0 }}
+              aria-pressed={showNewPassword}
+              aria-label={showNewPassword ? "Ocultar nueva contraseña" : "Mostrar nueva contraseña"}
+              onClick={() => {
+                setShowNewPassword((v) => !v);
+              }}
+            >
+              {showNewPassword ? "Ocultar" : "Mostrar"}
+            </button>
+          </div>
+        </div>
+
+        <div className="adm-field">
+          <label htmlFor={`${idPrefix}-confirm`}>Confirmar nueva contraseña</label>
+          <div style={{ display: "flex", gap: "8px", alignItems: "stretch" }}>
+            <input
+              id={`${idPrefix}-confirm`}
+              className="adm-input"
+              style={{ flex: "1 1 0", minWidth: 0 }}
+              name="confirmPassword"
+              type={showConfirmPassword ? "text" : "password"}
+              value={confirmPassword}
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                if (changePasswordError) setChangePasswordError("");
+              }}
+              autoComplete="new-password"
+              minLength={CHANGE_PASSWORD_MIN_LENGTH}
+              maxLength={CHANGE_PASSWORD_MAX_LENGTH}
+              required
+            />
+            <button
+              type="button"
+              className="adm-btn adm-btn--secondary"
+              style={{ minWidth: "44px", minHeight: "44px", flexShrink: 0 }}
+              aria-pressed={showConfirmPassword}
+              aria-label={
+                showConfirmPassword
+                  ? "Ocultar confirmación de contraseña"
+                  : "Mostrar confirmación de contraseña"
+              }
+              onClick={() => {
+                setShowConfirmPassword((v) => !v);
+              }}
+            >
+              {showConfirmPassword ? "Ocultar" : "Mostrar"}
+            </button>
+          </div>
+        </div>
+
+        <div className="adm-btn-row">
+          <button
+            type="submit"
+            className="adm-btn"
+            data-testid="admin-change-password-submit-btn"
+            disabled={loadingAction !== null}
+          >
+            {loadingAction === "change-password" ? "Guardando..." : "Guardar nueva contraseña"}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
   return (
     <div className="adm-shell">
       <header className="adm-topbar">
@@ -1559,39 +2124,25 @@ export function AdminPortal({
             </div>
           ) : null}
 
-          <section id="admin-ingreso" className="adm-card">
-            <h1 className="adm-card-title" style={{ fontSize: "1.25rem" }}>
-              <LogIn size={20} aria-hidden="true" />
-              Ingreso administrativo
-            </h1>
-            {checkingSession ? (
+          {mustChangePassword ? (
+            <section
+              id="admin-cambiar-contrasena"
+              className="adm-card"
+              data-testid="admin-force-change-password-screen"
+            >
+              <h1 className="adm-card-title" style={{ fontSize: "1.25rem" }}>
+                <KeyRound size={20} aria-hidden="true" />
+                Cambia tu contraseña
+              </h1>
               <p style={{ color: "var(--dg-text-muted)", fontSize: "0.9rem", marginTop: 0 }}>
-                Verificando sesión administrativa...
+                {adminSessionLabel ?? "Tu cuenta administrativa"} requiere cambiar la contraseña
+                antes de acceder al panel.
               </p>
-            ) : null}
-            {isAuthenticatedAdmin ? (
-              <div
-                data-testid="admin-session"
-                className="adm-alert adm-alert--success"
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: "12px",
-                }}
-              >
-                <div
-                  style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}
-                >
-                  <span>{adminSessionLabel ?? "Sesión activa"}</span>
-                  <span data-testid="admin-role-badge" className="adm-role-pill">
-                    {adminRoleLabel(adminRole)}
-                  </span>
-                </div>
+              {renderChangePasswordForm("forced")}
+              <div style={{ marginTop: "12px" }}>
                 <button
                   type="button"
-                  className="adm-btn"
+                  className="adm-btn adm-btn--secondary"
                   disabled={loadingAction !== null}
                   onClick={() => {
                     void handleLogout();
@@ -1600,53 +2151,142 @@ export function AdminPortal({
                   {loadingAction === "logout" ? "Cerrando..." : "Cerrar sesión"}
                 </button>
               </div>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  void handleLogin(e);
-                }}
-                className="adm-form"
-              >
-                <label className="adm-field">
-                  Correo o teléfono (+57...)
-                  <input
-                    className="adm-input"
-                    name="identifier"
-                    value={identifier}
-                    onChange={(e) => {
-                      setIdentifier(e.target.value);
-                    }}
-                    placeholder="admin@ejemplo.com o +573001112233"
-                    required
-                  />
-                </label>
-                <label className="adm-field">
-                  Contraseña
-                  <input
-                    className="adm-input"
-                    name="password"
-                    type="password"
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                    }}
-                    required
-                  />
-                </label>
-                <div>
-                  <button
-                    type="submit"
-                    className="adm-btn"
-                    disabled={checkingSession || loadingAction !== null}
-                  >
-                    {loadingAction === "login" ? "Entrando..." : "Entrar"}
-                  </button>
-                </div>
-              </form>
-            )}
-          </section>
+            </section>
+          ) : (
+            <>
+              <section id="admin-ingreso" className="adm-card">
+                <h1 className="adm-card-title" style={{ fontSize: "1.25rem" }}>
+                  <LogIn size={20} aria-hidden="true" />
+                  Ingreso administrativo
+                </h1>
+                {checkingSession ? (
+                  <p style={{ color: "var(--dg-text-muted)", fontSize: "0.9rem", marginTop: 0 }}>
+                    Verificando sesión administrativa...
+                  </p>
+                ) : null}
+                {isAuthenticatedAdmin ? (
+                  <div style={{ display: "grid", gap: "12px" }}>
+                    <div
+                      data-testid="admin-session"
+                      className="adm-alert adm-alert--success"
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "12px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          gap: "8px",
+                        }}
+                      >
+                        <span>{adminSessionLabel ?? "Sesión activa"}</span>
+                        <span data-testid="admin-role-badge" className="adm-role-pill">
+                          {adminRoleLabel(adminRole)}
+                        </span>
+                      </div>
+                      <div className="adm-btn-row">
+                        <button
+                          type="button"
+                          className="adm-btn adm-btn--secondary"
+                          data-testid="admin-toggle-change-password-btn"
+                          disabled={loadingAction !== null}
+                          onClick={() => {
+                            setShowVoluntaryPasswordChange((v) => !v);
+                            setChangePasswordError("");
+                            setChangePasswordSuccess("");
+                          }}
+                        >
+                          {showVoluntaryPasswordChange
+                            ? "Ocultar cambio de contraseña"
+                            : "Cambiar contraseña"}
+                        </button>
+                        <button
+                          type="button"
+                          className="adm-btn"
+                          disabled={loadingAction !== null}
+                          onClick={() => {
+                            void handleLogout();
+                          }}
+                        >
+                          {loadingAction === "logout" ? "Cerrando..." : "Cerrar sesión"}
+                        </button>
+                      </div>
+                    </div>
 
-          {isAuthenticatedAdmin ? allowedSections.map((section) => renderSection(section)) : null}
+                    {showVoluntaryPasswordChange ? (
+                      <div
+                        className="adm-case-item"
+                        data-testid="admin-voluntary-change-password"
+                        style={{ padding: "14px 12px" }}
+                      >
+                        <h2
+                          className="adm-card-title"
+                          style={{ fontSize: "1rem", marginBottom: "8px" }}
+                        >
+                          <KeyRound size={18} aria-hidden="true" />
+                          Cambiar mi contraseña
+                        </h2>
+                        {renderChangePasswordForm("voluntary")}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={(e) => {
+                      void handleLogin(e);
+                    }}
+                    className="adm-form"
+                  >
+                    <label className="adm-field">
+                      Correo o teléfono (+57...)
+                      <input
+                        className="adm-input"
+                        name="identifier"
+                        value={identifier}
+                        onChange={(e) => {
+                          setIdentifier(e.target.value);
+                        }}
+                        placeholder="admin@ejemplo.com o +573001112233"
+                        required
+                      />
+                    </label>
+                    <label className="adm-field">
+                      Contraseña
+                      <input
+                        className="adm-input"
+                        name="password"
+                        type="password"
+                        value={password}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                        }}
+                        required
+                      />
+                    </label>
+                    <div>
+                      <button
+                        type="submit"
+                        className="adm-btn"
+                        disabled={checkingSession || loadingAction !== null}
+                      >
+                        {loadingAction === "login" ? "Entrando..." : "Entrar"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </section>
+
+              {isAuthenticatedAdmin
+                ? allowedSections.map((section) => renderSection(section))
+                : null}
+            </>
+          )}
         </main>
       </div>
 

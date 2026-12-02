@@ -8,7 +8,7 @@ describe("ORDEN 008 - Correcciones Admin", () => {
     );
     expect(adminContent).toContain("checkingSession");
     expect(adminContent).toContain("loadingAction");
-    expect(adminContent).toContain('callProxy<{ id?: string } | null>("auth/me", "GET")');
+    expect(adminContent).toMatch(/callProxy<[^>]+>\(\s*"auth\/me",\s*"GET"\s*\)/);
     expect(adminContent).toContain("encodeURIComponent(caseId.trim())");
     expect(adminContent).toContain("encodeURIComponent(declarationId.trim())");
   });

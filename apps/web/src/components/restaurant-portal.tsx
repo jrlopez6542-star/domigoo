@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { ClipboardList, Home, PlusCircle, ShieldCheck, Store } from "lucide-react";
-import { callProxy } from "@/lib/api-client";
+import { callProxy, PASSWORD_CHANGE_REQUIRED_EVENT } from "@/lib/api-client";
 import type { CreateRestaurantPayload, QuotePayload } from "@/lib/contracts";
 import {
   findCurrentDocumentByKind,
@@ -73,6 +73,7 @@ import {
   buildTrackingWhatsAppUrl,
   resolveTrackingShareBusinessName,
 } from "@/lib/tracking-share";
+import { ChangePasswordForm, ForceChangePasswordScreen } from "./change-password-form";
 import { RoleAuthCard, type SessionUser } from "./role-auth-card";
 import { RolePanelShell, type RoleNavItem } from "./role-panel-shell";
 
@@ -448,7 +449,17 @@ export function RestaurantPortalShell({
   }, []);
 
   useEffect(() => {
-    if (sessionUser) {
+    function handlePasswordChangeRequired() {
+      setSessionUser((prev) => (prev ? { ...prev, mustChangePassword: true } : prev));
+    }
+    window.addEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, handlePasswordChangeRequired);
+    return () => {
+      window.removeEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, handlePasswordChangeRequired);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (sessionUser && !sessionUser.mustChangePassword) {
       void loadMyBranches();
       void loadMyOrders();
     }
@@ -1019,6 +1030,23 @@ export function RestaurantPortalShell({
           onLoggedOut={handleLoggedOut}
         />
       </div>
+    );
+  }
+
+  if (sessionUser.mustChangePassword) {
+    return (
+      <ForceChangePasswordScreen
+        roleTitle={`${appName} · Restaurante`}
+        sessionUser={sessionUser}
+        onCompleted={() => {
+          setSessionUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
+          setStatusMessage("Contraseña actualizada. Ya puedes continuar.");
+        }}
+        onLogout={() => {
+          void handleLogout();
+        }}
+        loggingOut={loggingOut}
+      />
     );
   }
 
@@ -2795,6 +2823,23 @@ export function RestaurantCuentaScreen() {
             {loggingOut ? "Cerrando sesión..." : "Cerrar sesión"}
           </button>
         </div>
+      </section>
+
+      <section
+        className="dg-card dg-stack"
+        aria-labelledby="restaurant-change-password-title"
+        data-testid="voluntary-change-password-section"
+      >
+        <div>
+          <h2 id="restaurant-change-password-title" style={{ margin: "0 0 6px" }}>
+            Cambiar contraseña
+          </h2>
+          <p className="dg-muted" style={{ margin: 0 }}>
+            Actualiza tu contraseña cuando lo necesites. Al guardar, se cerrarán tus demás sesiones
+            activas.
+          </p>
+        </div>
+        <ChangePasswordForm mode="voluntary" />
       </section>
     </div>
   );

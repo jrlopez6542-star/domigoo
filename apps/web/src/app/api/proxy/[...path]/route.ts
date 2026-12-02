@@ -6,6 +6,7 @@ const ALLOWED_EXACT_ROUTES = new Set([
   "auth/login",
   "auth/register",
   "auth/logout",
+  "auth/change-password",
   "branches/mine",
   "legal-documents/current",
   "restaurants",

@@ -173,3 +173,35 @@ function b64(value: Uint8Array): string {
 function fromB64(value: string): Uint8Array {
   return new Uint8Array(Buffer.from(value, "base64url"));
 }
+
+/** Alfabeto sin caracteres ambiguos (sin 0/O ni 1/l/I) para contraseñas temporales. */
+export const TEMPORARY_PASSWORD_ALPHABET =
+  "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+
+export const TEMPORARY_PASSWORD_LENGTH = 16;
+
+/**
+ * Genera una contraseña temporal aleatoria de 16 caracteres con crypto.randomBytes
+ * y muestreo por rechazo sin sesgo de módulo. Nunca se registra en logs ni auditoría.
+ */
+export function generateTemporaryPassword(length = TEMPORARY_PASSWORD_LENGTH): string {
+  const alphabetLength = TEMPORARY_PASSWORD_ALPHABET.length;
+  const maxUnbiasedByte = Math.floor(256 / alphabetLength) * alphabetLength;
+  const chars: string[] = [];
+  while (chars.length < length) {
+    const chunk = nodeCrypto.randomBytes(Math.max(32, (length - chars.length) * 2));
+    for (const byte of chunk) {
+      if (byte >= maxUnbiasedByte) {
+        continue;
+      }
+      const ch = TEMPORARY_PASSWORD_ALPHABET[byte % alphabetLength];
+      if (ch !== undefined) {
+        chars.push(ch);
+        if (chars.length === length) {
+          break;
+        }
+      }
+    }
+  }
+  return chars.join("");
+}

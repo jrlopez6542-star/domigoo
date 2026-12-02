@@ -15,7 +15,11 @@ import {
   type PlatformRole,
 } from "./admin-roles.js";
 import { IdentityService } from "./identity.service.js";
-import { readHeaders, type AuthenticatedRequest } from "./session.guard.js";
+import {
+  passwordChangeRequiredException,
+  readHeaders,
+  type AuthenticatedRequest,
+} from "./session.guard.js";
 
 export type AdminRequest = AuthenticatedRequest & {
   adminRole?: string;
@@ -34,6 +38,9 @@ export class AdminGuard implements CanActivate {
     const auth = await this.identity.authenticate(readHeaders(request));
     if (auth === null) {
       throw new UnauthorizedException();
+    }
+    if (auth.mustChangePassword) {
+      throw passwordChangeRequiredException();
     }
     request.auth = auth;
     const result = await this.database.pool.query<{ role: string }>(
@@ -77,6 +84,9 @@ export class PlatformRolesGuard implements CanActivate {
     const auth = await this.identity.authenticate(readHeaders(request));
     if (auth === null) {
       throw new UnauthorizedException();
+    }
+    if (auth.mustChangePassword) {
+      throw passwordChangeRequiredException();
     }
     request.auth = auth;
     const result = await this.database.pool.query<{ role: string }>(

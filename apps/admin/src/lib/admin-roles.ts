@@ -1,7 +1,8 @@
 export const ADMIN_ROLES = ["SUPERADMIN", "OPERATIONS", "SECURITY", "REVIEWER"] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 
-export type AdminSectionId = "stats" | "restaurants" | "verification" | "subscriptions" | "privacy";
+export type AdminSectionId =
+  "stats" | "restaurants" | "verification" | "subscriptions" | "privacy" | "accounts";
 
 export type AdminSectionMeta = {
   id: AdminSectionId;
@@ -41,10 +42,16 @@ export const ADMIN_SECTION_META: Record<AdminSectionId, AdminSectionMeta> = {
     navLabel: "Privacidad",
     title: "Privacidad y solicitudes de habeas data",
   },
+  accounts: {
+    id: "accounts",
+    anchor: "admin-cuentas",
+    navLabel: "Cuentas",
+    title: "Cuentas y restablecimiento de contraseña",
+  },
 };
 
 const ROLE_SECTIONS: Record<AdminRole, readonly AdminSectionId[]> = {
-  SUPERADMIN: ["stats", "restaurants", "verification", "subscriptions", "privacy"],
+  SUPERADMIN: ["stats", "restaurants", "verification", "subscriptions", "privacy", "accounts"],
   OPERATIONS: ["stats", "restaurants", "subscriptions"],
   SECURITY: ["privacy"],
   REVIEWER: ["verification", "subscriptions"],
@@ -93,6 +100,11 @@ export function canLoadAdminStats(role: AdminRole | null | undefined): boolean {
 /** Solo SUPERADMIN y OPERATIONS pueden listar, activar o devolver restaurantes (ORDEN 054). */
 export function canManageAdminRestaurants(role: AdminRole | null | undefined): boolean {
   return role === "SUPERADMIN" || role === "OPERATIONS";
+}
+
+/** Solo SUPERADMIN puede restablecer contraseñas desde la sección Cuentas (ORDEN 055). */
+export function canManageAdminAccounts(role: AdminRole | null | undefined): boolean {
+  return role === "SUPERADMIN";
 }
 
 /** Solo SUPERADMIN y OPERATIONS pueden cancelar pedidos (POST /v1/admin/orders/:id/cancel). */

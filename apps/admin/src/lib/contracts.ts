@@ -255,3 +255,70 @@ export function mergeUniqueAdminRestaurants(
   }
   return merged;
 }
+
+export const PASSWORD_CHANGE_REQUIRED_CODE = "PASSWORD_CHANGE_REQUIRED";
+export const CHANGE_PASSWORD_MIN_LENGTH = 12;
+export const CHANGE_PASSWORD_MAX_LENGTH = 72;
+export const ADMIN_PASSWORD_RESET_REASON_MIN = 5;
+export const ADMIN_PASSWORD_RESET_REASON_MAX = 200;
+export const TEMP_PASSWORD_NOTICE =
+  "Entrégala por un canal seguro. El usuario deberá cambiarla al ingresar. No se vuelve a mostrar.";
+
+export type AdminResetPasswordPayload =
+  { email: string; reason: string } | { phoneE164: string; reason: string };
+
+/** Contrato de POST /v1/admin/users/reset-password: exactamente correo o teléfono + motivo (5..200). */
+export function buildAdminResetPasswordPayload(
+  identifier: string,
+  reason: string,
+): AdminResetPasswordPayload | null {
+  const trimmedId = identifier.trim();
+  const trimmedReason = reason.trim();
+  if (
+    trimmedId.length === 0 ||
+    trimmedReason.length < ADMIN_PASSWORD_RESET_REASON_MIN ||
+    trimmedReason.length > ADMIN_PASSWORD_RESET_REASON_MAX
+  ) {
+    return null;
+  }
+  if (trimmedId.includes("@")) {
+    return { email: trimmedId, reason: trimmedReason };
+  }
+  return { phoneE164: trimmedId, reason: trimmedReason };
+}
+
+export type AdminChangePasswordValidation =
+  | { ok: true; payload: { currentPassword: string; newPassword: string } }
+  | { ok: false; message: string };
+
+export function validateAdminChangePasswordFields(input: {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}): AdminChangePasswordValidation {
+  if (input.currentPassword.length === 0) {
+    return { ok: false, message: "Ingresa tu contraseña actual." };
+  }
+  if (
+    input.newPassword.length < CHANGE_PASSWORD_MIN_LENGTH ||
+    input.newPassword.length > CHANGE_PASSWORD_MAX_LENGTH
+  ) {
+    return {
+      ok: false,
+      message: `La nueva contraseña debe tener entre ${String(CHANGE_PASSWORD_MIN_LENGTH)} y ${String(CHANGE_PASSWORD_MAX_LENGTH)} caracteres.`,
+    };
+  }
+  if (input.newPassword !== input.confirmPassword) {
+    return { ok: false, message: "La confirmación no coincide con la nueva contraseña." };
+  }
+  if (input.newPassword === input.currentPassword) {
+    return { ok: false, message: "La nueva contraseña debe ser distinta de la actual." };
+  }
+  return {
+    ok: true,
+    payload: {
+      currentPassword: input.currentPassword,
+      newPassword: input.newPassword,
+    },
+  };
+}

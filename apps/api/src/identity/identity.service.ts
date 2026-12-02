@@ -2,7 +2,7 @@ import { Injectable, Optional } from "@nestjs/common";
 import { AuditRecorder } from "../audit/audit.service.js";
 import { LEGAL_DOCUMENT_NOT_CURRENT_CODE } from "../privacy/legal-documents.js";
 import { RateLimitService } from "../rate-limit/rate-limit.service.js";
-import { hashPassword, verifyPassword } from "./password.js";
+import { generateTemporaryPassword, hashPassword, verifyPassword } from "./password.js";
 import { parseColombianPhone } from "./phone.js";
 import {
   assertLoginAllowed,
@@ -33,6 +33,17 @@ export type Credentials = {
   client: ClientKind;
 };
 
+export type ChangePasswordInput = {
+  currentPassword: string;
+  newPassword: string;
+};
+
+export type AdminResetPasswordInput = {
+  email: string | null;
+  phoneE164: string | null;
+  reason: string;
+};
+
 export class AuthError extends Error {
   readonly details?: Record<string, unknown>;
 
@@ -50,6 +61,8 @@ export class AuthError extends Error {
 }
 
 const INVALID = "Credenciales inválidas";
+const ADMIN_RESET_REASON_MIN = 5;
+const ADMIN_RESET_REASON_MAX = 200;
 let dummyPasswordHash: Promise<string> | undefined;
 
 // Hash de relleno para igualar el costo del login de un usuario inexistente; se calcula una sola vez y de forma perezosa.
@@ -194,6 +207,7 @@ export class IdentityService {
         email: stored.email,
         phoneE164: stored.phoneE164,
         status: stored.status,
+        mustChangePassword: stored.mustChangePassword,
       },
       token,
     };
@@ -219,15 +233,92 @@ export class IdentityService {
     await this.repository.revokeSession(session.id);
   }
 
+  async changePassword(
+    headers: { cookie?: string; authorization?: string },
+    input: ChangePasswordInput,
+    ip = "unknown",
+  ): Promise<{ ok: true; mustChangePassword: false }> {
+    const session = await this.sessionFromHeaders(headers);
+    if (session === null) {
+      throw new AuthError(401, "Sesión inválida");
+    }
+    const throttleKey = `change-pwd:${session.userId}`;
+    if (this.rateLimit !== undefined) {
+      await this.rateLimit.assertLoginAllowed(throttleKey, ip);
+    } else {
+      assertLoginAllowed(throttleKey);
+    }
+    const stored = await this.repository.findStoredById(session.userId);
+    const hash = stored?.passwordHash ?? (await getDummyPasswordHash());
+    const matches = await verifyPassword(input.currentPassword, hash);
+    if (stored === null || stored.passwordHash === null || !matches || stored.status !== "ACTIVE") {
+      if (this.rateLimit !== undefined) {
+        await this.rateLimit.recordLoginFailure(throttleKey, ip);
+      } else {
+        recordLoginFailure(throttleKey);
+      }
+      throw new AuthError(401, "La contraseña actual no es correcta");
+    }
+    if (this.rateLimit !== undefined) {
+      await this.rateLimit.clearLoginFailures(throttleKey, ip);
+    } else {
+      clearLoginFailures(throttleKey);
+    }
+    const newHash = await hashPassword(input.newPassword);
+    const updated = await this.repository.changePasswordForUser({
+      userId: session.userId,
+      currentSessionId: session.id,
+      passwordHash: newHash,
+    });
+    if (!updated) {
+      throw new AuthError(401, "Sesión inválida");
+    }
+    return { ok: true, mustChangePassword: false };
+  }
+
+  async resetPasswordByAdmin(input: {
+    actorId: string;
+    email: string | null;
+    phoneE164: string | null;
+    reason: string;
+  }): Promise<{ temporaryPassword: string }> {
+    const target =
+      input.email !== null
+        ? await this.repository.findByEmail(input.email)
+        : await this.repository.findByPhone(input.phoneE164 ?? "");
+    if (target === null) {
+      throw new AuthError(404, "No se encontró ninguna cuenta con esos datos");
+    }
+    if (target.id === input.actorId) {
+      throw new AuthError(422, "Usa Cambiar contraseña");
+    }
+    const temporaryPassword = generateTemporaryPassword();
+    const passwordHash = await hashPassword(temporaryPassword);
+    const updated = await this.repository.resetPasswordByAdmin({
+      targetUserId: target.id,
+      passwordHash,
+      actorId: input.actorId,
+      reason: input.reason,
+    });
+    if (!updated) {
+      throw new AuthError(404, "No se encontró ninguna cuenta con esos datos");
+    }
+    return { temporaryPassword };
+  }
+
   async authenticate(headers: {
     cookie?: string;
     authorization?: string;
-  }): Promise<{ userId: string; sessionId: string } | null> {
+  }): Promise<{ userId: string; sessionId: string; mustChangePassword: boolean } | null> {
     const session = await this.sessionFromHeaders(headers);
     if (session === null) {
       return null;
     }
-    return { userId: session.userId, sessionId: session.id };
+    return {
+      userId: session.userId,
+      sessionId: session.id,
+      mustChangePassword: session.mustChangePassword,
+    };
   }
 
   private async openSession(userId: string, client: ClientKind): Promise<string> {
@@ -393,6 +484,56 @@ export function parseRegistrationInput(body: unknown): RegistrationInput {
       marketingAccepted,
     },
   };
+}
+
+export function parseChangePasswordInput(body: unknown): ChangePasswordInput {
+  if (!isRecord(body)) {
+    throw new AuthError(400, "El cuerpo debe ser un objeto");
+  }
+  const rawCurrent = body["currentPassword"];
+  const rawNew = body["newPassword"];
+  if (typeof rawCurrent !== "string" || rawCurrent.length === 0 || rawCurrent.length > 72) {
+    throw new AuthError(400, "Debes ingresar tu contraseña actual");
+  }
+  if (typeof rawNew !== "string" || rawNew.length < 12 || rawNew.length > 72) {
+    throw new AuthError(400, "La nueva contraseña debe tener entre 12 y 72 caracteres");
+  }
+  if (rawNew === rawCurrent) {
+    throw new AuthError(422, "La nueva contraseña debe ser distinta de la actual");
+  }
+  return { currentPassword: rawCurrent, newPassword: rawNew };
+}
+
+export function parseAdminResetPasswordInput(body: unknown): AdminResetPasswordInput {
+  if (!isRecord(body)) {
+    throw new AuthError(400, "El cuerpo debe ser un objeto");
+  }
+  const email = optionalString(body["email"]);
+  const phone = optionalString(body["phoneE164"]);
+  const reason = optionalString(body["reason"]);
+  if ((email === null && phone === null) || (email !== null && phone !== null)) {
+    throw new AuthError(400, "Indica exactamente un correo o un teléfono");
+  }
+  if (
+    reason === null ||
+    reason.length < ADMIN_RESET_REASON_MIN ||
+    reason.length > ADMIN_RESET_REASON_MAX
+  ) {
+    throw new AuthError(
+      400,
+      `El motivo debe tener entre ${String(ADMIN_RESET_REASON_MIN)} y ${String(ADMIN_RESET_REASON_MAX)} caracteres`,
+    );
+  }
+  let parsedPhone: string | null = null;
+  if (phone !== null) {
+    try {
+      parsedPhone = parseColombianPhone(phone);
+    } catch (error) {
+      throw new AuthError(400, error instanceof Error ? error.message : "Teléfono inválido");
+    }
+  }
+  const parsedEmail = email === null ? null : parseEmail(email);
+  return { email: parsedEmail, phoneE164: parsedPhone, reason };
 }
 
 export { LoginLimitedError };

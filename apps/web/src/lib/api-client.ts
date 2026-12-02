@@ -1,3 +1,6 @@
+export const PASSWORD_CHANGE_REQUIRED_CODE = "PASSWORD_CHANGE_REQUIRED";
+export const PASSWORD_CHANGE_REQUIRED_EVENT = "domigoo:password-change-required";
+
 export class ProxyError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -14,6 +17,12 @@ export class ProxyError extends Error {
       this.body = body;
     }
   }
+}
+
+export function isPasswordChangeRequiredError(err: unknown): boolean {
+  return (
+    err instanceof ProxyError && err.status === 403 && err.code === PASSWORD_CHANGE_REQUIRED_CODE
+  );
 }
 
 export async function callProxy<T>(path: string, method: string, body?: unknown): Promise<T> {
@@ -48,6 +57,13 @@ export async function callProxy<T>(path: string, method: string, body?: unknown)
       typeof parsed.code === "string"
         ? (parsed as { code: string }).code
         : undefined;
+    if (
+      res.status === 403 &&
+      code === PASSWORD_CHANGE_REQUIRED_CODE &&
+      typeof window !== "undefined"
+    ) {
+      window.dispatchEvent(new CustomEvent(PASSWORD_CHANGE_REQUIRED_EVENT));
+    }
     throw new ProxyError(msg, res.status, code, parsed);
   }
   return parsed as T;

@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { Calculator, Home, MapPin, ShieldCheck, UtensilsCrossed } from "lucide-react";
-import { callProxy, extractTrackingToken } from "@/lib/api-client";
+import { callProxy, extractTrackingToken, PASSWORD_CHANGE_REQUIRED_EVENT } from "@/lib/api-client";
 import type { QuotePayload, TariffQuoteResponse } from "@/lib/contracts";
 import { orderStatusLabel } from "@/lib/order-status";
 import {
@@ -34,6 +34,7 @@ import {
   type PublicRestaurantItem,
 } from "@/lib/public-directory";
 import { PublicRestaurantDirectoryView } from "@/lib/public-directory-views";
+import { ChangePasswordForm, ForceChangePasswordScreen } from "./change-password-form";
 import { RoleAuthCard, type SessionUser } from "./role-auth-card";
 import { RolePanelShell, type RoleNavItem } from "./role-panel-shell";
 
@@ -165,6 +166,16 @@ export function ClientPortalShell({ children }: { children: ReactNode }) {
       active = false;
     };
   }, [router]);
+
+  useEffect(() => {
+    function handlePasswordChangeRequired() {
+      setSessionUser((prev) => (prev ? { ...prev, mustChangePassword: true } : prev));
+    }
+    window.addEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, handlePasswordChangeRequired);
+    return () => {
+      window.removeEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, handlePasswordChangeRequired);
+    };
+  }, []);
 
   useEffect(() => {
     if (!checkingSession && !sessionUser && pathname !== "/cliente") {
@@ -324,6 +335,22 @@ export function ClientPortalShell({ children }: { children: ReactNode }) {
           onLoggedOut={handleLoggedOut}
         />
       </div>
+    );
+  }
+
+  if (sessionUser.mustChangePassword) {
+    return (
+      <ForceChangePasswordScreen
+        roleTitle="DOMIGOO · Cliente"
+        sessionUser={sessionUser}
+        onCompleted={() => {
+          setSessionUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
+        }}
+        onLogout={() => {
+          void handleLogout();
+        }}
+        loggingOut={loggingOut}
+      />
     );
   }
 
@@ -781,6 +808,23 @@ export function ClientCuentaScreen() {
             </button>
           </div>
         </div>
+      </section>
+
+      <section
+        className="dg-card dg-stack"
+        aria-labelledby="client-change-password-title"
+        data-testid="voluntary-change-password-section"
+      >
+        <div>
+          <h2 id="client-change-password-title" style={{ margin: "0 0 6px" }}>
+            Cambiar contraseña
+          </h2>
+          <p className="dg-muted" style={{ margin: 0 }}>
+            Actualiza tu contraseña cuando lo necesites. Al guardar, se cerrarán tus demás sesiones
+            activas.
+          </p>
+        </div>
+        <ChangePasswordForm mode="voluntary" />
       </section>
     </div>
   );

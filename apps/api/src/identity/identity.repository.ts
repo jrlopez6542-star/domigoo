@@ -14,6 +14,7 @@ export type PublicUser = {
   email: string | null;
   phoneE164: string | null;
   status: string;
+  mustChangePassword: boolean;
 };
 
 export type StoredUser = PublicUser & {
@@ -27,6 +28,7 @@ export type StoredSession = {
   revokedAt: Date | null;
   expiresAt: Date;
   userStatus: string;
+  mustChangePassword: boolean;
 };
 
 export type RegistrationDocumentKind =
@@ -120,7 +122,7 @@ export class IdentityRepository {
     const result = await this.pool.query<PublicUser>(
       `INSERT INTO users (id, email, "phoneE164", "passwordHash", status, "createdAt", "updatedAt")
        VALUES (gen_random_uuid(), $1, $2, $3, 'ACTIVE', now(), now())
-       RETURNING id, email, "phoneE164", status`,
+       RETURNING id, email, "phoneE164", status, "mustChangePassword"`,
       [input.email, input.phoneE164, input.passwordHash],
     );
     const row = result.rows[0];
@@ -321,7 +323,7 @@ export class IdentityRepository {
       const userRes = await client.query<PublicUser>(
         `INSERT INTO users (id, email, "phoneE164", "passwordHash", status, "createdAt", "updatedAt")
          VALUES (gen_random_uuid(), $1, $2, $3, 'ACTIVE', now(), now())
-         RETURNING id, email, "phoneE164", status`,
+         RETURNING id, email, "phoneE164", status, "mustChangePassword"`,
         [input.email, input.phoneE164, input.passwordHash],
       );
       const user = userRes.rows[0];
@@ -379,7 +381,7 @@ export class IdentityRepository {
 
   async findByEmail(email: string): Promise<StoredUser | null> {
     const result = await this.pool.query<StoredUser>(
-      `SELECT id, email, "phoneE164", status, "passwordHash"
+      `SELECT id, email, "phoneE164", status, "mustChangePassword", "passwordHash"
        FROM users WHERE email = $1`,
       [email],
     );
@@ -388,7 +390,7 @@ export class IdentityRepository {
 
   async findByPhone(phoneE164: string): Promise<StoredUser | null> {
     const result = await this.pool.query<StoredUser>(
-      `SELECT id, email, "phoneE164", status, "passwordHash"
+      `SELECT id, email, "phoneE164", status, "mustChangePassword", "passwordHash"
        FROM users WHERE "phoneE164" = $1`,
       [phoneE164],
     );
@@ -397,7 +399,16 @@ export class IdentityRepository {
 
   async findById(id: string): Promise<PublicUser | null> {
     const result = await this.pool.query<PublicUser>(
-      `SELECT id, email, "phoneE164", status FROM users WHERE id = $1`,
+      `SELECT id, email, "phoneE164", status, "mustChangePassword" FROM users WHERE id = $1`,
+      [id],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async findStoredById(id: string): Promise<StoredUser | null> {
+    const result = await this.pool.query<StoredUser>(
+      `SELECT id, email, "phoneE164", status, "mustChangePassword", "passwordHash"
+       FROM users WHERE id = $1`,
       [id],
     );
     return result.rows[0] ?? null;
@@ -424,7 +435,8 @@ export class IdentityRepository {
   async findSession(tokenHash: string): Promise<StoredSession | null> {
     const result = await this.pool.query<StoredSession>(
       `SELECT s.id, s."userId", s.client, s."revokedAt", s."expiresAt",
-              u.status::text AS "userStatus"
+              u.status::text AS "userStatus",
+              u."mustChangePassword" AS "mustChangePassword"
        FROM sessions s
        JOIN users u ON u.id = s."userId"
        WHERE s."tokenHash" = $1`,
@@ -435,6 +447,95 @@ export class IdentityRepository {
 
   async revokeSession(id: string): Promise<void> {
     await this.pool.query(`UPDATE sessions SET "revokedAt" = now() WHERE id = $1`, [id]);
+  }
+
+  async resetPasswordByAdmin(input: {
+    targetUserId: string;
+    passwordHash: string;
+    actorId: string;
+    reason: string;
+  }): Promise<boolean> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const updated = await client.query(
+        `UPDATE users
+         SET "passwordHash" = $2, "mustChangePassword" = true, "updatedAt" = now()
+         WHERE id = $1`,
+        [input.targetUserId, input.passwordHash],
+      );
+      if ((updated.rowCount ?? 0) === 0) {
+        await client.query("ROLLBACK");
+        return false;
+      }
+      await client.query(
+        `UPDATE sessions
+         SET "revokedAt" = now()
+         WHERE "userId" = $1 AND "revokedAt" IS NULL`,
+        [input.targetUserId],
+      );
+      await client.query(
+        `INSERT INTO audit_logs
+          (id, "actorId", "actorKind", action, "entityType", "entityId", reason, diff, "createdAt")
+         VALUES (gen_random_uuid(), $1, 'ADMIN'::"ActorKind", 'user.password_reset_by_admin', 'user', $2, $3, $4::jsonb, now())`,
+        [
+          input.actorId,
+          input.targetUserId,
+          input.reason,
+          JSON.stringify({ mustChangePassword: { to: true }, sessionsRevoked: true }),
+        ],
+      );
+      await client.query("COMMIT");
+      return true;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async changePasswordForUser(input: {
+    userId: string;
+    currentSessionId: string;
+    passwordHash: string;
+  }): Promise<boolean> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const updated = await client.query(
+        `UPDATE users
+         SET "passwordHash" = $2, "mustChangePassword" = false, "updatedAt" = now()
+         WHERE id = $1 AND status = 'ACTIVE'`,
+        [input.userId, input.passwordHash],
+      );
+      if ((updated.rowCount ?? 0) === 0) {
+        await client.query("ROLLBACK");
+        return false;
+      }
+      await client.query(
+        `UPDATE sessions
+         SET "revokedAt" = now()
+         WHERE "userId" = $1 AND id <> $2 AND "revokedAt" IS NULL`,
+        [input.userId, input.currentSessionId],
+      );
+      await client.query(
+        `INSERT INTO audit_logs
+          (id, "actorId", "actorKind", action, "entityType", "entityId", reason, diff, "createdAt")
+         VALUES (gen_random_uuid(), $1, 'SYSTEM'::"ActorKind", 'user.password_changed', 'user', $1, NULL, $2::jsonb, now())`,
+        [
+          input.userId,
+          JSON.stringify({ mustChangePassword: { to: false }, otherSessionsRevoked: true }),
+        ],
+      );
+      await client.query("COMMIT");
+      return true;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async secretRow(

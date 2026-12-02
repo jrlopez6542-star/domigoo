@@ -55,6 +55,7 @@ describe("ORDEN 007 - Correcciones API auditoría 006", () => {
             revokedAt: null,
             expiresAt: new Date(Date.now() + 60_000),
             userStatus: currentStatus,
+            mustChangePassword: false,
           }),
       } as unknown as IdentityRepository;
       const service = new IdentityService(fakeRepo, {} as unknown as AuditRecorder);
@@ -63,6 +64,7 @@ describe("ORDEN 007 - Correcciones API auditoría 006", () => {
       await expect(service.authenticate({ authorization: "Bearer tok-1" })).resolves.toEqual({
         userId: "user-1",
         sessionId: "sess-1",
+        mustChangePassword: false,
       });
     });
     it("suspender domiciliario o restaurante no revoca sesiones (la suspensión es de la entidad)", async () => {

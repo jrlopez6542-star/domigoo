@@ -3,17 +3,23 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpException,
   NotFoundException,
+  Optional,
   Param,
   Patch,
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
 } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import type { Response } from "express";
 import { AuditRecorder } from "../audit/audit.service.js";
 import { Database } from "../database.js";
+import { RateLimitService } from "../rate-limit/rate-limit.service.js";
 import {
   ADMIN_RESTAURANT_LIST_STATUSES,
   decodeAdminRestaurantCursor,
@@ -29,11 +35,14 @@ import {
   type PlatformRole,
 } from "./admin-roles.js";
 import { AdminGuard, type AdminRequest } from "./admin.guard.js";
+import { AuthError, IdentityService, parseAdminResetPasswordInput } from "./identity.service.js";
 
 const DEFAULT_ADMIN_RESTAURANTS_LIMIT = 20;
 const MAX_ADMIN_RESTAURANTS_LIMIT = 50;
 const RETURN_REASON_MIN = 5;
 const RETURN_REASON_MAX = 300;
+const DEFAULT_ADMIN_PASSWORD_RESET_MAX = 10;
+const DEFAULT_ADMIN_PASSWORD_RESET_WINDOW_SECONDS = 3600;
 
 @ApiTags("admin")
 @Controller("v1/admin")
@@ -42,6 +51,8 @@ export class AdminController {
     private readonly database: Database,
     private readonly audit: AuditRecorder,
     private readonly restaurants: RestaurantRepository,
+    private readonly identity: IdentityService,
+    @Optional() private readonly rateLimit?: RateLimitService,
   ) {}
 
   @Get("me")
@@ -164,6 +175,69 @@ export class AdminController {
     }
     return { status: "DRAFT", reviewNote: reason };
   }
+
+  @Post("users/reset-password")
+  @HttpCode(200)
+  @UseGuards(AdminGuard)
+  @AdminRoles("SUPERADMIN")
+  @ApiOperation({
+    summary:
+      "Restablece la contraseña de un usuario (solo SUPERADMIN), revoca sesiones y exige cambio al ingresar",
+  })
+  async resetUserPassword(
+    @Body() body: unknown,
+    @Req() request: AdminRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<{ temporaryPassword: string }> {
+    response.setHeader("Cache-Control", "no-store");
+    if (request.adminRole !== "SUPERADMIN" || request.auth === undefined) {
+      throw new NotFoundException();
+    }
+    if (this.rateLimit !== undefined) {
+      const limit = readPositiveInt(
+        process.env["RATE_LIMIT_ADMIN_PASSWORD_RESET_MAX"],
+        DEFAULT_ADMIN_PASSWORD_RESET_MAX,
+      );
+      const windowSeconds = readPositiveInt(
+        process.env["RATE_LIMIT_ADMIN_PASSWORD_RESET_WINDOW_SECONDS"],
+        DEFAULT_ADMIN_PASSWORD_RESET_WINDOW_SECONDS,
+      );
+      const decision = await this.rateLimit.consume(
+        `rl:admin_pwd_reset:${request.auth.userId}`,
+        limit,
+        windowSeconds * 1000,
+      );
+      if (!decision.allowed) {
+        response.setHeader("Retry-After", String(decision.retryAfterSeconds));
+        throw new HttpException(
+          { message: "Demasiados restablecimientos de contraseña. Intenta más tarde." },
+          429,
+        );
+      }
+    }
+    try {
+      const parsed = parseAdminResetPasswordInput(body);
+      return await this.identity.resetPasswordByAdmin({
+        actorId: request.auth.userId,
+        email: parsed.email,
+        phoneE164: parsed.phoneE164,
+        reason: parsed.reason,
+      });
+    } catch (error) {
+      if (error instanceof AuthError) {
+        throw new HttpException({ message: error.message, ...(error.details ?? {}) }, error.status);
+      }
+      throw error;
+    }
+  }
+}
+
+function readPositiveInt(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 function parseAdminRestaurantStatus(raw?: string): AdminRestaurantStatusFilter {

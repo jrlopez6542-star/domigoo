@@ -30,6 +30,7 @@ export type SessionUser = {
   email: string | null;
   phoneE164: string | null;
   status: string;
+  mustChangePassword?: boolean;
 };
 
 export function RoleAuthCard({

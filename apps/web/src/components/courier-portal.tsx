@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { Bike, Home, MapPin, ShieldCheck, UserCheck } from "lucide-react";
-import { callProxy } from "@/lib/api-client";
+import { callProxy, PASSWORD_CHANGE_REQUIRED_EVENT } from "@/lib/api-client";
 import {
   assignmentExplanation,
   readAssignmentPolicy,
@@ -26,6 +26,7 @@ import {
   ROLE_BASE_PATH,
   setStoredActiveRole,
 } from "@/lib/role-session";
+import { ChangePasswordForm, ForceChangePasswordScreen } from "./change-password-form";
 import { RoleAuthCard, type SessionUser } from "./role-auth-card";
 import { RolePanelShell, type RoleNavItem } from "./role-panel-shell";
 
@@ -260,7 +261,17 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!sessionUser) {
+    function handlePasswordChangeRequired() {
+      setSessionUser((prev) => (prev ? { ...prev, mustChangePassword: true } : prev));
+    }
+    window.addEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, handlePasswordChangeRequired);
+    return () => {
+      window.removeEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, handlePasswordChangeRequired);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!sessionUser || sessionUser.mustChangePassword) {
       return;
     }
     void loadMyProfile();
@@ -545,6 +556,23 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
           onLoggedOut={handleLoggedOut}
         />
       </div>
+    );
+  }
+
+  if (sessionUser.mustChangePassword) {
+    return (
+      <ForceChangePasswordScreen
+        roleTitle="DOMIGOO · Domiciliario"
+        sessionUser={sessionUser}
+        onCompleted={() => {
+          setSessionUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
+          setStatusMessage("Contraseña actualizada. Ya puedes continuar.");
+        }}
+        onLogout={() => {
+          void handleLogout();
+        }}
+        loggingOut={loggingOut}
+      />
     );
   }
 
@@ -1323,6 +1351,23 @@ export function CourierCuentaScreen() {
             {loggingOut ? "Cerrando sesión..." : "Cerrar sesión"}
           </button>
         </div>
+      </section>
+
+      <section
+        className="dg-card dg-stack"
+        aria-labelledby="courier-change-password-title"
+        data-testid="voluntary-change-password-section"
+      >
+        <div>
+          <h2 id="courier-change-password-title" style={{ margin: "0 0 6px" }}>
+            Cambiar contraseña
+          </h2>
+          <p className="dg-muted" style={{ margin: 0 }}>
+            Actualiza tu contraseña cuando lo necesites. Al guardar, se cerrarán tus demás sesiones
+            activas.
+          </p>
+        </div>
+        <ChangePasswordForm mode="voluntary" />
       </section>
     </div>
   );

@@ -25,6 +25,7 @@ describe("ORDEN 032 - Navegación admin por rol y acceso con /admin/me (D02b)", 
       "verification",
       "subscriptions",
       "privacy",
+      "accounts",
     ]);
     expect(getInitialSectionForRole("SUPERADMIN")).toBe("stats");
     expect(canLoadAdminStats("SUPERADMIN")).toBe(true);
@@ -39,6 +40,7 @@ describe("ORDEN 032 - Navegación admin por rol y acceso con /admin/me (D02b)", 
     expect(canAccessSection("OPERATIONS", "restaurants")).toBe(true);
     expect(canAccessSection("OPERATIONS", "verification")).toBe(false);
     expect(canAccessSection("OPERATIONS", "privacy")).toBe(false);
+    expect(canAccessSection("OPERATIONS", "accounts")).toBe(false);
 
     expect(getAdminSectionsForRole("SECURITY")).toEqual(["privacy"]);
     expect(getInitialSectionForRole("SECURITY")).toBe("privacy");
@@ -47,6 +49,7 @@ describe("ORDEN 032 - Navegación admin por rol y acceso con /admin/me (D02b)", 
     expect(canAccessSection("SECURITY", "restaurants")).toBe(false);
     expect(canAccessSection("SECURITY", "verification")).toBe(false);
     expect(canAccessSection("SECURITY", "subscriptions")).toBe(false);
+    expect(canAccessSection("SECURITY", "accounts")).toBe(false);
     expect(canAccessSection("SECURITY", "privacy")).toBe(true);
 
     expect(getAdminSectionsForRole("REVIEWER")).toEqual(["verification", "subscriptions"]);
@@ -55,6 +58,7 @@ describe("ORDEN 032 - Navegación admin por rol y acceso con /admin/me (D02b)", 
     expect(canAccessSection("REVIEWER", "stats")).toBe(false);
     expect(canAccessSection("REVIEWER", "restaurants")).toBe(false);
     expect(canAccessSection("REVIEWER", "privacy")).toBe(false);
+    expect(canAccessSection("REVIEWER", "accounts")).toBe(false);
     expect(canAccessSection("REVIEWER", "verification")).toBe(true);
     expect(canAccessSection("REVIEWER", "subscriptions")).toBe(true);
 
