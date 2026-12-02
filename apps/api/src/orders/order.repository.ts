@@ -6,6 +6,7 @@ import { decryptPin } from "./pin-crypto.js";
 
 const METHODS = new Set(["CASH", "NEQUI", "DAVIPLATA", "TRANSFER"]);
 const RESTAURANT_PICKUP_PIN_STATUSES = new Set(["ACCEPTED", "ARRIVING_PICKUP", "AT_PICKUP"]);
+const COURIER_PRE_PICKUP_STATUSES = new Set(["ACCEPTED", "ARRIVING_PICKUP", "AT_PICKUP"]);
 
 export type DraftOrder = {
   id: string;
@@ -54,11 +55,19 @@ export type CourierOrderView = {
   id: string;
   referenceCode: string;
   status: string;
+  restaurantName?: string;
+  branchName?: string;
+  pickupAddress?: string;
+  restaurantPhone?: string;
+  pickupLongitude?: number;
+  pickupLatitude?: number;
   deliveryFeeCop: number;
   paymentMethod: string | null;
   customerName: string | null;
   customerPhone?: string;
   dropoffAddress: string | null;
+  dropoffLongitude?: number;
+  dropoffLatitude?: number;
   events: OrderEventItem[];
 };
 
@@ -66,12 +75,20 @@ export type MyOrderSummary = {
   id: string;
   referenceCode: string;
   status: string;
+  restaurantName?: string;
   branchName: string;
+  pickupAddress?: string;
+  restaurantPhone?: string;
+  pickupLongitude?: number;
+  pickupLatitude?: number;
   foodAmountCop?: number;
   deliveryFeeCop: number;
   paymentMethod: string | null;
   customerName: string | null;
+  customerPhone?: string;
   dropoffAddress: string | null;
+  dropoffLongitude?: number;
+  dropoffLatitude?: number;
   pickupPin?: string;
   createdAt: string;
 };
@@ -80,6 +97,73 @@ export type AdminOrderView = RestaurantOrderView & {
   assignedCourierId: string | null;
   deliveryFeeSetById: string | null;
 };
+
+function isFiniteCoord(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function nonEmptyText(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/**
+ * ORDEN 056: proyección de datos de recogida, teléfonos y coordenadas para el domiciliario asignado.
+ * - `restaurantPhone` y `pickupLongitude`/`pickupLatitude`: solo en ACCEPTED, ARRIVING_PICKUP o AT_PICKUP.
+ * - `customerPhone` y `dropoffLongitude`/`dropoffLatitude`: solo en estados no terminales desde ACCEPTED.
+ * - En estados terminales: sin teléfonos ni coordenadas.
+ */
+function buildCourierDeliveryFields(row: {
+  status: string;
+  restaurantName?: string | null;
+  branchName?: string | null;
+  pickupAddress?: string | null;
+  restaurantPhone?: string | null;
+  customerPhoneE164?: string | null;
+  pickupLongitude?: number | null;
+  pickupLatitude?: number | null;
+  dropoffLongitude?: number | null;
+  dropoffLatitude?: number | null;
+}): {
+  restaurantName?: string;
+  branchName?: string;
+  pickupAddress?: string;
+  restaurantPhone?: string;
+  customerPhone?: string;
+  pickupLongitude?: number;
+  pickupLatitude?: number;
+  dropoffLongitude?: number;
+  dropoffLatitude?: number;
+} {
+  const isPrePickup = COURIER_PRE_PICKUP_STATUSES.has(row.status);
+  const isActiveAssigned =
+    !TERMINAL_STATUSES.has(row.status) &&
+    row.status !== "DRAFT" &&
+    row.status !== "SEEKING_COURIER";
+
+  const restaurantName = nonEmptyText(row.restaurantName);
+  const branchName = nonEmptyText(row.branchName);
+  const pickupAddress = nonEmptyText(row.pickupAddress);
+  const restaurantPhone = isPrePickup ? nonEmptyText(row.restaurantPhone) : undefined;
+  const customerPhone = isActiveAssigned ? nonEmptyText(row.customerPhoneE164) : undefined;
+  const pickupCoords =
+    isPrePickup && isFiniteCoord(row.pickupLongitude) && isFiniteCoord(row.pickupLatitude)
+      ? { pickupLongitude: row.pickupLongitude, pickupLatitude: row.pickupLatitude }
+      : {};
+  const dropoffCoords =
+    isActiveAssigned && isFiniteCoord(row.dropoffLongitude) && isFiniteCoord(row.dropoffLatitude)
+      ? { dropoffLongitude: row.dropoffLongitude, dropoffLatitude: row.dropoffLatitude }
+      : {};
+
+  return {
+    ...(restaurantName !== undefined ? { restaurantName } : {}),
+    ...(branchName !== undefined ? { branchName } : {}),
+    ...(pickupAddress !== undefined ? { pickupAddress } : {}),
+    ...(restaurantPhone !== undefined ? { restaurantPhone } : {}),
+    ...(customerPhone !== undefined ? { customerPhone } : {}),
+    ...pickupCoords,
+    ...dropoffCoords,
+  };
+}
 
 function isoOrNull(value: Date | string | null): string | null {
   if (value === null) {
@@ -198,13 +282,31 @@ export class OrderRepository {
       deliveryFeeSetById: string | null;
       deliveryFeeSetAt: Date | string | null;
       minimumDeliveryFeeCop: number | null;
+      restaurantName?: string | null;
+      branchName?: string | null;
+      pickupAddress?: string | null;
+      restaurantPhone?: string | null;
+      pickupLongitude?: number | null;
+      pickupLatitude?: number | null;
+      dropoffLongitude?: number | null;
+      dropoffLatitude?: number | null;
     }>(
       `SELECT o.id, o."referenceCode", o."restaurantId", o.status::text AS status,
               o."foodAmountCop", o."deliveryFeeCop", o."paymentMethod"::text AS "paymentMethod",
               o."assignedCourierId", o."customerName", o."customerPhoneE164", o."dropoffAddress",
               o."pickupPinCiphertext", o."deliveryFeeSetById", o."deliveryFeeSetAt",
-              (SELECT q."deliveryFeeCop" FROM tariff_quotes q WHERE q."orderId" = o.id) AS "minimumDeliveryFeeCop"
+              (SELECT q."deliveryFeeCop" FROM tariff_quotes q WHERE q."orderId" = o.id) AS "minimumDeliveryFeeCop",
+              r."tradeName" AS "restaurantName",
+              b.name AS "branchName",
+              b."addressLine" AS "pickupAddress",
+              r."phoneE164" AS "restaurantPhone",
+              ST_X(COALESCE(o."pickupLocation", b.location)::geometry)::float8 AS "pickupLongitude",
+              ST_Y(COALESCE(o."pickupLocation", b.location)::geometry)::float8 AS "pickupLatitude",
+              ST_X(o."dropoffLocation"::geometry)::float8 AS "dropoffLongitude",
+              ST_Y(o."dropoffLocation"::geometry)::float8 AS "dropoffLatitude"
        FROM orders o
+       LEFT JOIN branches b ON b.id = o."branchId"
+       LEFT JOIN restaurants r ON r.id = o."restaurantId"
        WHERE o.id = $1`,
       [id],
     );
@@ -253,10 +355,7 @@ export class OrderRepository {
     const courier = courierResult.rows[0];
     if (courier !== undefined && order.assignedCourierId === courier.id) {
       const events = await this.listEvents(id);
-      const isNonTerminal =
-        !TERMINAL_STATUSES.has(order.status) &&
-        order.status !== "DRAFT" &&
-        order.status !== "SEEKING_COURIER";
+      const courierFields = buildCourierDeliveryFields(order);
       const courierView: CourierOrderView = {
         id: order.id,
         referenceCode: order.referenceCode,
@@ -264,10 +363,8 @@ export class OrderRepository {
         deliveryFeeCop: order.deliveryFeeCop,
         paymentMethod: order.paymentMethod,
         customerName: order.customerName,
-        ...(isNonTerminal && order.customerPhoneE164 !== null
-          ? { customerPhone: order.customerPhoneE164 }
-          : {}),
         dropoffAddress: order.dropoffAddress,
+        ...courierFields,
         events,
       };
       return { kind: "ok", order: courierView };
@@ -464,25 +561,42 @@ export class OrderRepository {
         id: string;
         referenceCode: string;
         status: string;
+        restaurantName?: string | null;
         branchName: string;
+        pickupAddress?: string | null;
+        restaurantPhone?: string | null;
         deliveryFeeCop: number;
         paymentMethod: string | null;
         customerName: string | null;
+        customerPhoneE164?: string | null;
         dropoffAddress: string | null;
+        pickupLongitude?: number | null;
+        pickupLatitude?: number | null;
+        dropoffLongitude?: number | null;
+        dropoffLatitude?: number | null;
         createdAt: Date | string;
       }>(
         `SELECT
            o.id,
            o."referenceCode",
            o.status::text AS status,
+           r."tradeName" AS "restaurantName",
            b.name AS "branchName",
+           b."addressLine" AS "pickupAddress",
+           r."phoneE164" AS "restaurantPhone",
            o."deliveryFeeCop",
            o."paymentMethod"::text AS "paymentMethod",
            o."customerName",
+           o."customerPhoneE164",
            o."dropoffAddress",
+           ST_X(COALESCE(o."pickupLocation", b.location)::geometry)::float8 AS "pickupLongitude",
+           ST_Y(COALESCE(o."pickupLocation", b.location)::geometry)::float8 AS "pickupLatitude",
+           ST_X(o."dropoffLocation"::geometry)::float8 AS "dropoffLongitude",
+           ST_Y(o."dropoffLocation"::geometry)::float8 AS "dropoffLatitude",
            o."createdAt"
          FROM orders o
          JOIN branches b ON b.id = o."branchId"
+         JOIN restaurants r ON r.id = o."restaurantId"
          WHERE o."assignedCourierId" = $1
          ORDER BY o."createdAt" DESC, o.id DESC
          LIMIT 20`,
@@ -499,6 +613,7 @@ export class OrderRepository {
           paymentMethod: row.paymentMethod,
           customerName: row.customerName,
           dropoffAddress: row.dropoffAddress,
+          ...buildCourierDeliveryFields(row),
           createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
         })),
       };

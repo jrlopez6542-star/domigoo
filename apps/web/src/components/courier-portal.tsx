@@ -11,13 +11,36 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Bike, Home, MapPin, ShieldCheck, UserCheck } from "lucide-react";
+import {
+  Bike,
+  Home,
+  MapPin,
+  MessageCircle,
+  Navigation,
+  Phone,
+  ShieldCheck,
+  UserCheck,
+  XCircle,
+} from "lucide-react";
 import { callProxy, PASSWORD_CHANGE_REQUIRED_EVENT } from "@/lib/api-client";
 import {
   assignmentExplanation,
   readAssignmentPolicy,
   type AssignmentPolicy,
 } from "@/lib/assignment-transparency";
+import {
+  buildCourierWhatsAppHref,
+  buildGoogleMapsDirectionsHref,
+  buildTelHref,
+  canCourierCancelOrder,
+  canCourierSeeDropoffActions,
+  canCourierSeePickupActions,
+  COURIER_CANCEL_MAX_REASON_LENGTH,
+  COURIER_CANCEL_SUCCESS_MESSAGE,
+  formatPickupHeading,
+  resolveCourierCancelError,
+  validateCourierCancelReason,
+} from "@/lib/courier-delivery-links";
 import { orderStatusLabel } from "@/lib/order-status";
 import { courierStatusLabel, pickActiveCourierOrder } from "@/lib/portal-helpers";
 import {
@@ -30,14 +53,23 @@ import { ChangePasswordForm, ForceChangePasswordScreen } from "./change-password
 import { RoleAuthCard, type SessionUser } from "./role-auth-card";
 import { RolePanelShell, type RoleNavItem } from "./role-panel-shell";
 
-type CourierOrderView = {
+export type CourierOrderView = {
   id: string;
   referenceCode?: string;
   status: string;
+  restaurantName?: string | null;
+  branchName?: string | null;
+  pickupAddress?: string | null;
+  restaurantPhone?: string | null;
+  pickupLongitude?: number | null;
+  pickupLatitude?: number | null;
   deliveryFeeCop?: number;
-  pickupAddress?: string;
-  dropoffAddress?: string;
-  customerPhone?: string;
+  paymentMethod?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  dropoffAddress?: string | null;
+  dropoffLongitude?: number | null;
+  dropoffLatitude?: number | null;
 };
 
 export type AvailableOfferItem = {
@@ -95,6 +127,7 @@ type CourierContextValue = {
   loadMyActiveOrder: () => Promise<void>;
   handleJourneyStep: (action: "arrive-pickup" | "at-pickup" | "at-dropoff") => Promise<void>;
   handleVerifyPin: (kind: "pickup-pin" | "delivery-pin", pin: string) => Promise<void>;
+  handleCancelActiveOrder: (reason: string) => Promise<boolean>;
 };
 
 const CourierContext = createContext<CourierContextValue | null>(null);
@@ -440,11 +473,34 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
             ...(!loaded.referenceCode && matchedOffer?.referenceCode
               ? { referenceCode: matchedOffer.referenceCode }
               : {}),
+            ...(!loaded.restaurantName && matchedOffer?.restaurantName
+              ? { restaurantName: matchedOffer.restaurantName }
+              : {}),
+            ...(!loaded.branchName && matchedOffer?.branchName
+              ? { branchName: matchedOffer.branchName }
+              : {}),
+            ...(!loaded.pickupAddress && matchedOffer?.pickupAddress
+              ? { pickupAddress: matchedOffer.pickupAddress }
+              : {}),
+            ...(!loaded.dropoffAddress && matchedOffer?.dropoffAddress
+              ? { dropoffAddress: matchedOffer.dropoffAddress }
+              : {}),
           });
         } catch {
           setOrderView({
             id: data.orderId,
             ...(matchedOffer?.referenceCode ? { referenceCode: matchedOffer.referenceCode } : {}),
+            ...(matchedOffer?.restaurantName
+              ? { restaurantName: matchedOffer.restaurantName }
+              : {}),
+            ...(matchedOffer?.branchName ? { branchName: matchedOffer.branchName } : {}),
+            ...(matchedOffer?.pickupAddress ? { pickupAddress: matchedOffer.pickupAddress } : {}),
+            ...(matchedOffer?.dropoffAddress
+              ? { dropoffAddress: matchedOffer.dropoffAddress }
+              : {}),
+            ...(matchedOffer?.deliveryFeeCop !== undefined
+              ? { deliveryFeeCop: matchedOffer.deliveryFeeCop }
+              : {}),
             status: data.orderStatus ?? data.status ?? "ACCEPTED",
           });
         }
@@ -509,6 +565,42 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
       );
       setOrderView(updated);
     });
+  }
+
+  async function handleCancelActiveOrder(rawReason: string): Promise<boolean> {
+    const activeOrderId = orderId.trim() || orderView?.id.trim() || "";
+    if (!activeOrderId) {
+      setErrorMessage("No hay un pedido activo para cancelar.");
+      return false;
+    }
+    const validation = validateCourierCancelReason(rawReason);
+    if (!validation.ok) {
+      setErrorMessage(validation.message);
+      return false;
+    }
+    setErrorMessage("");
+    setStatusMessage("");
+    setBusyAction("cancel-order");
+    try {
+      await callProxy<{ status: string }>(
+        `orders/${encodeURIComponent(activeOrderId)}/cancel`,
+        "POST",
+        { reason: validation.reason },
+      );
+      setOrderId("");
+      setOrderView(null);
+      setPickupPin("");
+      setDeliveryPin("");
+      setStatusMessage(COURIER_CANCEL_SUCCESS_MESSAGE);
+      void loadAvailableOffers();
+      router.push("/domiciliario");
+      return true;
+    } catch (err) {
+      setErrorMessage(resolveCourierCancelError(err));
+      return false;
+    } finally {
+      setBusyAction(null);
+    }
   }
 
   if (checkingSession) {
@@ -618,6 +710,7 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
         loadMyActiveOrder,
         handleJourneyStep,
         handleVerifyPin,
+        handleCancelActiveOrder,
       }}
     >
       <RolePanelShell
@@ -852,6 +945,377 @@ function CourierAssignmentInfoSection() {
   );
 }
 
+function CourierActiveOrderCard({
+  orderView,
+  mode,
+}: {
+  orderView: CourierOrderView;
+  mode: "summary" | "delivery";
+}) {
+  const showPickupActions = canCourierSeePickupActions(orderView.status);
+  const showDropoffActions = canCourierSeeDropoffActions(orderView.status);
+
+  const restaurantTelHref = showPickupActions ? buildTelHref(orderView.restaurantPhone) : null;
+  const restaurantWaHref = showPickupActions
+    ? buildCourierWhatsAppHref(orderView.restaurantPhone, orderView.referenceCode)
+    : null;
+  const pickupMapsHref = showPickupActions
+    ? buildGoogleMapsDirectionsHref(orderView.pickupLatitude, orderView.pickupLongitude)
+    : null;
+
+  const customerTelHref = showDropoffActions ? buildTelHref(orderView.customerPhone) : null;
+  const customerWaHref = showDropoffActions
+    ? buildCourierWhatsAppHref(orderView.customerPhone, orderView.referenceCode)
+    : null;
+  const dropoffMapsHref = showDropoffActions
+    ? buildGoogleMapsDirectionsHref(orderView.dropoffLatitude, orderView.dropoffLongitude)
+    : null;
+
+  const pickupHeading = formatPickupHeading(orderView.restaurantName, orderView.branchName);
+
+  const actionLinkStyle = {
+    minHeight: "44px",
+    minWidth: "44px",
+    maxWidth: "100%",
+    whiteSpace: "normal" as const,
+    textAlign: "center" as const,
+  };
+
+  return (
+    <article
+      className="dg-card dg-stack"
+      data-testid={
+        mode === "summary" ? "courier-home-active-order-card" : "courier-active-order-card"
+      }
+      style={{
+        gap: "14px",
+        borderColor: "rgba(121, 213, 208, 0.55)",
+      }}
+    >
+      <div
+        className="dg-alert dg-alert--success"
+        data-testid="courier-active-order-header"
+        style={{ margin: 0, overflowWrap: "anywhere" }}
+      >
+        {orderView.referenceCode ? (
+          <>
+            Pedido <strong>#{orderView.referenceCode}</strong> ·{" "}
+          </>
+        ) : (
+          "Pedido activo · "
+        )}
+        Estado: <strong>{orderStatusLabel(orderView.status)}</strong>
+        {typeof orderView.deliveryFeeCop === "number"
+          ? ` · Domicilio: $${orderView.deliveryFeeCop.toLocaleString("es-CO")} COP`
+          : ""}
+      </div>
+
+      <div
+        className="dg-stack"
+        data-testid="courier-pickup-block"
+        style={{
+          gap: "8px",
+          padding: "12px",
+          borderRadius: "12px",
+          border: "1px solid var(--dg-border)",
+          background: "var(--dg-surface-muted)",
+        }}
+      >
+        <h2 style={{ margin: 0, fontSize: "1rem" }}>Recoger en</h2>
+        <p style={{ margin: 0, fontWeight: 700, overflowWrap: "anywhere" }}>{pickupHeading}</p>
+        <p className="dg-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
+          {orderView.pickupAddress?.trim() || "Dirección de recogida por confirmar."}
+        </p>
+
+        {showPickupActions ? (
+          <>
+            <div className="dg-btn-row" style={{ marginTop: "4px" }}>
+              {restaurantTelHref ? (
+                <a
+                  href={restaurantTelHref}
+                  className="dg-btn dg-btn--secondary"
+                  data-testid="courier-call-restaurant"
+                  style={actionLinkStyle}
+                >
+                  <Phone size={18} aria-hidden="true" />
+                  <span>Llamar al restaurante</span>
+                </a>
+              ) : null}
+              {restaurantWaHref ? (
+                <a
+                  href={restaurantWaHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="dg-btn dg-btn--secondary"
+                  data-testid="courier-whatsapp-restaurant"
+                  style={actionLinkStyle}
+                >
+                  <MessageCircle size={18} aria-hidden="true" />
+                  <span>WhatsApp al restaurante</span>
+                </a>
+              ) : null}
+              {pickupMapsHref ? (
+                <a
+                  href={pickupMapsHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="dg-btn dg-btn--secondary"
+                  data-testid="courier-maps-pickup"
+                  style={actionLinkStyle}
+                >
+                  <Navigation size={18} aria-hidden="true" />
+                  <span>Cómo llegar a recoger</span>
+                </a>
+              ) : null}
+            </div>
+            {!restaurantTelHref ? (
+              <p
+                className="dg-muted"
+                data-testid="courier-restaurant-phone-unavailable"
+                style={{ margin: 0, fontSize: "0.875rem" }}
+              >
+                Teléfono del restaurante no disponible para llamadas ni WhatsApp en este pedido.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+
+      <div
+        className="dg-stack"
+        data-testid="courier-dropoff-block"
+        style={{
+          gap: "8px",
+          padding: "12px",
+          borderRadius: "12px",
+          border: "1px solid var(--dg-border)",
+          background: "var(--dg-surface-muted)",
+        }}
+      >
+        <h2 style={{ margin: 0, fontSize: "1rem" }}>Entregar en</h2>
+        {orderView.customerName?.trim() ? (
+          <p style={{ margin: 0, fontWeight: 700, overflowWrap: "anywhere" }}>
+            {orderView.customerName.trim()}
+          </p>
+        ) : null}
+        <p className="dg-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
+          {orderView.dropoffAddress?.trim() || "Dirección de entrega por confirmar."}
+        </p>
+
+        {showDropoffActions ? (
+          <>
+            <div className="dg-btn-row" style={{ marginTop: "4px" }}>
+              {customerTelHref ? (
+                <a
+                  href={customerTelHref}
+                  className="dg-btn dg-btn--secondary"
+                  data-testid="courier-call-customer"
+                  style={actionLinkStyle}
+                >
+                  <Phone size={18} aria-hidden="true" />
+                  <span>Llamar al cliente</span>
+                </a>
+              ) : null}
+              {customerWaHref ? (
+                <a
+                  href={customerWaHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="dg-btn dg-btn--secondary"
+                  data-testid="courier-whatsapp-customer"
+                  style={actionLinkStyle}
+                >
+                  <MessageCircle size={18} aria-hidden="true" />
+                  <span>WhatsApp al cliente</span>
+                </a>
+              ) : null}
+              {dropoffMapsHref ? (
+                <a
+                  href={dropoffMapsHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="dg-btn dg-btn--secondary"
+                  data-testid="courier-maps-dropoff"
+                  style={actionLinkStyle}
+                >
+                  <Navigation size={18} aria-hidden="true" />
+                  <span>Cómo llegar a entregar</span>
+                </a>
+              ) : null}
+            </div>
+            {!customerTelHref ? (
+              <p
+                className="dg-muted"
+                data-testid="courier-customer-phone-unavailable"
+                style={{ margin: 0, fontSize: "0.875rem" }}
+              >
+                Teléfono del cliente no disponible para llamadas ni WhatsApp en este pedido.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+
+      {mode === "summary" ? (
+        <div className="dg-btn-row">
+          <Link
+            href="/domiciliario/entrega"
+            className="dg-btn"
+            data-testid="courier-open-delivery-screen"
+            style={actionLinkStyle}
+          >
+            Ir a entrega en curso
+          </Link>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+function CourierCancelOrderSection({ order }: { order: CourierOrderView }) {
+  const { busyAction, handleCancelActiveOrder } = useCourierPortal();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [reasonError, setReasonError] = useState("");
+
+  if (!canCourierCancelOrder(order.status)) {
+    return null;
+  }
+
+  const cancelling = busyAction === "cancel-order";
+  const trimmedLength = reason.trim().length;
+
+  async function handleSubmitCancel(e: FormEvent) {
+    e.preventDefault();
+    const check = validateCourierCancelReason(reason);
+    if (!check.ok) {
+      setReasonError(check.message);
+      return;
+    }
+    setReasonError("");
+    const ok = await handleCancelActiveOrder(check.reason);
+    if (ok) {
+      setOpen(false);
+      setReason("");
+    }
+  }
+
+  return (
+    <section
+      className="dg-card dg-stack"
+      aria-labelledby="courier-cancel-order-title"
+      data-testid="courier-cancel-section"
+      style={{
+        gap: "12px",
+        borderColor: "rgba(185, 28, 28, 0.35)",
+      }}
+    >
+      <div className="dg-stack" style={{ gap: "4px" }}>
+        <h2 id="courier-cancel-order-title" style={{ margin: 0, fontSize: "1.05rem" }}>
+          ¿Tuviste un inconveniente antes de recoger?
+        </h2>
+        <p className="dg-muted" style={{ margin: 0, fontSize: "0.92rem" }}>
+          Solo puedes soltar el pedido antes de confirmar el PIN de recogida en el restaurante.
+        </p>
+      </div>
+
+      {!open ? (
+        <div className="dg-btn-row">
+          <button
+            type="button"
+            className="dg-btn dg-btn--danger"
+            data-testid="courier-cancel-toggle"
+            disabled={busyAction !== null}
+            style={{ minHeight: "44px", minWidth: "44px", maxWidth: "100%" }}
+            onClick={() => {
+              setReasonError("");
+              setOpen(true);
+            }}
+          >
+            <XCircle size={18} aria-hidden="true" />
+            <span>No puedo hacer este pedido</span>
+          </button>
+        </div>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            void handleSubmitCancel(e);
+          }}
+          className="dg-stack"
+          data-testid="courier-cancel-form"
+          style={{ gap: "10px" }}
+        >
+          <p style={{ margin: 0, fontSize: "0.92rem" }}>
+            Confirma por qué debes soltar este pedido. El restaurante recibirá el aviso de
+            inmediato.
+          </p>
+          <label className="dg-field" htmlFor="courier-cancel-reason">
+            <span>Motivo (obligatorio, máximo {COURIER_CANCEL_MAX_REASON_LENGTH} caracteres)</span>
+            <textarea
+              id="courier-cancel-reason"
+              className="dg-input"
+              rows={3}
+              maxLength={COURIER_CANCEL_MAX_REASON_LENGTH}
+              value={reason}
+              onChange={(e) => {
+                setReason(e.target.value);
+                if (reasonError) {
+                  setReasonError("");
+                }
+              }}
+              placeholder="Ej.: Se pinchó la moto camino al restaurante"
+              disabled={cancelling}
+              style={{ resize: "vertical", minHeight: "84px", width: "100%" }}
+            />
+          </label>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "8px",
+              flexWrap: "wrap",
+            }}
+          >
+            <span className="dg-muted" style={{ fontSize: "0.85rem" }}>
+              {trimmedLength}/{COURIER_CANCEL_MAX_REASON_LENGTH} caracteres
+            </span>
+          </div>
+          {reasonError ? (
+            <div role="alert" className="dg-alert dg-alert--error" style={{ margin: 0 }}>
+              {reasonError}
+            </div>
+          ) : null}
+          <div className="dg-btn-row">
+            <button
+              type="submit"
+              className="dg-btn dg-btn--danger"
+              data-testid="courier-cancel-confirm"
+              disabled={busyAction !== null}
+              style={{ minHeight: "44px", minWidth: "44px", maxWidth: "100%" }}
+            >
+              {cancelling ? "Soltando pedido..." : "Confirmar y soltar pedido"}
+            </button>
+            <button
+              type="button"
+              className="dg-btn dg-btn--secondary"
+              data-testid="courier-cancel-abort"
+              disabled={cancelling}
+              style={{ minHeight: "44px", minWidth: "44px", maxWidth: "100%" }}
+              onClick={() => {
+                setOpen(false);
+                setReasonError("");
+              }}
+            >
+              Seguir con el pedido
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 export function CourierHomeScreen() {
   const { availability, courierId, courierStatus, firstName, lastName, orderView } =
     useCourierPortal();
@@ -881,13 +1345,12 @@ export function CourierHomeScreen() {
               : "Pendiente por crear"}
           </span>
           {orderView ? (
-            <span className="dg-pill">
-              Entrega activa: {orderView.referenceCode ? `#${orderView.referenceCode}` : "En curso"}{" "}
-              ({orderStatusLabel(orderView.status)})
-            </span>
+            <span className="dg-pill">Entrega activa ({orderStatusLabel(orderView.status)})</span>
           ) : null}
         </div>
       </div>
+
+      {orderView ? <CourierActiveOrderCard orderView={orderView} mode="summary" /> : null}
 
       <CourierAvailableOffersSection />
 
@@ -1193,17 +1656,7 @@ export function CourierEntregaScreen() {
 
         <div className="dg-stack">
           {orderView ? (
-            <div className="dg-alert dg-alert--success" style={{ marginBottom: 0 }}>
-              {orderView.referenceCode ? (
-                <>
-                  Pedido <strong>#{orderView.referenceCode}</strong> ·{" "}
-                </>
-              ) : (
-                "Pedido · "
-              )}
-              Estado: <strong>{orderStatusLabel(orderView.status)}</strong>
-              {orderView.dropoffAddress ? ` · Entrega: ${orderView.dropoffAddress}` : ""}
-            </div>
+            <CourierActiveOrderCard orderView={orderView} mode="delivery" />
           ) : (
             <p className="dg-muted" style={{ margin: 0 }}>
               Acepta una oferta disponible arriba para iniciar tu entrega paso a paso.
@@ -1311,6 +1764,8 @@ export function CourierEntregaScreen() {
           </div>
         </div>
       </section>
+
+      {orderView ? <CourierCancelOrderSection order={orderView} /> : null}
     </div>
   );
 }

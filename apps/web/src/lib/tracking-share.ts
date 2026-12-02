@@ -6,6 +6,10 @@
  * abierta por el restaurante (`window.location.origin`).
  */
 
+import { normalizeColombianWhatsAppPhone } from "./phone-co";
+
+export { normalizeColombianWhatsAppPhone };
+
 export function buildAbsoluteTrackingUrl(origin: string, token: string): string {
   const normalizedOrigin = origin.trim().replace(/\/+$/, "");
   const trimmedToken = token.trim();
@@ -13,37 +17,6 @@ export function buildAbsoluteTrackingUrl(origin: string, token: string): string 
     return "";
   }
   return `${normalizedOrigin}/tracking/${encodeURIComponent(trimmedToken)}`;
-}
-
-/**
- * Normaliza un teléfono colombiano para el path de `https://wa.me/<dígitos>`:
- * - `+57` seguido de 10 dígitos (con o sin espacios/guiones) -> `57<10 dígitos>`
- * - `57` seguido de 10 dígitos (con o sin espacios/guiones) -> `57<10 dígitos>`
- * - 10 dígitos móviles iniciando en `3` (con o sin espacios/guiones) -> `57<10 dígitos>`
- * Cualquier otro formato o valor ausente devuelve `null`.
- */
-export function normalizeColombianWhatsAppPhone(phone: string | null | undefined): string | null {
-  if (typeof phone !== "string") {
-    return null;
-  }
-  const trimmed = phone.trim();
-  if (!trimmed || !/^\+?[\d\s-]+$/.test(trimmed)) {
-    return null;
-  }
-  const compact = trimmed.replace(/[\s-]+/g, "");
-  if (compact.startsWith("+")) {
-    const match = /^\+57(\d{10})$/.exec(compact);
-    return match?.[1] ? `57${match[1]}` : null;
-  }
-  const withCountry = /^57(\d{10})$/.exec(compact);
-  if (withCountry?.[1]) {
-    return `57${withCountry[1]}`;
-  }
-  const localMobile = /^(3\d{9})$/.exec(compact);
-  if (localMobile?.[1]) {
-    return `57${localMobile[1]}`;
-  }
-  return null;
 }
 
 export function resolveTrackingShareBusinessName(input: {

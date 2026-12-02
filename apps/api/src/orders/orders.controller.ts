@@ -165,6 +165,8 @@ export class OrdersController {
   @Get("mine")
   @ApiOperation({
     summary: "Lista los pedidos del restaurante o domiciliario en sesión",
+    description:
+      "Para el domiciliario asignado incluye restaurantName, branchName y pickupAddress; restaurantPhone y pickupLongitude/pickupLatitude solo en ACCEPTED, ARRIVING_PICKUP o AT_PICKUP; customerPhone y dropoffLongitude/dropoffLatitude solo en estados no terminales desde ACCEPTED; ninguno en estados terminales.",
   })
   async mine(
     @Req() request: AuthenticatedRequest,
@@ -185,6 +187,8 @@ export class OrdersController {
   @ApiOperation({
     summary:
       "Lee el pedido con proyección diferenciada para restaurante, domiciliario asignado u operaciones",
+    description:
+      "Solo el domiciliario asignado recibe restaurantName, branchName y pickupAddress; restaurantPhone y pickupLongitude/pickupLatitude únicamente en ACCEPTED, ARRIVING_PICKUP o AT_PICKUP; customerPhone y dropoffLongitude/dropoffLatitude únicamente en estados no terminales desde ACCEPTED; sin teléfonos ni coordenadas en estados terminales. Cualquier otro domiciliario recibe 404.",
   })
   async getOne(
     @Param("id") id: string,
