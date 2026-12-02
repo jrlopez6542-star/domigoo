@@ -342,6 +342,7 @@ describe("ORDEN 029 — Directorio público web (/cliente/pedir), Mi negocio (Wh
         restaurantId: "rest-1",
         branchId: "branch-1",
         publicPhone: "+573004445566",
+        publicationConsent: true,
       });
       expect(saved).toEqual({ publicPhone: "+573004445566" });
 
@@ -357,6 +358,7 @@ describe("ORDEN 029 — Directorio público web (/cliente/pedir), Mi negocio (Wh
           restaurantId: "rest-1",
           branchId: "branch-1",
           publicPhone: "malo",
+          publicationConsent: true,
         });
       } catch (err) {
         server422Error = resolvePublicPhoneSaveError(err);
@@ -369,7 +371,7 @@ describe("ORDEN 029 — Directorio público web (/cliente/pedir), Mi negocio (Wh
         {
           url: "/api/proxy/restaurants/rest-1/branches/branch-1/public-phone",
           method: "PATCH",
-          body: JSON.stringify({ publicPhone: "+573004445566" }),
+          body: JSON.stringify({ publicPhone: "+573004445566", publicationConsent: true }),
         },
         {
           url: "/api/proxy/restaurants/rest-1/branches/branch-1/public-phone",
@@ -379,7 +381,7 @@ describe("ORDEN 029 — Directorio público web (/cliente/pedir), Mi negocio (Wh
         {
           url: "/api/proxy/restaurants/rest-1/branches/branch-1/public-phone",
           method: "PATCH",
-          body: JSON.stringify({ publicPhone: "malo" }),
+          body: JSON.stringify({ publicPhone: "malo", publicationConsent: true }),
         },
       ]);
     } finally {

@@ -939,6 +939,20 @@ button,
   flex-shrink: 0;
 }
 
+/* L4-B (ORDEN 041/042): casillas de declaración/autorización con área táctil completa >= 44 px. */
+.dg-check-row--touch {
+  min-height: 44px;
+  align-items: flex-start;
+  padding: 10px 0;
+}
+
+.dg-check-row--touch input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  margin-top: 0;
+  accent-color: var(--domigoo-indigo);
+}
+
 .dg-weekday-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));

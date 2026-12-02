@@ -91,11 +91,24 @@ export function buildRegistrationDocumentsForRole(
   return { ok: true, documents: result };
 }
 
+/**
+ * ORDEN 044 (L4-B): finalidades separadas en el registro. Cada casilla es independiente, ninguna
+ * viene marcada y la de comunicaciones comerciales es opcional. La transmisión internacional
+ * (alojamiento en Estados Unidos) tiene su propia casilla obligatoria, separada de la autorización
+ * general de tratamiento.
+ */
+export const INTERNATIONAL_TRANSMISSION_CONSENT_LABEL =
+  "Autorizo por separado la transmisión internacional de mis datos personales: DOMIGOO los aloja en servidores de proveedores ubicados en Estados Unidos.";
+export const REGISTRATION_REQUIRED_CONSENTS_MESSAGE =
+  "Debes aceptar los Términos y Condiciones, la Autorización de Tratamiento de Datos Personales y la transmisión internacional de tus datos.";
+
 export function buildRegisterPayload(input: {
   credentials: LoginPayload;
   role: AccountRole;
   termsAccepted: boolean;
   privacyAccepted: boolean;
+  /** ORDEN 044 (L4-B): casilla separada y obligatoria de transmisión internacional (EE. UU.). */
+  internationalTransmissionAccepted: boolean;
   sensitiveDataAccepted: boolean;
   marketingAccepted: boolean;
   documents: RegistrationDocumentsMap;
@@ -104,6 +117,7 @@ export function buildRegisterPayload(input: {
   consents: {
     termsAccepted: boolean;
     privacyAccepted: boolean;
+    internationalTransmissionAccepted: boolean;
     sensitiveDataAccepted?: boolean;
     marketingAccepted: boolean;
     documents: RegistrationDocumentsMap;
@@ -125,6 +139,7 @@ export function buildRegisterPayload(input: {
     consents: {
       termsAccepted: input.termsAccepted,
       privacyAccepted: input.privacyAccepted,
+      internationalTransmissionAccepted: input.internationalTransmissionAccepted,
       ...(input.role === "COURIER" ? { sensitiveDataAccepted: input.sensitiveDataAccepted } : {}),
       marketingAccepted: input.marketingAccepted,
       documents: scopedDocuments,

@@ -49,11 +49,18 @@ import {
   clearBranchPublicPhone,
   createPublicPhoneEditorState,
   normalizeAndValidateClientPublicPhone,
+  PUBLIC_PHONE_CONSENT_REQUIRED_MESSAGE,
+  PUBLIC_PHONE_PUBLICATION_STOPPED_MESSAGE,
   publicPhoneEditorReducer,
   resolvePublicPhoneSaveError,
   saveBranchPublicPhone,
 } from "@/lib/public-directory";
 import { BranchPublicPhoneView } from "@/lib/public-directory-views";
+import {
+  CUSTOMER_DATA_DECLARATION_LABEL,
+  CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE,
+  withCustomerDataDeclaration,
+} from "@/lib/customer-data-declaration";
 import {
   clearStoredActiveRole,
   getStoredActiveRole,
@@ -90,6 +97,8 @@ export type RestaurantBranchItem = {
   name: string;
   addressLine: string;
   publicPhone?: string | null;
+  /** ORDEN 042: el número guardado tiene autorización de publicación vigente. */
+  publicPhoneAuthorized?: boolean;
   membershipRole?: "OWNER" | "MANAGER" | "OPERATOR";
   status: string;
   restaurantStatus?: string;
@@ -196,6 +205,8 @@ type RestaurantContextValue = {
   dropoffLatitude: string;
   publishMode: "OPEN" | "DIRECT";
   setPublishMode: (v: "OPEN" | "DIRECT") => void;
+  customerDataDeclared: boolean;
+  setCustomerDataDeclared: (v: boolean) => void;
   courierId: string;
   setCourierId: (v: string) => void;
   handlePublish: (e: FormEvent) => Promise<void>;
@@ -335,6 +346,8 @@ export function RestaurantPortalShell({
   const [dropoffLongitude, setDropoffLongitude] = useState("-73.9180");
   const [dropoffLatitude, setDropoffLatitude] = useState("4.9701");
   const [publishMode, setPublishMode] = useState<"OPEN" | "DIRECT">("OPEN");
+  // ORDEN 041 (L4-B): sin marcar por defecto y se desmarca tras cada publicación (es por pedido).
+  const [customerDataDeclared, setCustomerDataDeclared] = useState(false);
   const [courierId, setCourierId] = useState("");
 
   // Recorrido
@@ -817,8 +830,12 @@ export function RestaurantPortalShell({
       setErrorMessage(restaurantInactiveMessage ?? RESTAURANT_INACTIVE_MESSAGE);
       return;
     }
+    if (!customerDataDeclared) {
+      setErrorMessage(CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE);
+      return;
+    }
     await runAction("publish", async () => {
-      const payload =
+      const basePayload =
         publishMode === "DIRECT"
           ? {
               mode: "DIRECT",
@@ -837,12 +854,17 @@ export function RestaurantPortalShell({
               longitude: Number(dropoffLongitude),
               latitude: Number(dropoffLatitude),
             };
+      const payload = withCustomerDataDeclaration(basePayload, customerDataDeclared);
+      if (payload === null) {
+        throw new Error(CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE);
+      }
       try {
         const data = await callProxy<{ status: string }>(
           `orders/${encodeURIComponent(orderId)}/publish`,
           "POST",
           payload,
         );
+        setCustomerDataDeclared(false);
         setOrderView({ id: orderId, status: data.status });
         setStatusMessage(`Pedido publicado: ${orderStatusLabel(data.status)}`);
         await loadMyOrders();
@@ -1045,6 +1067,8 @@ export function RestaurantPortalShell({
         dropoffLatitude,
         publishMode,
         setPublishMode,
+        customerDataDeclared,
+        setCustomerDataDeclared,
         courierId,
         setCourierId,
         handlePublish,
@@ -1232,10 +1256,16 @@ export function RestaurantNegocioScreen() {
   const activeBranch = selectedBranch;
   const activeBranchId = activeBranch?.id;
   const activeBranchPublicPhone = activeBranch?.publicPhone ?? "";
+  const activeBranchPublicPhoneAuthorized = activeBranch?.publicPhoneAuthorized === true;
   const [publicPhoneState, dispatchPublicPhone] = useReducer(
     publicPhoneEditorReducer,
     undefined,
-    () => createPublicPhoneEditorState(activeBranchId, activeBranchPublicPhone),
+    () =>
+      createPublicPhoneEditorState(
+        activeBranchId,
+        activeBranchPublicPhone,
+        activeBranchPublicPhoneAuthorized,
+      ),
   );
 
   useEffect(() => {
@@ -1243,12 +1273,23 @@ export function RestaurantNegocioScreen() {
       type: "sync_branch",
       branchId: activeBranchId,
       publicPhone: activeBranchPublicPhone,
+      publicationAuthorized: activeBranchPublicPhoneAuthorized,
     });
-  }, [activeBranchId, activeBranchPublicPhone]);
+  }, [activeBranchId, activeBranchPublicPhone, activeBranchPublicPhoneAuthorized]);
 
   async function handleSavePublicPhone(e: FormEvent) {
     e.preventDefault();
     if (!activeBranch) {
+      return;
+    }
+    if (!publicPhoneState.publicationConsent) {
+      // ORDEN 042: guardar con la casilla desmarcada deja de publicar el número vigente (se quita y
+      // la API revoca la autorización); si no hay número publicado, se pide marcar la casilla.
+      if (activeBranch.publicPhone) {
+        await handleClearPublicPhone(PUBLIC_PHONE_PUBLICATION_STOPPED_MESSAGE);
+        return;
+      }
+      dispatchPublicPhone({ type: "save_error", message: PUBLIC_PHONE_CONSENT_REQUIRED_MESSAGE });
       return;
     }
     const validated = normalizeAndValidateClientPublicPhone(publicPhoneState.inputValue);
@@ -1262,6 +1303,7 @@ export function RestaurantNegocioScreen() {
         restaurantId: activeBranch.restaurantId,
         branchId: activeBranch.id,
         publicPhone: validated.value,
+        publicationConsent: true,
       });
       await loadMyBranches();
       dispatchPublicPhone({ type: "save_success", publicPhone: updated.publicPhone ?? "" });
@@ -1270,7 +1312,7 @@ export function RestaurantNegocioScreen() {
     }
   }
 
-  async function handleClearPublicPhone() {
+  async function handleClearPublicPhone(successMessage?: string) {
     if (!activeBranch) {
       return;
     }
@@ -1281,7 +1323,11 @@ export function RestaurantNegocioScreen() {
         branchId: activeBranch.id,
       });
       await loadMyBranches();
-      dispatchPublicPhone({ type: "clear_success" });
+      dispatchPublicPhone(
+        successMessage === undefined
+          ? { type: "clear_success" }
+          : { type: "clear_success", message: successMessage },
+      );
     } catch (err) {
       dispatchPublicPhone({ type: "clear_error", message: resolvePublicPhoneSaveError(err) });
     }
@@ -1467,6 +1513,11 @@ export function RestaurantNegocioScreen() {
             clearing={publicPhoneState.clearing}
             errorMessage={publicPhoneState.errorMessage}
             successMessage={publicPhoneState.successMessage}
+            publicationAuthorized={activeBranchPublicPhoneAuthorized}
+            publicationConsent={publicPhoneState.publicationConsent}
+            onConsentChange={(checked) => {
+              dispatchPublicPhone({ type: "consent_change", checked });
+            }}
             onInputChange={(value) => {
               dispatchPublicPhone({ type: "input_change", value });
             }}
@@ -1702,6 +1753,8 @@ export function RestaurantNuevoDomicilioScreen() {
     dropoffLatitude,
     publishMode,
     setPublishMode,
+    customerDataDeclared,
+    setCustomerDataDeclared,
     courierId,
     setCourierId,
     handlePublish,
@@ -2251,6 +2304,21 @@ export function RestaurantNuevoDomicilioScreen() {
                   </label>
                 </div>
               </details>
+
+              <div className="dg-check-group" data-testid="customer-data-declaration">
+                <label className="dg-check-row dg-check-row--touch">
+                  <input
+                    type="checkbox"
+                    name="customerDataDeclaration"
+                    data-testid="customer-data-declaration-checkbox"
+                    checked={customerDataDeclared}
+                    onChange={(e) => {
+                      setCustomerDataDeclared(e.target.checked);
+                    }}
+                  />
+                  <span>{CUSTOMER_DATA_DECLARATION_LABEL}</span>
+                </label>
+              </div>
 
               <div className="dg-btn-row">
                 <button

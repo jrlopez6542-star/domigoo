@@ -67,6 +67,7 @@ describe("ORDEN 025 - D19 parte 3 Web: versiones vigentes por rol, 422/404 amabl
       role: "CUSTOMER",
       termsAccepted: true,
       privacyAccepted: true,
+      internationalTransmissionAccepted: true,
       sensitiveDataAccepted: false,
       marketingAccepted: false,
       documents: {
@@ -85,6 +86,7 @@ describe("ORDEN 025 - D19 parte 3 Web: versiones vigentes por rol, 422/404 amabl
       role: "COURIER",
       termsAccepted: true,
       privacyAccepted: true,
+      internationalTransmissionAccepted: true,
       sensitiveDataAccepted: true,
       marketingAccepted: true,
       documents: courierDocs.documents,
@@ -92,6 +94,7 @@ describe("ORDEN 025 - D19 parte 3 Web: versiones vigentes por rol, 422/404 amabl
     expect(courierPayload.consents).toEqual({
       termsAccepted: true,
       privacyAccepted: true,
+      internationalTransmissionAccepted: true,
       sensitiveDataAccepted: true,
       marketingAccepted: true,
       documents: {

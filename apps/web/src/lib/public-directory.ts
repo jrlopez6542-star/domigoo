@@ -33,8 +33,28 @@ export const PUBLIC_PHONE_SAVED_MESSAGE = "WhatsApp público guardado correctame
 export const PUBLIC_PHONE_CLEARED_MESSAGE =
   "WhatsApp público quitado. Esta sucursal ya no aparece en el directorio.";
 
+/**
+ * ORDEN 042 (L4-B): publicar el WhatsApp de la sucursal en el directorio exige una autorización
+ * expresa, separada y registrada (quién, cuándo, número, versión del texto). La casilla nunca viene
+ * marcada para un número sin autorización; desmarcarla y guardar, o quitar el número, deja de
+ * publicarlo. La API responde 422 `PUBLIC_PHONE_CONSENT_REQUIRED` si se envía un número sin
+ * `publicationConsent: true`.
+ */
+export const PUBLIC_PHONE_CONSENT_FIELD = "publicationConsent";
+export const PUBLIC_PHONE_CONSENT_REQUIRED_CODE = "PUBLIC_PHONE_CONSENT_REQUIRED";
+export const PUBLIC_PHONE_CONSENT_LABEL =
+  "Autorizo a DOMIGOO a publicar este número de WhatsApp en el directorio público para que los clientes contacten a la sucursal. Puedo retirar esta autorización desmarcando la casilla o quitando el número.";
+export const PUBLIC_PHONE_CONSENT_REQUIRED_MESSAGE =
+  "Para publicar el WhatsApp en el directorio marca la autorización de publicación.";
+export const PUBLIC_PHONE_UNAUTHORIZED_NOTICE =
+  "Este número está guardado pero NO se muestra en el directorio: falta la autorización expresa de publicación.";
+export const PUBLIC_PHONE_PUBLICATION_STOPPED_MESSAGE =
+  "Retiraste la autorización: quitamos el WhatsApp público y esta sucursal ya no aparece en el directorio.";
+
 export type PublicPhoneEditorState = {
   branchId: string | undefined;
+  /** Casilla de autorización expresa de publicación (ORDEN 042). */
+  publicationConsent: boolean;
   inputValue: string;
   saving: boolean;
   clearing: boolean;
@@ -43,21 +63,29 @@ export type PublicPhoneEditorState = {
 };
 
 export type PublicPhoneEditorAction =
-  | { type: "sync_branch"; branchId: string | undefined; publicPhone: string }
+  | {
+      type: "sync_branch";
+      branchId: string | undefined;
+      publicPhone: string;
+      publicationAuthorized?: boolean;
+    }
   | { type: "input_change"; value: string }
+  | { type: "consent_change"; checked: boolean }
   | { type: "save_start" }
   | { type: "save_error"; message: string }
   | { type: "save_success"; publicPhone: string }
   | { type: "clear_start" }
   | { type: "clear_error"; message: string }
-  | { type: "clear_success" };
+  | { type: "clear_success"; message?: string };
 
 export function createPublicPhoneEditorState(
   branchId: string | undefined,
   publicPhone: string,
+  publicationAuthorized = false,
 ): PublicPhoneEditorState {
   return {
     branchId,
+    publicationConsent: publicPhone !== "" && publicationAuthorized,
     inputValue: publicPhone,
     saving: false,
     clearing: false,
@@ -75,6 +103,7 @@ export function publicPhoneEditorReducer(
       if (action.branchId !== state.branchId) {
         return {
           branchId: action.branchId,
+          publicationConsent: action.publicPhone !== "" && action.publicationAuthorized === true,
           inputValue: action.publicPhone,
           saving: false,
           clearing: false,
@@ -84,12 +113,22 @@ export function publicPhoneEditorReducer(
       }
       return {
         ...state,
+        publicationConsent: action.publicPhone !== "" && action.publicationAuthorized === true,
         inputValue: action.publicPhone,
       };
     case "input_change":
+      // Cambiar el número exige volver a autorizar su publicación de forma expresa.
       return {
         ...state,
         inputValue: action.value,
+        publicationConsent: action.value === state.inputValue ? state.publicationConsent : false,
+        errorMessage: "",
+        successMessage: "",
+      };
+    case "consent_change":
+      return {
+        ...state,
+        publicationConsent: action.checked,
         errorMessage: "",
         successMessage: "",
       };
@@ -112,6 +151,7 @@ export function publicPhoneEditorReducer(
         ...state,
         saving: false,
         inputValue: action.publicPhone,
+        publicationConsent: action.publicPhone !== "",
         errorMessage: "",
         successMessage: PUBLIC_PHONE_SAVED_MESSAGE,
       };
@@ -134,8 +174,9 @@ export function publicPhoneEditorReducer(
         ...state,
         clearing: false,
         inputValue: "",
+        publicationConsent: false,
         errorMessage: "",
-        successMessage: PUBLIC_PHONE_CLEARED_MESSAGE,
+        successMessage: action.message ?? PUBLIC_PHONE_CLEARED_MESSAGE,
       };
   }
 }
@@ -254,24 +295,43 @@ export function resolvePublicPhoneSaveError(err: unknown): string {
     : "No se pudo guardar el WhatsApp público de la sucursal.";
 }
 
+export type BranchPublicPhoneSaveResult = {
+  publicPhone: string | null;
+  publicationAuthorized?: boolean;
+};
+
+function publicPhonePath(restaurantId: string, branchId: string): string {
+  return `restaurants/${encodeURIComponent(restaurantId)}/branches/${encodeURIComponent(branchId)}/public-phone`;
+}
+
+/**
+ * Guarda y publica el número. ORDEN 042: solo se llama con la casilla de autorización marcada; el
+ * tipo exige `publicationConsent: true` para que no se pueda enviar un número sin autorización.
+ */
 export async function saveBranchPublicPhone(input: {
   restaurantId: string;
   branchId: string;
   publicPhone: string;
-}): Promise<{ publicPhone: string | null }> {
-  const path = `restaurants/${encodeURIComponent(input.restaurantId)}/branches/${encodeURIComponent(input.branchId)}/public-phone`;
-  return callProxy<{ publicPhone: string | null }>(path, "PATCH", {
-    publicPhone: input.publicPhone,
-  });
+  publicationConsent: true;
+}): Promise<BranchPublicPhoneSaveResult> {
+  return callProxy<BranchPublicPhoneSaveResult>(
+    publicPhonePath(input.restaurantId, input.branchId),
+    "PATCH",
+    {
+      publicPhone: input.publicPhone,
+      publicationConsent: true,
+    },
+  );
 }
 
+/** Quita el número: deja de publicarse y la API revoca la autorización vigente. */
 export async function clearBranchPublicPhone(input: {
   restaurantId: string;
   branchId: string;
-}): Promise<{ publicPhone: string | null }> {
-  return saveBranchPublicPhone({
-    restaurantId: input.restaurantId,
-    branchId: input.branchId,
-    publicPhone: "",
-  });
+}): Promise<BranchPublicPhoneSaveResult> {
+  return callProxy<BranchPublicPhoneSaveResult>(
+    publicPhonePath(input.restaurantId, input.branchId),
+    "PATCH",
+    { publicPhone: "" },
+  );
 }

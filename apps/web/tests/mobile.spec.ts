@@ -313,7 +313,10 @@ test.describe("M49-MOVIL: Auditoría móvil (iPhone 13 390x844 y Android 360x780
 
     const checkRows = page.getByTestId("register-consents").locator("label.dg-check-row");
     const checkCount = await checkRows.count();
-    expect(checkCount).toBe(4);
+    // L4-B (ORDEN 044): términos, tratamiento, transmisión internacional (casilla propia),
+    // documentos de verificación y comunicaciones comerciales opcionales -> 5 casillas separadas.
+    expect(checkCount).toBe(5);
+    await expect(page.getByTestId("consent-international-transmission")).not.toBeChecked();
     for (let i = 0; i < checkCount; i += 1) {
       const box = await checkRows.nth(i).boundingBox();
       expect(box).not.toBeNull();

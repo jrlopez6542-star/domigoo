@@ -9,7 +9,9 @@ import {
   buildRegistrationDocumentsForRole,
   extractCurrentDocumentsFromError,
   findCurrentDocumentByKind,
+  INTERNATIONAL_TRANSMISSION_CONSENT_LABEL,
   REGISTRATION_DOCS_LOAD_ERROR,
+  REGISTRATION_REQUIRED_CONSENTS_MESSAGE,
   resolveRegistrationError,
   sanitizeUserFacingMessage,
   type CurrentLegalDocument,
@@ -52,6 +54,7 @@ export function RoleAuthCard({
   const [password, setPassword] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [internationalTransmissionAccepted, setInternationalTransmissionAccepted] = useState(false);
   const [sensitiveDataAccepted, setSensitiveDataAccepted] = useState(false);
   const [marketingAccepted, setMarketingAccepted] = useState(false);
   const [legalDocs, setLegalDocs] = useState<CurrentLegalDocument[]>([]);
@@ -144,10 +147,8 @@ export function RoleAuthCard({
         setLegalDocsError(REGISTRATION_DOCS_LOAD_ERROR);
         return;
       }
-      if (!termsAccepted || !privacyAccepted) {
-        setErrorMessage(
-          "Debes aceptar los Términos y Condiciones y la Autorización de Tratamiento de Datos Personales.",
-        );
+      if (!termsAccepted || !privacyAccepted || !internationalTransmissionAccepted) {
+        setErrorMessage(REGISTRATION_REQUIRED_CONSENTS_MESSAGE);
         return;
       }
       if (accountRole === "COURIER" && !sensitiveDataAccepted) {
@@ -168,6 +169,7 @@ export function RoleAuthCard({
               role: accountRole,
               termsAccepted,
               privacyAccepted,
+              internationalTransmissionAccepted,
               sensitiveDataAccepted,
               marketingAccepted,
               documents: docsSelection.documents,
@@ -188,6 +190,7 @@ export function RoleAuthCard({
         if (resolved.shouldUncheckConsents) {
           setTermsAccepted(false);
           setPrivacyAccepted(false);
+          setInternationalTransmissionAccepted(false);
           setSensitiveDataAccepted(false);
           setMarketingAccepted(false);
         }
@@ -421,6 +424,25 @@ export function RoleAuthCard({
                         </span>
                       </>
                     ) : null}
+                  </span>
+                </label>
+
+                <label className="dg-check-row">
+                  <input
+                    type="checkbox"
+                    name="internationalTransmissionAccepted"
+                    data-testid="consent-international-transmission"
+                    checked={internationalTransmissionAccepted}
+                    onChange={(e) => {
+                      setInternationalTransmissionAccepted(e.target.checked);
+                    }}
+                  />
+                  <span>
+                    {INTERNATIONAL_TRANSMISSION_CONSENT_LABEL} Detalle en la{" "}
+                    <Link href="/legal/autorizacion" className="dg-inline-link">
+                      Autorización de Tratamiento
+                    </Link>
+                    . (Obligatorio)
                   </span>
                 </label>
 

@@ -2,7 +2,9 @@ import { createElement, type ChangeEvent, type FormEvent, type ReactElement } fr
 import {
   buildWhatsAppUrl,
   canEditBranchPublicPhone,
+  PUBLIC_PHONE_CONSENT_LABEL,
   PUBLIC_PHONE_HELPER_TEXT,
+  PUBLIC_PHONE_UNAUTHORIZED_NOTICE,
   publicDirectoryEmptyMessage,
   type PublicRestaurantItem,
 } from "./public-directory";
@@ -253,6 +255,11 @@ export type BranchPublicPhoneViewProps = {
   onInputChange: (value: string) => void;
   onSubmit: (e: FormEvent) => void;
   onClear: () => void;
+  /** ORDEN 042: el número guardado tiene autorización de publicación vigente (dato del servidor). */
+  publicationAuthorized?: boolean;
+  /** ORDEN 042: estado de la casilla de autorización expresa (nunca marcada por defecto). */
+  publicationConsent?: boolean;
+  onConsentChange?: (checked: boolean) => void;
 };
 
 export function BranchPublicPhoneView(props: BranchPublicPhoneViewProps): ReactElement {
@@ -268,7 +275,11 @@ export function BranchPublicPhoneView(props: BranchPublicPhoneViewProps): ReactE
     onInputChange,
     onSubmit,
     onClear,
+    publicationAuthorized = false,
+    publicationConsent = false,
+    onConsentChange,
   } = props;
+  const hasUnauthorizedNumber = Boolean(publicPhone) && !publicationAuthorized;
 
   const isOwner = canEditBranchPublicPhone(
     membershipRole === undefined ? undefined : { membershipRole },
@@ -296,6 +307,17 @@ export function BranchPublicPhoneView(props: BranchPublicPhoneViewProps): ReactE
             ? `WhatsApp público configurado: ${publicPhone}`
             : "Esta sucursal aún no tiene WhatsApp público configurado.",
         ),
+        hasUnauthorizedNumber
+          ? createElement(
+              "p",
+              {
+                className: "dg-muted",
+                style: { margin: 0 },
+                "data-testid": "branch-public-phone-unauthorized",
+              },
+              PUBLIC_PHONE_UNAUTHORIZED_NOTICE,
+            )
+          : null,
         createElement(
           "p",
           { className: "dg-muted", style: { margin: 0 } },
@@ -339,6 +361,36 @@ export function BranchPublicPhoneView(props: BranchPublicPhoneViewProps): ReactE
           "span",
           { id: "branch-public-phone-help", className: "dg-muted" },
           PUBLIC_PHONE_HELPER_TEXT,
+        ),
+      ),
+      hasUnauthorizedNumber
+        ? createElement(
+            "div",
+            {
+              role: "note",
+              className: "dg-alert dg-alert--info",
+              "data-testid": "branch-public-phone-unauthorized",
+              style: { marginBottom: 0 },
+            },
+            PUBLIC_PHONE_UNAUTHORIZED_NOTICE,
+          )
+        : null,
+      createElement(
+        "div",
+        { className: "dg-check-group", "data-testid": "branch-public-phone-consent" },
+        createElement(
+          "label",
+          { className: "dg-check-row dg-check-row--touch" },
+          createElement("input", {
+            type: "checkbox",
+            name: "publicationConsent",
+            "data-testid": "branch-public-phone-consent-checkbox",
+            checked: publicationConsent,
+            onChange: (e: ChangeEvent<HTMLInputElement>) => {
+              onConsentChange?.(e.target.checked);
+            },
+          }),
+          createElement("span", null, PUBLIC_PHONE_CONSENT_LABEL),
         ),
       ),
       createElement(
