@@ -153,11 +153,14 @@ test.describe("L4-B — consentimientos separados (044), declaración por pedido
       await expect(intl).toBeVisible();
       await expect(intl).not.toBeChecked();
       await expect(page.getByTestId("register-consents")).toContainText("Estados Unidos");
-      await expect(page.locator('input[name="marketingAccepted"]')).not.toBeChecked();
+      await expect(page.locator('input[name="marketingAccepted"]')).toHaveCount(0);
+      await expect(page.getByTestId("register-consents")).not.toContainText(
+        /comunicaciones comerciales/i,
+      );
       await assertMobileBasics(page, ".dg-auth-form");
       // Capturas de la pantalla visible (la fila de acciones fija al pie no se ve bien en página completa).
       await shot(page, `044-registro-${w}`, false);
-      await page.locator('input[name="marketingAccepted"]').scrollIntoViewIfNeeded();
+      await intl.scrollIntoViewIfNeeded();
       await shot(page, `044-registro-casillas-${w}`, false);
 
       await page.locator("#auth-identifier").fill("persona-l4b@example.invalid");

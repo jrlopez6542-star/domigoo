@@ -242,4 +242,20 @@ describe("ORDEN 046: purga de retención (simulación por defecto)", () => {
 
     expect(await snapshot(pool)).toEqual(before);
   });
+
+  it("ORDEN 052: el mantenimiento vigente purga pings de más de 30 días y conserva los recientes y los de incidentes abiertos", async () => {
+    const ids = await seed(pool);
+    const { MaintenanceService } = await import("../src/maintenance/maintenance.service.js");
+    const maintenance = new MaintenanceService({ pool } as never);
+
+    const summary = await maintenance.runMaintenance();
+    expect(summary.purgedLocationPings).toBe(1);
+
+    const pings = await pool.query<{ id: string }>(`SELECT id FROM location_pings ORDER BY id`);
+    expect(pings.rows.map((r) => r.id).sort()).toEqual([ids.recentPing, ids.incidentPing].sort());
+
+    // La auditoría permanece intacta (ARC-001).
+    const audit = await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM audit_logs`);
+    expect(audit.rows[0]?.n).toBe(1);
+  });
 });

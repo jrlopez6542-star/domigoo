@@ -56,7 +56,6 @@ export function RoleAuthCard({
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [internationalTransmissionAccepted, setInternationalTransmissionAccepted] = useState(false);
   const [sensitiveDataAccepted, setSensitiveDataAccepted] = useState(false);
-  const [marketingAccepted, setMarketingAccepted] = useState(false);
   const [legalDocs, setLegalDocs] = useState<CurrentLegalDocument[]>([]);
   const [loadingLegalDocs, setLoadingLegalDocs] = useState(false);
   const [legalDocsError, setLegalDocsError] = useState("");
@@ -171,7 +170,6 @@ export function RoleAuthCard({
               privacyAccepted,
               internationalTransmissionAccepted,
               sensitiveDataAccepted,
-              marketingAccepted,
               documents: docsSelection.documents,
             })
           : credentials;
@@ -192,7 +190,6 @@ export function RoleAuthCard({
           setPrivacyAccepted(false);
           setInternationalTransmissionAccepted(false);
           setSensitiveDataAccepted(false);
-          setMarketingAccepted(false);
         }
         if (resolved.shouldRefetchCurrent) {
           const refreshed = await loadCurrentLegalDocuments();
@@ -474,20 +471,6 @@ export function RoleAuthCard({
                     </span>
                   </label>
                 ) : null}
-
-                <label className="dg-check-row">
-                  <input
-                    type="checkbox"
-                    name="marketingAccepted"
-                    checked={marketingAccepted}
-                    onChange={(e) => {
-                      setMarketingAccepted(e.target.checked);
-                    }}
-                  />
-                  <span>
-                    Deseo recibir novedades y comunicaciones comerciales de DOMIGOO. (Opcional)
-                  </span>
-                </label>
               </div>
             ) : null}
 

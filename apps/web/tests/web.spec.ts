@@ -145,7 +145,11 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
     await expect(consents).toBeVisible();
     await expect(consents.locator('input[name="termsAccepted"]')).not.toBeChecked();
     await expect(consents.locator('input[name="privacyAccepted"]')).not.toBeChecked();
-    await expect(consents.locator('input[name="marketingAccepted"]')).not.toBeChecked();
+    await expect(
+      consents.locator('input[name="internationalTransmissionAccepted"]'),
+    ).not.toBeChecked();
+    await expect(consents.locator('input[name="marketingAccepted"]')).toHaveCount(0);
+    await expect(consents).not.toContainText(/comunicaciones comerciales/i);
 
     // Páginas públicas /privacidad y /legal/* con banner "Borrador en revisión legal"
     for (const route of [

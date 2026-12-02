@@ -1,14 +1,24 @@
-// ORDEN 046 (L4-C): matriz de retención por categoría de datos (criterio P4).
+// ORDEN 046 (L4-C) y ORDEN 052 (decisiones del propietario t289, 2026-12-02):
+// matriz de retención por categoría de datos (criterio P4).
 //
-// Esto es DATO/CONFIGURACIÓN, no una política aprobada. Todos los plazos son PROPUESTAS
-// (decisión L3a: se someten a revisión jurídica; 30 días de GPS y 90 días de registros
-// técnicos NO están aprobados como plazos legales). Ningún plazo de esta tabla se aplica
-// automáticamente: el comando de purga (`retention-purge.ts`) corre en simulación por
-// defecto y no hay ningún cron ni tarea en Vercel que lo invoque.
+// Los plazos objetivo provienen de los textos legales finales fijados por el responsable
+// (política de tratamiento de datos, sección 10; no son plazos legales ni certifican
+// cumplimiento normativo). La purga (`retention-purge.ts`) sigue en simulación (`dry-run`)
+// por defecto, con guardia explícita (`allowDestructive` y base local en CLI) y sin ningún
+// cron, ruta HTTP ni tarea de Vercel que la invoque.
 //
-// `currentEnforcedDays` describe lo que el código YA hace hoy en el cron de mantenimiento
-// existente (`maintenance.service.ts`), para que el texto publicado pueda coincidir con el
-// código. Cambiar ese comportamiento exige autorización expresa del propietario.
+// `currentEnforcedDays` describe lo que el cron de mantenimiento (`maintenance.service.ts`)
+// aplica hoy: `location_pings` pasa a 30 días (alineado con la política §10 por decisión t289)
+// y `tracking_accesses` se mantiene en 90 días.
+//
+// Seguimientos pendientes (NO implementados en esta orden por seguridad/alcance):
+// - Auditoría (`audit_logs`): 3 años y eliminación/truncado de IP a 90 días (tabla append-only
+//   por trigger; ARC-001 prohíbe borrar auditoría sin autorización expresa).
+// - Imágenes de documentos de domiciliarios: cuenta activa + 1 año y resultado 3 años
+//   (pendiente inventario y borrado de objetos; no se borran archivos).
+// - Datos de cuenta: 30 días tras baja, salvo evidencias (no existe estado de baja automatizado).
+// - Copias de respaldo: plazo más largo de los datos contenidos con rotación documentada
+//   (borrado manual con autorización, fuera de esta orden).
 
 export type RetentionCategoryKey =
   | "location_pings"
@@ -44,13 +54,13 @@ export type RetentionCategory = {
   /** Rol, nunca el nombre de una persona: el nombre del responsable vive en la configuración publicada. */
   readonly responsible: "RESPONSABLE_DEL_TRATAMIENTO";
   readonly startEvent: string;
-  /** Plazo propuesto en días; null cuando la revisión jurídica aún no propone cifra. */
+  /** Plazo objetivo en días fijado por el responsable (política §10); null si no aplica cifra fija. */
   readonly proposedPeriodDays: number | null;
-  /** Siempre "PROPUESTA": ningún plazo de esta tabla está aprobado. */
+  /** Siempre "PROPUESTA": plazos internos fijados por el responsable, sin certificar cumplimiento legal. */
   readonly periodStatus: "PROPUESTA";
   readonly mechanism: RetentionMechanism;
   readonly exceptions: string;
-  /** Lo que hace hoy el cron existente; null si hoy no hay purga automática. */
+  /** Lo que aplica hoy el cron de mantenimiento; null si hoy no hay purga automática. */
   readonly currentEnforcedDays: number | null;
   readonly currentCodeBehaviour: string;
   /**
@@ -74,11 +84,11 @@ export const RETENTION_MATRIX: readonly RetentionCategory[] = [
     proposedPeriodDays: 30,
     periodStatus: "PROPUESTA",
     mechanism: "DELETE",
-    exceptions: "Se conservan los pings de pedidos con incidente abierto hasta su cierre",
-    currentEnforcedDays: 90,
-    currentCodeBehaviour: "El cron de mantenimiento borra a los 90 días (salvo incidente abierto)",
+    exceptions: "Se conservan los pings de pedidos con incidente o reclamo abierto hasta su cierre",
+    currentEnforcedDays: 30,
+    currentCodeBehaviour: "El cron de mantenimiento borra a los 30 días (salvo incidente abierto)",
     purgeImplemented: true,
-    source: "propuestas-correccion PC-09; respuestas-analisis-juridico §22; ORDEN-046",
+    source: "política §10 (t289); PC-09; ORDEN-046; ORDEN-052",
   },
   {
     key: "tracking_accesses",
@@ -94,7 +104,7 @@ export const RETENTION_MATRIX: readonly RetentionCategory[] = [
     currentEnforcedDays: 90,
     currentCodeBehaviour: "El cron de mantenimiento borra a los 90 días",
     purgeImplemented: true,
-    source: "PC-09; §22",
+    source: "política §10 (t289); PC-09; §22",
   },
   {
     key: "audit_logs",
@@ -107,11 +117,11 @@ export const RETENTION_MATRIX: readonly RetentionCategory[] = [
     periodStatus: "PROPUESTA",
     mechanism: "RETAIN",
     exceptions:
-      "ARC-001 prohíbe borrar información de auditoría sin autorización expresa: el comando solo cuenta filas; truncar la IP a 90 días también queda como propuesta",
+      "Seguimiento pendiente: ARC-001 prohíbe borrar auditoría sin autorización expresa y audit_logs es de solo inserción por trigger; eliminar o truncar la IP a los 90 días tampoco se implementa aquí",
     currentEnforcedDays: null,
-    currentCodeBehaviour: "Sin purga; la tabla rechaza UPDATE por trigger",
+    currentCodeBehaviour: "Sin purga ni truncado de IP; la tabla rechaza UPDATE por trigger",
     purgeImplemented: false,
-    source: "§22 (3 años; IP a 90 días); ARC-001",
+    source: "política §10 (t289: 3 años; IP a 90 días — seguimiento); ARC-001",
   },
   {
     key: "order_customer_data",
@@ -125,11 +135,12 @@ export const RETENTION_MATRIX: readonly RetentionCategory[] = [
     periodStatus: "PROPUESTA",
     mechanism: "ANONYMIZE",
     exceptions:
-      "Pedidos con incidente abierto; se conservan la identidad del restaurante y los datos no personales del pedido",
+      "Pedidos con incidente o reclamo abierto; se conservan la identidad del restaurante y los datos no personales del pedido",
     currentEnforcedDays: null,
-    currentCodeBehaviour: "Sin anonimización automática (solo por solicitud de supresión DSR)",
+    currentCodeBehaviour:
+      "Simulación en retention-purge.ts (sin ejecución automática; anonimización directa solo por DSR)",
     purgeImplemented: true,
-    source: "§22; ORDEN-046",
+    source: "política §10 (t289); ORDEN-046; ORDEN-052",
   },
   {
     key: "courier_documents",
@@ -137,16 +148,16 @@ export const RETENTION_MATRIX: readonly RetentionCategory[] = [
     dataDescription: "Imágenes de documentos de verificación de domiciliarios",
     purpose: "Verificación y seguridad (Ley 2466 art. 26)",
     responsible: "RESPONSABLE_DEL_TRATAMIENTO",
-    startEvent: "Desactivación o rechazo de la cuenta",
+    startEvent: "Desactivación o rechazo de la cuenta (cuenta activa + 1 año)",
     proposedPeriodDays: 365,
     periodStatus: "PROPUESTA",
     mechanism: "MANUAL",
     exceptions:
-      "El resultado de la verificación (fecha, revisor, vigencias) se conservaría 3 años; borrar archivos exige inventario del almacenamiento",
+      "Seguimiento pendiente: imágenes cuenta activa + 1 año y resultado de verificación 3 años; no se borran archivos y quedan pendientes el inventario y borrado de objetos",
     currentEnforcedDays: null,
-    currentCodeBehaviour: "Sin purga",
+    currentCodeBehaviour: "Sin purga (no se borran archivos)",
     purgeImplemented: false,
-    source: "§22; PC-09 (pendiente de inventario)",
+    source: "política §10 (t289); PC-09 (seguimiento de inventario y borrado)",
   },
   {
     key: "consent_evidence",
@@ -154,16 +165,16 @@ export const RETENTION_MATRIX: readonly RetentionCategory[] = [
     dataDescription: "Evidencia de autorizaciones y aceptaciones (consent_records)",
     purpose: "Prueba de la autorización (Decreto 1377 art. 8)",
     responsible: "RESPONSABLE_DEL_TRATAMIENTO",
-    startEvent: "Revocación o fin de la relación",
-    proposedPeriodDays: null,
+    startEvent: "Revocación o fin del tratamiento",
+    proposedPeriodDays: 1095,
     periodStatus: "PROPUESTA",
     mechanism: "RETAIN",
     exceptions:
-      "Mientras dure el tratamiento + 3 años (propuesta); la tabla es inmutable por trigger. Conservar la evidencia no justifica conservar los demás datos",
+      "Evidencia de autorizaciones: mientras dure el tratamiento y 3 años más (1095 días); aceptación de condiciones (datos mínimos): 10 años (3650 días) desde la terminación. Tabla inmutable por trigger, solo documentado y sin purga",
     currentEnforcedDays: null,
     currentCodeBehaviour: "Inmutable, sin purga",
     purgeImplemented: false,
-    source: "§22; criterio P4",
+    source: "política §10 (t289); criterio P4; ORDEN-052",
   },
   {
     key: "data_subject_requests",
@@ -175,11 +186,12 @@ export const RETENTION_MATRIX: readonly RetentionCategory[] = [
     proposedPeriodDays: 1095,
     periodStatus: "PROPUESTA",
     mechanism: "MANUAL",
-    exceptions: "Reclamos o actuaciones abiertas",
+    exceptions:
+      "Reclamos o actuaciones abiertas; solo documentado (3 años desde el cierre), sin purga automática",
     currentEnforcedDays: null,
-    currentCodeBehaviour: "Sin purga",
+    currentCodeBehaviour: "Sin purga automática",
     purgeImplemented: false,
-    source: "§22",
+    source: "política §10 (t289); §22",
   },
   {
     key: "user_accounts",
@@ -191,11 +203,12 @@ export const RETENTION_MATRIX: readonly RetentionCategory[] = [
     proposedPeriodDays: 30,
     periodStatus: "PROPUESTA",
     mechanism: "MANUAL",
-    exceptions: "Evidencias de consentimiento y aceptaciones contractuales (10 años propuesto)",
+    exceptions:
+      "Seguimiento pendiente: 30 días tras la baja salvo evidencias de autorizaciones (3 años) y aceptación de condiciones (10 años); hoy no existe estado de baja automatizado",
     currentEnforcedDays: null,
-    currentCodeBehaviour: "Sin purga (no hay estado de baja automatizado)",
+    currentCodeBehaviour: "Sin purga (no hay estado de baja automatizado; seguimiento)",
     purgeImplemented: false,
-    source: "§22",
+    source: "política §10 (t289); §22",
   },
   {
     key: "technical_sessions",
@@ -223,11 +236,12 @@ export const RETENTION_MATRIX: readonly RetentionCategory[] = [
     proposedPeriodDays: null,
     periodStatus: "PROPUESTA",
     mechanism: "MANUAL",
-    exceptions: "Fuera de la base de datos: borrado verificado y manual, con autorización",
+    exceptions:
+      "Seguimiento fuera de esta orden: conservar por el plazo más largo de los datos que contengan con rotación documentada; borrado manual con autorización",
     currentEnforcedDays: null,
-    currentCodeBehaviour: "Sin vencimiento",
+    currentCodeBehaviour: "Sin vencimiento automático (rotación/borrado manual con autorización)",
     purgeImplemented: false,
-    source: "PC-09; respuesta 23",
+    source: "política §10 (t289); PC-09; respuesta 23",
   },
 ];
 

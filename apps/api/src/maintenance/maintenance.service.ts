@@ -75,9 +75,9 @@ export class MaintenanceService {
       [now],
     );
 
-    // Retención vigente (comportamiento actual, NO la propuesta de ORDEN 046): el plazo sale
-    // de `currentEnforcedDays` en la matriz de retención (90 días hoy), conservando los pings
-    // ligados a incidentes abiertos. Pasar a 30 días exige autorización del propietario.
+    // Retención vigente (ORDEN 052, decisión del propietario t289): el plazo sale de
+    // `currentEnforcedDays` en la matriz de retención (30 días para location_pings y 90 días
+    // para tracking_accesses), conservando los pings ligados a incidentes abiertos.
     const purgedLocationPings = await this.execCount(
       `DELETE FROM location_pings
        WHERE "recordedAt" < ($1::timestamptz - ($2::int * interval '1 day'))

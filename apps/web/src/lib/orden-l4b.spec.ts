@@ -37,7 +37,6 @@ describe("L4-B — ORDEN 044 (finalidades separadas), 041 (declaración por pedi
       privacyAccepted: true,
       internationalTransmissionAccepted: true,
       sensitiveDataAccepted: false,
-      marketingAccepted: false,
       documents: { TERMS: "t", PRIVACY_NOTICE: "p" },
     });
     expect(payload.consents).toEqual({
@@ -55,15 +54,15 @@ describe("L4-B — ORDEN 044 (finalidades separadas), 041 (declaración por pedi
       privacyAccepted: true,
       internationalTransmissionAccepted: false,
       sensitiveDataAccepted: false,
-      marketingAccepted: false,
       documents: { TERMS: "t", PRIVACY_NOTICE: "p" },
     });
     expect(notGiven.consents.internationalTransmissionAccepted).toBe(false);
+    expect(notGiven.consents.marketingAccepted).toBe(false);
     expect(INTERNATIONAL_TRANSMISSION_CONSENT_LABEL).toContain("Estados Unidos");
     expect(REGISTRATION_REQUIRED_CONSENTS_MESSAGE).toContain("transmisión internacional");
   });
 
-  it("044: role-auth-card tiene casilla separada, sin marcar, obligatoria en la validación y que se desmarca en 422", () => {
+  it("044/052: role-auth-card tiene casilla separada de transmisión internacional sin marcar, desmarca en 422 y no incluye casilla de comunicaciones comerciales", () => {
     const card = read("src/components/role-auth-card.tsx");
     expect(card).toContain('name="internationalTransmissionAccepted"');
     expect(card).toContain('data-testid="consent-international-transmission"');
@@ -74,9 +73,9 @@ describe("L4-B — ORDEN 044 (finalidades separadas), 041 (declaración por pedi
       "!termsAccepted || !privacyAccepted || !internationalTransmissionAccepted",
     );
     expect(card).toContain("setInternationalTransmissionAccepted(false);");
-    // Comunicaciones comerciales siguen opcionales y sin marcar.
-    expect(card).toMatch(/const \[marketingAccepted, setMarketingAccepted\] = useState\(false\)/);
-    expect(card).toContain("(Opcional)");
+    // ORDEN 052 (t289): la casilla de comunicaciones comerciales se retira del registro web.
+    expect(card).not.toContain("marketingAccepted");
+    expect(card).not.toMatch(/comunicaciones comerciales/i);
     expect(card).not.toMatch(/defaultChecked/);
   });
 

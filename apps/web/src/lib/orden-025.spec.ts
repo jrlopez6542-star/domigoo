@@ -69,7 +69,6 @@ describe("ORDEN 025 - D19 parte 3 Web: versiones vigentes por rol, 422/404 amabl
       privacyAccepted: true,
       internationalTransmissionAccepted: true,
       sensitiveDataAccepted: false,
-      marketingAccepted: false,
       documents: {
         ...customerDocs.documents,
         DOCUMENT_PROCESSING: SENSITIVE_ID,
@@ -79,6 +78,7 @@ describe("ORDEN 025 - D19 parte 3 Web: versiones vigentes por rol, 422/404 amabl
       TERMS: TERMS_ID,
       PRIVACY_NOTICE: PRIVACY_ID,
     });
+    expect(customerPayload.consents.marketingAccepted).toBe(false);
     expect("sensitiveDataAccepted" in customerPayload.consents).toBe(false);
 
     const courierPayload = buildRegisterPayload({
@@ -88,7 +88,6 @@ describe("ORDEN 025 - D19 parte 3 Web: versiones vigentes por rol, 422/404 amabl
       privacyAccepted: true,
       internationalTransmissionAccepted: true,
       sensitiveDataAccepted: true,
-      marketingAccepted: true,
       documents: courierDocs.documents,
     });
     expect(courierPayload.consents).toEqual({
@@ -96,7 +95,7 @@ describe("ORDEN 025 - D19 parte 3 Web: versiones vigentes por rol, 422/404 amabl
       privacyAccepted: true,
       internationalTransmissionAccepted: true,
       sensitiveDataAccepted: true,
-      marketingAccepted: true,
+      marketingAccepted: false,
       documents: {
         TERMS: TERMS_ID,
         PRIVACY_NOTICE: PRIVACY_ID,

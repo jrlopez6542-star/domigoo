@@ -46,11 +46,18 @@ describe("ORDEN 046: matriz de retención (datos, plazos propuestos)", () => {
     );
   });
 
-  it("el cron vigente sigue en 90 días (la propuesta de 30 días para GPS no se aplica sola)", () => {
-    expect(currentEnforcedDays("location_pings")).toBe(90);
+  it("el cron vigente aplica 30 días a location_pings (ORDEN 052, t289) y 90 días a tracking_accesses", () => {
+    expect(currentEnforcedDays("location_pings")).toBe(30);
     expect(currentEnforcedDays("tracking_accesses")).toBe(90);
     const gps = RETENTION_MATRIX.find((c) => c.key === "location_pings");
     expect(gps?.proposedPeriodDays).toBe(30);
+    expect(gps?.currentCodeBehaviour).toContain("30 días");
+    const consent = RETENTION_MATRIX.find((c) => c.key === "consent_evidence");
+    expect(consent?.proposedPeriodDays).toBe(1095);
+    expect(consent?.purgeImplemented).toBe(false);
+    const audit = RETENTION_MATRIX.find((c) => c.key === "audit_logs");
+    expect(audit?.purgeImplemented).toBe(false);
+    expect(audit?.currentEnforcedDays).toBeNull();
     const source = readFileSync(
       fileURLToPath(new URL("../maintenance/maintenance.service.ts", import.meta.url)),
       "utf8",

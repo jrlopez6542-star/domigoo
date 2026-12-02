@@ -92,10 +92,11 @@ export function buildRegistrationDocumentsForRole(
 }
 
 /**
- * ORDEN 044 (L4-B): finalidades separadas en el registro. Cada casilla es independiente, ninguna
- * viene marcada y la de comunicaciones comerciales es opcional. La transmisión internacional
- * (alojamiento en Estados Unidos) tiene su propia casilla obligatoria, separada de la autorización
- * general de tratamiento.
+ * ORDEN 044 (L4-B) y ORDEN 052 (t289): finalidades separadas en el registro. Cada casilla es
+ * independiente y ninguna viene marcada. La transmisión internacional (alojamiento en Estados
+ * Unidos) tiene su propia casilla obligatoria, separada de la autorización general de tratamiento.
+ * La casilla de comunicaciones comerciales se retiró del registro web hasta que exista un canal
+ * habilitado; el payload siempre envía `marketingAccepted: false` sin adjuntar MARKETING_CONSENT.
  */
 export const INTERNATIONAL_TRANSMISSION_CONSENT_LABEL =
   "Autorizo por separado la transmisión internacional de mis datos personales: DOMIGOO los aloja en servidores de proveedores ubicados en Estados Unidos.";
@@ -110,7 +111,6 @@ export function buildRegisterPayload(input: {
   /** ORDEN 044 (L4-B): casilla separada y obligatoria de transmisión internacional (EE. UU.). */
   internationalTransmissionAccepted: boolean;
   sensitiveDataAccepted: boolean;
-  marketingAccepted: boolean;
   documents: RegistrationDocumentsMap;
 }): LoginPayload & {
   role: AccountRole;
@@ -119,7 +119,7 @@ export function buildRegisterPayload(input: {
     privacyAccepted: boolean;
     internationalTransmissionAccepted: boolean;
     sensitiveDataAccepted?: boolean;
-    marketingAccepted: boolean;
+    marketingAccepted: false;
     documents: RegistrationDocumentsMap;
   };
 } {
@@ -141,7 +141,7 @@ export function buildRegisterPayload(input: {
       privacyAccepted: input.privacyAccepted,
       internationalTransmissionAccepted: input.internationalTransmissionAccepted,
       ...(input.role === "COURIER" ? { sensitiveDataAccepted: input.sensitiveDataAccepted } : {}),
-      marketingAccepted: input.marketingAccepted,
+      marketingAccepted: false,
       documents: scopedDocuments,
     },
   };
