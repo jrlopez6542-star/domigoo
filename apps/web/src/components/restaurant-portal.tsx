@@ -67,6 +67,11 @@ import {
   ROLE_BASE_PATH,
   setStoredActiveRole,
 } from "@/lib/role-session";
+import {
+  buildAbsoluteTrackingUrl,
+  buildTrackingWhatsAppUrl,
+  resolveTrackingShareBusinessName,
+} from "@/lib/tracking-share";
 import { RoleAuthCard, type SessionUser } from "./role-auth-card";
 import { RolePanelShell, type RoleNavItem } from "./role-panel-shell";
 
@@ -74,6 +79,7 @@ type OrderView = {
   id: string;
   referenceCode?: string;
   status: string;
+  customerPhone?: string | null;
   foodAmountCop?: number;
   deliveryFeeCop?: number;
   /** ORDEN 040: constancia del valor acordado (fecha) y tarifa mínima congelada al publicar. */
@@ -217,6 +223,7 @@ type RestaurantContextValue = {
   orderView: OrderView | null;
   events: OrderEvent[];
   trackingUrl: string;
+  trackingWhatsAppUrl: string;
   handleRefreshOrder: (targetOrderId?: string) => Promise<void>;
   handleCreateTrackingLink: (targetOrderId?: string) => Promise<void>;
   confirmCancelOrderId: string | null;
@@ -356,6 +363,8 @@ export function RestaurantPortalShell({
   const [orderView, setOrderView] = useState<OrderView | null>(null);
   const [events, setEvents] = useState<OrderEvent[]>([]);
   const [trackingUrl, setTrackingUrl] = useState<string>("");
+  const [trackingSharePhone, setTrackingSharePhone] = useState<string | null>(null);
+  const [trackingShareBusinessName, setTrackingShareBusinessName] = useState<string | null>(null);
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState<string>("");
   const [cancelError, setCancelError] = useState<string>("");
@@ -901,7 +910,34 @@ export function RestaurantPortalShell({
         "POST",
         {},
       );
-      setTrackingUrl(`/tracking/${encodeURIComponent(res.token)}`);
+      const absoluteUrl = buildAbsoluteTrackingUrl(window.location.origin, res.token);
+      let resolvedPhone: string | null =
+        orderView?.id === id && typeof orderView.customerPhone === "string"
+          ? orderView.customerPhone
+          : null;
+      if (
+        resolvedPhone === null &&
+        (orderView?.id !== id || orderView.customerPhone === undefined)
+      ) {
+        try {
+          const detail = await callProxy<OrderView>(`orders/${encodeURIComponent(id)}`, "GET");
+          setOrderView(detail);
+          resolvedPhone = typeof detail.customerPhone === "string" ? detail.customerPhone : null;
+        } catch {
+          // Si no se puede consultar el detalle, mostramos igual el enlace y WhatsApp abre sin número.
+        }
+      }
+      const orderItem = myOrders.find((item) => item.id === id);
+      const matchedBranch =
+        (orderItem ? branches.find((branch) => branch.name === orderItem.branchName) : undefined) ??
+        selectedBranch;
+      const businessName = resolveTrackingShareBusinessName({
+        restaurantName: matchedBranch?.restaurantName,
+        branchName: orderItem?.branchName ?? matchedBranch?.name,
+      });
+      setTrackingUrl(absoluteUrl);
+      setTrackingSharePhone(resolvedPhone);
+      setTrackingShareBusinessName(businessName);
       setStatusMessage("Enlace público de seguimiento generado.");
     });
   }
@@ -1078,6 +1114,13 @@ export function RestaurantPortalShell({
         orderView,
         events,
         trackingUrl,
+        trackingWhatsAppUrl: trackingUrl
+          ? buildTrackingWhatsAppUrl({
+              trackingUrl,
+              customerPhone: trackingSharePhone,
+              businessName: trackingShareBusinessName,
+            })
+          : "",
         handleRefreshOrder,
         handleCreateTrackingLink,
         confirmCancelOrderId,
@@ -2351,6 +2394,7 @@ export function RestaurantPedidosScreen() {
     orderView,
     events,
     trackingUrl,
+    trackingWhatsAppUrl,
     handleRefreshOrder,
     handleCreateTrackingLink,
     confirmCancelOrderId,
@@ -2361,6 +2405,44 @@ export function RestaurantPedidosScreen() {
     setCancelError,
     handleCancelOrder,
   } = useRestaurantPortal();
+
+  const trackingLinkRef = useRef<HTMLAnchorElement | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<string>("");
+
+  useEffect(() => {
+    setCopyFeedback("");
+  }, [trackingUrl]);
+
+  async function handleCopyTrackingUrl() {
+    if (!trackingUrl) return;
+    try {
+      const clipboard =
+        typeof navigator !== "undefined"
+          ? (navigator as { clipboard?: { writeText?: (text: string) => Promise<void> } }).clipboard
+          : undefined;
+      if (typeof clipboard?.writeText === "function") {
+        await clipboard.writeText(trackingUrl);
+        setCopyFeedback("Enlace copiado al portapapeles.");
+        return;
+      }
+    } catch {
+      // Respaldo: seleccionar el texto del enlace para que el restaurante lo copie a mano.
+    }
+    const linkEl = trackingLinkRef.current;
+    if (linkEl && typeof window !== "undefined" && typeof document !== "undefined") {
+      const selection = window.getSelection();
+      if (selection) {
+        const range = document.createRange();
+        range.selectNodeContents(linkEl);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      linkEl.focus();
+    }
+    setCopyFeedback(
+      "No se pudo copiar automáticamente. Seleccionamos el enlace para que lo copies manualmente.",
+    );
+  }
 
   return (
     <div className="dg-stack" data-testid="restaurante-pedidos-screen">
@@ -2571,12 +2653,65 @@ export function RestaurantPedidosScreen() {
           </div>
         ) : null}
         {trackingUrl ? (
-          <p>
-            Enlace para el cliente:{" "}
-            <a href={trackingUrl} className="dg-inline-link">
-              {trackingUrl}
-            </a>
-          </p>
+          <div
+            data-testid="restaurant-tracking-share"
+            style={{
+              marginTop: "12px",
+              padding: "12px",
+              border: "1px solid var(--dg-border)",
+              borderRadius: "var(--dg-radius-sm)",
+              display: "grid",
+              gap: "10px",
+              minWidth: 0,
+            }}
+          >
+            <p style={{ margin: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
+              Enlace para el cliente:{" "}
+              <a
+                ref={trackingLinkRef}
+                href={trackingUrl}
+                data-testid="restaurant-tracking-url"
+                className="dg-inline-link"
+                style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
+              >
+                {trackingUrl}
+              </a>
+            </p>
+            <div className="dg-btn-row">
+              <button
+                type="button"
+                data-testid="copy-tracking-link-btn"
+                className="dg-btn dg-btn--secondary"
+                style={{ minHeight: "44px", minWidth: "44px" }}
+                onClick={() => {
+                  void handleCopyTrackingUrl();
+                }}
+              >
+                Copiar enlace
+              </button>
+              <a
+                href={trackingWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="whatsapp-tracking-link-btn"
+                className="dg-btn dg-btn--accent"
+                style={{ minHeight: "44px", minWidth: "44px" }}
+              >
+                Enviar por WhatsApp
+              </a>
+            </div>
+            {copyFeedback ? (
+              <p
+                role="status"
+                aria-live="polite"
+                data-testid="tracking-copy-feedback"
+                className="dg-muted"
+                style={{ margin: 0 }}
+              >
+                {copyFeedback}
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {events.length > 0 ? (
           <ul style={{ margin: "8px 0 0", paddingLeft: "20px" }}>

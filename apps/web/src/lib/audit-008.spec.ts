@@ -32,7 +32,12 @@ describe("ORDEN 008 - Correcciones Web", () => {
       "utf8",
     );
     expect(restContent).not.toContain('setOrderId((prev) => prev || list[0]?.id || "")');
-    expect(restContent).toContain("encodeURIComponent(res.token)");
+    expect(restContent).toContain("buildAbsoluteTrackingUrl(window.location.origin, res.token)");
+    const trackingShareContent = fs.readFileSync(
+      path.resolve(process.cwd(), "src/lib/tracking-share.ts"),
+      "utf8",
+    );
+    expect(trackingShareContent).toContain("encodeURIComponent(trimmedToken)");
     expect(restContent).toContain("encodeURIComponent(geoConsentId)");
     const homeContent = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/home-landing.tsx"),
