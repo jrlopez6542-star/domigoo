@@ -62,6 +62,7 @@ describe("ORDEN 025 - D19 parte 3 Móvil: consents.documents, 422 desactualizada
       consents: {
         termsAccepted: true,
         privacyAccepted: true,
+        internationalTransmissionAccepted: true,
         sensitiveDataAccepted: true,
         ...(documents !== null ? { documents } : {}),
       },
@@ -76,6 +77,7 @@ describe("ORDEN 025 - D19 parte 3 Móvil: consents.documents, 422 desactualizada
       consents: {
         termsAccepted: true,
         privacyAccepted: true,
+        internationalTransmissionAccepted: true,
         sensitiveDataAccepted: true,
         documents: {
           TERMS: TERMS_V2,
@@ -127,6 +129,7 @@ describe("ORDEN 025 - D19 parte 3 Móvil: consents.documents, 422 desactualizada
         consents: {
           termsAccepted: true,
           privacyAccepted: true,
+          internationalTransmissionAccepted: true,
           sensitiveDataAccepted: true,
           documents: {
             TERMS: TERMS_V1,

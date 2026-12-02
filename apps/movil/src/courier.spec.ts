@@ -209,13 +209,19 @@ describe("App del domiciliario @domigoo/movil (M32, M33 y M39)", () => {
       consents: {
         termsAccepted: true,
         privacyAccepted: true,
+        internationalTransmissionAccepted: true,
         sensitiveDataAccepted: true,
       },
     });
     expect(JSON.parse(calls[0]?.body ?? "{}")).toMatchObject({
       phoneE164: "+573001112233",
       role: "COURIER",
-      consents: { termsAccepted: true, privacyAccepted: true, sensitiveDataAccepted: true },
+      consents: {
+        termsAccepted: true,
+        privacyAccepted: true,
+        internationalTransmissionAccepted: true,
+        sensitiveDataAccepted: true,
+      },
     });
 
     const granted = await client.grantGeolocationConsent();

@@ -42,6 +42,30 @@ export type RegistrationLegalDocuments = {
   DOCUMENT_PROCESSING?: string;
 };
 
+/**
+ * ORDEN 044 / ORDEN 051: misma finalidad y texto de transmisión internacional que usa la web
+ * (apps/web/src/lib/legal-consents.ts). Casilla separada, sin marcar por defecto y obligatoria.
+ */
+export const INTERNATIONAL_TRANSMISSION_CONSENT_PURPOSE = "INTERNATIONAL_TRANSMISSION" as const;
+
+export const INTERNATIONAL_TRANSMISSION_CONSENT_LABEL =
+  "Autorizo por separado la transmisión internacional de mis datos personales: DOMIGOO los aloja en servidores de proveedores ubicados en Estados Unidos.";
+
+export const INTERNATIONAL_TRANSMISSION_CONSENT_DETAIL =
+  "Detalle en la Autorización de Tratamiento. (Obligatorio)";
+
+export const MOBILE_REGISTRATION_REQUIRED_CONSENTS_MESSAGE =
+  "Debes aceptar los Términos y Condiciones, la Autorización de Tratamiento de Datos Personales y la transmisión internacional de tus datos.";
+
+export const MOBILE_REGISTRATION_SENSITIVE_REQUIRED_MESSAGE =
+  "Para registrarte como domiciliario debes autorizar el tratamiento de tus documentos de verificación.";
+
+export const MOBILE_REGISTRATION_DOCS_LOAD_ERROR =
+  "No pudimos cargar las versiones vigentes de los documentos legales. Intenta de nuevo.";
+
+export const MOBILE_REGISTRATION_VALIDATION_FALLBACK_MESSAGE =
+  "Verifica los documentos legales y los datos ingresados e inténtalo de nuevo.";
+
 export const MOBILE_REGISTRATION_OUTDATED_MESSAGE =
   "Los documentos legales se actualizaron. Revisa la versión vigente y vuelve a aceptarlos.";
 
@@ -57,7 +81,38 @@ export const MOBILE_SESSION_EXPIRED_MESSAGE =
   "Tu sesión no es válida o expiró. Inicia sesión nuevamente.";
 
 const FORBIDDEN_TECHNICAL_PATTERN =
-  /\b(Not Found|Unauthorized|Forbidden|Bad Request|Internal Server Error|Error\s+[45]\d{2}|currentLegalDocumentId|TERMS|PRIVACY_NOTICE|DOCUMENT_PROCESSING|GEOLOCATION_CONSENT|TERMS_ACCEPTANCE|DOCUMENT_STORAGE|ORDER_CONTACT)\b|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  /\b(Not Found|Unauthorized|Forbidden|Bad Request|Unprocessable Entity|Internal Server Error|Error\s+[45]\d{2}|currentLegalDocumentId|internationalTransmissionAccepted|INTERNATIONAL_TRANSMISSION|MARKETING_CONSENT|TERMS|PRIVACY_NOTICE|DOCUMENT_PROCESSING|GEOLOCATION_CONSENT|TERMS_ACCEPTANCE|DOCUMENT_STORAGE|ORDER_CONTACT)\b|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+const FORBIDDEN_PII_PATTERN = /[^\s@]+@[^\s@]+\.[^\s@]+|\+\d[\d\s-]{6,}\d|\b\d{10,}\b/;
+
+export type CourierRegistrationConsents = {
+  termsAccepted: boolean;
+  privacyAccepted: boolean;
+  /** ORDEN 044 / 051: casilla separada y obligatoria de transmisión internacional (EE. UU.). */
+  internationalTransmissionAccepted: boolean;
+  sensitiveDataAccepted: boolean;
+  marketingAccepted?: boolean;
+  version?: string;
+  documents?: RegistrationLegalDocuments;
+};
+
+export type CourierRegisterInput = {
+  identifier: string;
+  password: string;
+  consents: CourierRegistrationConsents;
+};
+
+export type CourierRegistrationFormState = {
+  identifier: string;
+  password: string;
+  termsAccepted: boolean;
+  privacyAccepted: boolean;
+  internationalTransmissionAccepted: boolean;
+  sensitiveDataAccepted: boolean;
+  hasRequiredDocuments: boolean;
+  loadingDocuments: boolean;
+  submitting?: boolean;
+};
 
 export class CourierApiError extends Error {
   readonly status: number;
@@ -99,9 +154,75 @@ export function buildCourierRegistrationDocuments(
   };
 }
 
-function sanitizeMobileMessage(raw: string, fallback: string): string {
+export function canSubmitCourierRegistration(state: CourierRegistrationFormState): boolean {
+  return (
+    state.identifier.trim().length > 0 &&
+    state.password.length > 0 &&
+    state.termsAccepted &&
+    state.privacyAccepted &&
+    state.internationalTransmissionAccepted &&
+    state.sensitiveDataAccepted &&
+    state.hasRequiredDocuments &&
+    !state.loadingDocuments &&
+    state.submitting !== true
+  );
+}
+
+export function validateCourierRegistrationForm(
+  state: CourierRegistrationFormState,
+): { ok: true } | { ok: false; message: string } {
+  if (state.loadingDocuments || !state.hasRequiredDocuments) {
+    return { ok: false, message: MOBILE_REGISTRATION_DOCS_LOAD_ERROR };
+  }
+  if (state.identifier.trim().length === 0 || state.password.length === 0) {
+    return { ok: false, message: "Ingresa tu correo o teléfono y una contraseña." };
+  }
+  if (!state.termsAccepted || !state.privacyAccepted || !state.internationalTransmissionAccepted) {
+    return { ok: false, message: MOBILE_REGISTRATION_REQUIRED_CONSENTS_MESSAGE };
+  }
+  if (!state.sensitiveDataAccepted) {
+    return { ok: false, message: MOBILE_REGISTRATION_SENSITIVE_REQUIRED_MESSAGE };
+  }
+  return { ok: true };
+}
+
+export function buildCourierRegisterPayload(input: CourierRegisterInput): {
+  email?: string;
+  phoneE164?: string;
+  password: string;
+  client: "MOBILE";
+  role: "COURIER";
+  consents: CourierRegistrationConsents;
+} {
+  const trimmed = input.identifier.trim();
+  const base = trimmed.includes("@")
+    ? { email: trimmed, password: input.password, client: "MOBILE" as const }
+    : { phoneE164: trimmed, password: input.password, client: "MOBILE" as const };
+
+  return {
+    ...base,
+    role: "COURIER",
+    consents: {
+      termsAccepted: input.consents.termsAccepted,
+      privacyAccepted: input.consents.privacyAccepted,
+      internationalTransmissionAccepted: input.consents.internationalTransmissionAccepted,
+      sensitiveDataAccepted: input.consents.sensitiveDataAccepted,
+      ...(input.consents.marketingAccepted !== undefined
+        ? { marketingAccepted: input.consents.marketingAccepted }
+        : {}),
+      ...(input.consents.version !== undefined ? { version: input.consents.version } : {}),
+      ...(input.consents.documents !== undefined ? { documents: input.consents.documents } : {}),
+    },
+  };
+}
+
+export function sanitizeMobileMessage(raw: string, fallback: string): string {
   const trimmed = raw.trim();
-  if (!trimmed || FORBIDDEN_TECHNICAL_PATTERN.test(trimmed)) {
+  if (
+    !trimmed ||
+    FORBIDDEN_TECHNICAL_PATTERN.test(trimmed) ||
+    FORBIDDEN_PII_PATTERN.test(trimmed)
+  ) {
     return fallback;
   }
   return trimmed;
@@ -211,28 +332,20 @@ export class CourierApiClient {
     return res;
   }
 
-  async registerCourier(input: {
-    identifier: string;
-    password: string;
-    consents: {
-      termsAccepted: boolean;
-      privacyAccepted: boolean;
-      sensitiveDataAccepted: boolean;
-      marketingAccepted?: boolean;
-      version?: string;
-      documents?: RegistrationLegalDocuments;
-    };
-  }): Promise<{ token: string }> {
-    const trimmed = input.identifier.trim();
-    const base = trimmed.includes("@")
-      ? { email: trimmed, password: input.password, client: "MOBILE" }
-      : { phoneE164: trimmed, password: input.password, client: "MOBILE" };
+  async registerCourier(input: CourierRegisterInput): Promise<{ token: string }> {
+    if (
+      !input.consents.termsAccepted ||
+      !input.consents.privacyAccepted ||
+      !input.consents.internationalTransmissionAccepted
+    ) {
+      throw new CourierApiError(MOBILE_REGISTRATION_REQUIRED_CONSENTS_MESSAGE, 422);
+    }
+    if (!input.consents.sensitiveDataAccepted) {
+      throw new CourierApiError(MOBILE_REGISTRATION_SENSITIVE_REQUIRED_MESSAGE, 422);
+    }
+    const payload = buildCourierRegisterPayload(input);
     try {
-      const res = await this.request<{ token: string }>("/v1/auth/register", "POST", {
-        ...base,
-        role: "COURIER",
-        consents: input.consents,
-      });
+      const res = await this.request<{ token: string }>("/v1/auth/register", "POST", payload);
       this.token = res.token;
       return res;
     } catch (err) {
@@ -247,11 +360,12 @@ export class CourierApiClient {
         );
       }
       if (err instanceof CourierApiError) {
+        const fallback =
+          err.status === 422
+            ? MOBILE_REGISTRATION_VALIDATION_FALLBACK_MESSAGE
+            : "No fue posible crear tu cuenta. Verifica tus datos e inténtalo de nuevo.";
         throw new CourierApiError(
-          sanitizeMobileMessage(
-            err.message,
-            "No fue posible crear tu cuenta. Verifica tus datos e inténtalo de nuevo.",
-          ),
+          sanitizeMobileMessage(err.message, fallback),
           err.status,
           err.body,
         );

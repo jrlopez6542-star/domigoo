@@ -13,10 +13,19 @@ import {
   View,
 } from "react-native";
 import {
+  buildCourierRegistrationDocuments,
+  canSubmitCourierRegistration,
   CourierApiClient,
   CourierApiError,
+  INTERNATIONAL_TRANSMISSION_CONSENT_DETAIL,
+  INTERNATIONAL_TRANSMISSION_CONSENT_LABEL,
+  INTERNATIONAL_TRANSMISSION_CONSENT_PURPOSE,
   MOBILE_GEO_ALREADY_REVOKED_MESSAGE,
+  MOBILE_REGISTRATION_DOCS_LOAD_ERROR,
+  MOBILE_REGISTRATION_VALIDATION_FALLBACK_MESSAGE,
   OutdatedLegalDocumentsError,
+  sanitizeMobileMessage,
+  validateCourierRegistrationForm,
   type CurrentLegalDocument,
 } from "./api/client.js";
 import {
@@ -34,15 +43,50 @@ export default function App() {
   const [client] = useState(() => new CourierApiClient(API_URL));
   const [state, setState] = useState<CourierMachineState>(initialCourierState);
   const [showHome, setShowHome] = useState(true);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [homeNotice, setHomeNotice] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [internationalTransmissionAccepted, setInternationalTransmissionAccepted] = useState(false);
+  const [sensitiveDataAccepted, setSensitiveDataAccepted] = useState(false);
+  const [marketingAccepted, setMarketingAccepted] = useState(false);
+  const [legalDocs, setLegalDocs] = useState<CurrentLegalDocument[]>([]);
+  const [loadingLegalDocs, setLoadingLegalDocs] = useState(false);
+  const [legalDocsError, setLegalDocsError] = useState("");
+  const [submittingAuth, setSubmittingAuth] = useState(false);
   const [pinDigits, setPinDigits] = useState("");
   const [geoConsentBox, setGeoConsentBox] = useState(false);
   const [geoDocument, setGeoDocument] = useState<CurrentLegalDocument | null>(null);
   const [loadingGeoDoc, setLoadingGeoDoc] = useState(false);
   const [geoDocError, setGeoDocError] = useState("");
   const [feedback, setFeedback] = useState("");
+
+  const resetRegistrationConsents = useCallback(() => {
+    setTermsAccepted(false);
+    setPrivacyAccepted(false);
+    setInternationalTransmissionAccepted(false);
+    setSensitiveDataAccepted(false);
+    setMarketingAccepted(false);
+  }, []);
+
+  const loadLegalDocuments = useCallback(async () => {
+    setLoadingLegalDocs(true);
+    setLegalDocsError("");
+    try {
+      const docs = await client.getCurrentLegalDocuments();
+      setLegalDocs(docs);
+      if (buildCourierRegistrationDocuments(docs) === null) {
+        setLegalDocsError(MOBILE_REGISTRATION_DOCS_LOAD_ERROR);
+      }
+    } catch {
+      setLegalDocs([]);
+      setLegalDocsError(MOBILE_REGISTRATION_DOCS_LOAD_ERROR);
+    } finally {
+      setLoadingLegalDocs(false);
+    }
+  }, [client]);
 
   const loadGeoDocument = useCallback(async () => {
     setLoadingGeoDoc(true);
@@ -67,16 +111,42 @@ export default function App() {
   }, [client]);
 
   useEffect(() => {
+    if (state.screen !== "LOGIN" || showHome || authMode !== "register") {
+      return;
+    }
+    void loadLegalDocuments();
+  }, [state.screen, showHome, authMode, loadLegalDocuments]);
+
+  useEffect(() => {
     if (state.screen !== "GEOLOCATION_CONSENT") {
       return;
     }
     void loadGeoDocument();
   }, [state.screen, loadGeoDocument]);
 
+  const registrationDocuments = buildCourierRegistrationDocuments(legalDocs);
+  const termsDoc = legalDocs.find((doc) => doc.kind === "TERMS") ?? null;
+  const privacyDoc = legalDocs.find((doc) => doc.kind === "PRIVACY_NOTICE") ?? null;
+  const sensitiveDoc = legalDocs.find((doc) => doc.kind === "DOCUMENT_PROCESSING") ?? null;
+  const registrationFormState = {
+    identifier: phone,
+    password,
+    termsAccepted,
+    privacyAccepted,
+    internationalTransmissionAccepted,
+    sensitiveDataAccepted,
+    hasRequiredDocuments: registrationDocuments !== null,
+    loadingDocuments: loadingLegalDocs,
+    submitting: submittingAuth,
+  };
+  const canSubmitRegister = canSubmitCourierRegistration(registrationFormState);
+
   async function onLogin() {
     setFeedback("");
+    setSubmittingAuth(true);
     try {
       await client.login(phone, password);
+      setPassword("");
       setState((prev) => ({
         ...prev,
         screen: prev.hasGeolocationConsent
@@ -84,7 +154,72 @@ export default function App() {
           : "GEOLOCATION_CONSENT",
       }));
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "No se pudo iniciar sesión");
+      setFeedback(
+        sanitizeMobileMessage(
+          err instanceof Error ? err.message : "",
+          "No se pudo iniciar sesión. Verifica tus datos e inténtalo de nuevo.",
+        ),
+      );
+    } finally {
+      setSubmittingAuth(false);
+    }
+  }
+
+  async function onRegister() {
+    setFeedback("");
+    const validation = validateCourierRegistrationForm(registrationFormState);
+    if (!validation.ok) {
+      setFeedback(validation.message);
+      return;
+    }
+    if (registrationDocuments === null) {
+      setFeedback(MOBILE_REGISTRATION_DOCS_LOAD_ERROR);
+      return;
+    }
+    setSubmittingAuth(true);
+    try {
+      await client.registerCourier({
+        identifier: phone,
+        password,
+        consents: {
+          termsAccepted,
+          privacyAccepted,
+          internationalTransmissionAccepted,
+          sensitiveDataAccepted,
+          marketingAccepted,
+          documents: registrationDocuments,
+        },
+      });
+      setPassword("");
+      resetRegistrationConsents();
+      setState((prev) => ({
+        ...prev,
+        screen: prev.hasGeolocationConsent
+          ? nextScreenAfterLogin(prev.hasProfile)
+          : "GEOLOCATION_CONSENT",
+      }));
+    } catch (err) {
+      if (err instanceof OutdatedLegalDocumentsError) {
+        if (err.currentDocuments.length > 0) {
+          setLegalDocs(err.currentDocuments);
+          if (buildCourierRegistrationDocuments(err.currentDocuments) !== null) {
+            setLegalDocsError("");
+          }
+        } else {
+          void loadLegalDocuments();
+        }
+        resetRegistrationConsents();
+        setFeedback(err.message);
+        return;
+      }
+      setFeedback(
+        sanitizeMobileMessage(
+          err instanceof Error ? err.message : "",
+          MOBILE_REGISTRATION_VALIDATION_FALLBACK_MESSAGE,
+        ),
+      );
+    } finally {
+      setSubmittingAuth(false);
     }
   }
 
@@ -273,6 +408,8 @@ export default function App() {
                 accessibilityLabel="Soy domiciliario"
                 onPress={() => {
                   setHomeNotice("");
+                  setFeedback("");
+                  setAuthMode("login");
                   setShowHome(false);
                 }}
               >
@@ -289,6 +426,8 @@ export default function App() {
               accessibilityLabel="Iniciar sesión"
               onPress={() => {
                 setHomeNotice("");
+                setFeedback("");
+                setAuthMode("login");
                 setShowHome(false);
               }}
             >
@@ -300,9 +439,10 @@ export default function App() {
               accessibilityRole="button"
               accessibilityLabel="Crear cuenta"
               onPress={() => {
-                setHomeNotice(
-                  "Regístrate como cliente, restaurante o domiciliario en domigoo-web.vercel.app y luego ingresa aquí.",
-                );
+                setHomeNotice("");
+                setFeedback("");
+                setAuthMode("register");
+                setShowHome(false);
               }}
             >
               <Text style={styles.secondaryLinkText}>Crear cuenta</Text>
@@ -312,7 +452,55 @@ export default function App() {
 
         {state.screen === "LOGIN" && !showHome ? (
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Ingreso de domiciliarios</Text>
+            <View style={styles.authModeRow}>
+              <Pressable
+                style={[
+                  styles.authModeButton,
+                  authMode === "login" ? styles.authModeButtonActive : null,
+                ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: authMode === "login" }}
+                onPress={() => {
+                  setFeedback("");
+                  setAuthMode("login");
+                }}
+              >
+                <Text
+                  style={[
+                    styles.authModeButtonText,
+                    authMode === "login" ? styles.authModeButtonTextActive : null,
+                  ]}
+                >
+                  Iniciar sesión
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.authModeButton,
+                  authMode === "register" ? styles.authModeButtonActive : null,
+                ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: authMode === "register" }}
+                onPress={() => {
+                  setFeedback("");
+                  setAuthMode("register");
+                }}
+              >
+                <Text
+                  style={[
+                    styles.authModeButtonText,
+                    authMode === "register" ? styles.authModeButtonTextActive : null,
+                  ]}
+                >
+                  Crear cuenta
+                </Text>
+              </Pressable>
+            </View>
+
+            <Text style={styles.sectionTitle}>
+              {authMode === "login" ? "Ingreso de domiciliarios" : "Registro de domiciliarios"}
+            </Text>
             <TextInput
               placeholder="Correo o teléfono (+57...)"
               placeholderTextColor={BRAND_COLORS.textMuted}
@@ -321,19 +509,192 @@ export default function App() {
               style={styles.input}
             />
             <TextInput
-              placeholder="Contraseña"
+              placeholder={
+                authMode === "login" ? "Contraseña" : "Contraseña (mínimo 12 caracteres)"
+              }
               placeholderTextColor={BRAND_COLORS.textMuted}
               secureTextEntry
               value={password}
               onChangeText={setPassword}
               style={styles.input}
             />
-            <Pressable style={styles.primaryButton} onPress={() => void onLogin()}>
-              <Text style={styles.primaryButtonText}>Entrar</Text>
-            </Pressable>
+
+            {authMode === "register" ? (
+              <View style={styles.consentsGroup} testID="register-consents">
+                {loadingLegalDocs ? (
+                  <Text style={styles.versionText}>
+                    Cargando versiones vigentes de los documentos legales...
+                  </Text>
+                ) : null}
+                {legalDocsError ? (
+                  <View style={styles.retryRow}>
+                    <Text style={styles.error}>{legalDocsError}</Text>
+                    <Pressable
+                      style={styles.secondaryLink}
+                      accessibilityRole="button"
+                      accessibilityLabel="Reintentar"
+                      onPress={() => void loadLegalDocuments()}
+                    >
+                      <Text style={styles.secondaryLinkText}>Reintentar</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+
+                <Pressable
+                  testID="consent-terms"
+                  style={styles.consentRow}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: termsAccepted }}
+                  onPress={() => {
+                    setTermsAccepted((prev) => !prev);
+                  }}
+                >
+                  <View
+                    style={[styles.checkboxBox, termsAccepted ? styles.checkboxBoxChecked : null]}
+                  >
+                    {termsAccepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                  </View>
+                  <Text style={styles.consentLabel}>
+                    Acepto los Términos y Condiciones de DOMIGOO. (Obligatorio)
+                    {termsDoc ? ` Versión vigente: ${termsDoc.version}` : ""}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  testID="consent-privacy"
+                  style={styles.consentRow}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: privacyAccepted }}
+                  onPress={() => {
+                    setPrivacyAccepted((prev) => !prev);
+                  }}
+                >
+                  <View
+                    style={[styles.checkboxBox, privacyAccepted ? styles.checkboxBoxChecked : null]}
+                  >
+                    {privacyAccepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                  </View>
+                  <Text style={styles.consentLabel}>
+                    Autorizo el Tratamiento de Datos Personales conforme a la Política de
+                    Privacidad. (Obligatorio)
+                    {privacyDoc ? ` Versión vigente: ${privacyDoc.version}` : ""}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  testID="consent-international-transmission"
+                  style={styles.consentRow}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: internationalTransmissionAccepted }}
+                  accessibilityHint={INTERNATIONAL_TRANSMISSION_CONSENT_PURPOSE}
+                  onPress={() => {
+                    setInternationalTransmissionAccepted((prev) => !prev);
+                  }}
+                >
+                  <View
+                    style={[
+                      styles.checkboxBox,
+                      internationalTransmissionAccepted ? styles.checkboxBoxChecked : null,
+                    ]}
+                  >
+                    {internationalTransmissionAccepted ? (
+                      <Text style={styles.checkboxMark}>✓</Text>
+                    ) : null}
+                  </View>
+                  <Text style={styles.consentLabel}>
+                    {INTERNATIONAL_TRANSMISSION_CONSENT_LABEL}{" "}
+                    {INTERNATIONAL_TRANSMISSION_CONSENT_DETAIL}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  testID="consent-sensitive-data"
+                  style={styles.consentRow}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: sensitiveDataAccepted }}
+                  onPress={() => {
+                    setSensitiveDataAccepted((prev) => !prev);
+                  }}
+                >
+                  <View
+                    style={[
+                      styles.checkboxBox,
+                      sensitiveDataAccepted ? styles.checkboxBoxChecked : null,
+                    ]}
+                  >
+                    {sensitiveDataAccepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                  </View>
+                  <Text style={styles.consentLabel}>
+                    Autorizo el tratamiento de mis documentos de verificación para la verificación
+                    de domiciliarios según los Términos de Domiciliarios. (Obligatorio)
+                    {sensitiveDoc ? ` Versión vigente: ${sensitiveDoc.version}` : ""}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  testID="consent-marketing"
+                  style={styles.consentRow}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: marketingAccepted }}
+                  onPress={() => {
+                    setMarketingAccepted((prev) => !prev);
+                  }}
+                >
+                  <View
+                    style={[
+                      styles.checkboxBox,
+                      marketingAccepted ? styles.checkboxBoxChecked : null,
+                    ]}
+                  >
+                    {marketingAccepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                  </View>
+                  <Text style={styles.consentLabel}>
+                    Deseo recibir novedades y comunicaciones comerciales de DOMIGOO. (Opcional)
+                  </Text>
+                </Pressable>
+
+                {!internationalTransmissionAccepted ? (
+                  <Text style={styles.helperText}>
+                    Marca todas las autorizaciones obligatorias, incluida la transmisión
+                    internacional, para activar el registro.
+                  </Text>
+                ) : null}
+
+                <Pressable
+                  testID="register-submit-button"
+                  style={[
+                    styles.primaryButton,
+                    !canSubmitRegister ? styles.primaryButtonDisabled : null,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !canSubmitRegister }}
+                  disabled={!canSubmitRegister}
+                  onPress={() => void onRegister()}
+                >
+                  <Text style={styles.primaryButtonText}>
+                    {submittingAuth ? "Creando cuenta..." : "Registrarme"}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable
+                style={[styles.primaryButton, submittingAuth ? styles.primaryButtonDisabled : null]}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: submittingAuth }}
+                disabled={submittingAuth}
+                onPress={() => void onLogin()}
+              >
+                <Text style={styles.primaryButtonText}>
+                  {submittingAuth ? "Ingresando..." : "Entrar"}
+                </Text>
+              </Pressable>
+            )}
+
             <Pressable
               style={styles.secondaryLink}
+              accessibilityRole="button"
               onPress={() => {
+                setFeedback("");
                 setShowHome(true);
               }}
             >
@@ -598,11 +959,90 @@ const styles = StyleSheet.create({
     backgroundColor: BRAND_COLORS.indigo,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  primaryButtonDisabled: {
+    opacity: 0.45,
   },
   primaryButtonText: {
     color: BRAND_COLORS.white,
     fontSize: 15,
     fontWeight: "700",
+  },
+  authModeRow: {
+    flexDirection: "row",
+    gap: 8,
+    width: "100%",
+  },
+  authModeButton: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: BRAND_RADII.sm,
+    borderWidth: 1,
+    borderColor: BRAND_COLORS.borderStrong,
+    backgroundColor: BRAND_COLORS.white,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+  },
+  authModeButtonActive: {
+    backgroundColor: BRAND_COLORS.indigo,
+    borderColor: BRAND_COLORS.indigo,
+  },
+  authModeButtonText: {
+    color: BRAND_COLORS.indigo,
+    fontSize: 13,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  authModeButtonTextActive: {
+    color: BRAND_COLORS.white,
+  },
+  consentsGroup: {
+    gap: 10,
+    width: "100%",
+  },
+  consentRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    minHeight: 44,
+    paddingVertical: 6,
+    width: "100%",
+  },
+  checkboxBox: {
+    width: 24,
+    height: 24,
+    marginTop: 2,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: BRAND_COLORS.indigo,
+    backgroundColor: BRAND_COLORS.white,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  checkboxBoxChecked: {
+    backgroundColor: BRAND_COLORS.indigo,
+    borderColor: BRAND_COLORS.indigo,
+  },
+  checkboxMark: {
+    color: BRAND_COLORS.white,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  consentLabel: {
+    flex: 1,
+    flexShrink: 1,
+    color: BRAND_COLORS.textPrimary,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  helperText: {
+    color: BRAND_COLORS.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
   },
   secondaryLink: {
     minHeight: 44,
@@ -646,6 +1086,7 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: BRAND_RADII.md,
     gap: 12,
+    width: "100%",
   },
   input: {
     minHeight: 48,
@@ -655,14 +1096,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     color: BRAND_COLORS.indigo,
     backgroundColor: BRAND_COLORS.surface,
+    width: "100%",
   },
   switchRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+    minHeight: 44,
+    width: "100%",
   },
   switchLabel: {
     flex: 1,
+    flexShrink: 1,
     color: BRAND_COLORS.textPrimary,
   },
   buttonRow: {
