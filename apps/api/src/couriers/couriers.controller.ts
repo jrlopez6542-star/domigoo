@@ -12,7 +12,11 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { SessionGuard, type AuthenticatedRequest } from "../identity/session.guard.js";
 import { PrivacyRepository } from "../privacy/privacy.repository.js";
 import { readCourierProfile } from "./courier-profile.js";
-import { CourierRepository, type CourierProfile } from "./courier.repository.js";
+import {
+  CourierRepository,
+  type AssignmentPolicyView,
+  type CourierProfile,
+} from "./courier.repository.js";
 
 @ApiTags("domiciliarios")
 @Controller("v1/couriers")
@@ -35,6 +39,18 @@ export class CouriersController {
       throw new NotFoundException();
     }
     return profile;
+  }
+
+  @Get("assignment-policy")
+  @ApiOperation({
+    summary:
+      "ORDEN 049: parámetros de asignación de ofertas de la política operativa publicada (sin datos personales)",
+  })
+  async assignmentPolicy(@Req() request: AuthenticatedRequest): Promise<AssignmentPolicyView> {
+    if (request.auth?.userId === undefined) {
+      throw new NotFoundException();
+    }
+    return this.couriers.publishedAssignmentPolicy();
   }
 
   @Post()

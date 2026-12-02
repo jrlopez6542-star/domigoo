@@ -22,9 +22,46 @@ export type CourierProfile = {
   lastName: string;
 };
 
+/**
+ * ORDEN 049 (L4-C): parámetros de asignación de la política operativa PUBLICADA, tal como
+ * los usan `publish.repository.ts` y `geo/candidate-query.ts`. No es un algoritmo nuevo:
+ * solo expone, sin datos personales, los valores que ya gobiernan las ofertas.
+ */
+export type AssignmentPolicyView =
+  | { published: false }
+  | {
+      published: true;
+      offerRadiusMeters: number;
+      directOfferTtlSeconds: number;
+      openOfferTtlSeconds: number;
+      seekingTtlSeconds: number;
+      maxOffersPerWave: number;
+      locationFreshnessSeconds: number;
+    };
+
 @Injectable()
 export class CourierRepository {
   constructor(private readonly database: Database) {}
+
+  async publishedAssignmentPolicy(): Promise<AssignmentPolicyView> {
+    const result = await this.database.pool.query<{
+      offerRadiusMeters: number;
+      directOfferTtlSeconds: number;
+      openOfferTtlSeconds: number;
+      seekingTtlSeconds: number;
+      maxOffersPerWave: number;
+      locationFreshnessSeconds: number;
+    }>(
+      `SELECT "offerRadiusMeters", "directOfferTtlSeconds", "openOfferTtlSeconds",
+              "seekingTtlSeconds", "maxOffersPerWave", "locationFreshnessSeconds"
+       FROM operations_policies WHERE status = 'PUBLISHED' LIMIT 1`,
+    );
+    const row = result.rows[0];
+    if (row === undefined) {
+      return { published: false };
+    }
+    return { published: true, ...row };
+  }
 
   async findProfileByUserId(userId: string): Promise<CourierProfile | null> {
     const result = await this.database.pool.query<CourierProfile>(
