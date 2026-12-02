@@ -123,7 +123,7 @@ La base no puede expresarlos todos. Los módulos los comprueban y las pruebas de
 
 1. La sucursal del pedido pertenece al restaurante del pedido.
 2. Publicar exige restaurante `ACTIVE`, sucursal `ACTIVE` con `location`, establecimiento `ACTIVE`, suscripción `TRIAL` o `ACTIVE` con `periodEndsAt` en el futuro, y conteo de pedidos no terminales menor que `maxConcurrentOrders`.
-3. `deliveryFeeCop` del pedido publicado es igual a `tariff_quotes.deliveryFeeCop`.
+3. `deliveryFeeCop` del pedido publicado (valor acordado) es mayor o igual a `tariff_quotes.deliveryFeeCop` (tarifa mínima publicada, congelada al publicar). `orders.deliveryFeeSetById` y `orders.deliveryFeeSetAt` dejan constancia de quién y cuándo registró el valor acordado (ORDEN 040). Es solo un registro: DOMIGOO no cobra ni recauda el domicilio.
 4. Un domiciliario recibe ofertas solo si está `APPROVED`, su vehículo activo es motocicleta, los seis documentos están `ACCEPTED` y no vencidos, la disponibilidad está `AVAILABLE`, hay consentimiento de geolocalización vigente y la posición es más reciente que `locationFreshnessSeconds`.
 5. En V1 un domiciliario tiene como máximo un pedido no terminal.
 6. El monto de la comida no sale en las respuestas del domiciliario ni del tracking.
