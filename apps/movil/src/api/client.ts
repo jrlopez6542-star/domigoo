@@ -42,6 +42,37 @@ export type RegistrationLegalDocuments = {
   DOCUMENT_PROCESSING?: string;
 };
 
+export const MOBILE_WEB_BASE_URL = (
+  process.env["EXPO_PUBLIC_WEB_URL"] ?? "https://domigoo-web.vercel.app"
+).replace(/\/+$/, "");
+
+export type LegalDocumentLinkKey =
+  "terms" | "privacyAuthorization" | "privacyPolicy" | "courierTerms";
+
+export const MOBILE_LEGAL_DOCUMENT_PATHS: Readonly<Record<LegalDocumentLinkKey, string>> = {
+  terms: "/legal/terminos",
+  privacyAuthorization: "/legal/autorizacion",
+  privacyPolicy: "/privacidad",
+  courierTerms: "/legal/domiciliarios",
+};
+
+export function buildLegalDocumentUrl(
+  key: LegalDocumentLinkKey,
+  webBaseUrl: string = MOBILE_WEB_BASE_URL,
+): string {
+  return `${webBaseUrl.replace(/\/+$/, "")}${MOBILE_LEGAL_DOCUMENT_PATHS[key]}`;
+}
+
+export async function openLegalDocument(
+  key: LegalDocumentLinkKey,
+  openUrl: (url: string) => Promise<unknown>,
+  webBaseUrl: string = MOBILE_WEB_BASE_URL,
+): Promise<string> {
+  const url = buildLegalDocumentUrl(key, webBaseUrl);
+  await openUrl(url);
+  return url;
+}
+
 /**
  * ORDEN 044 / ORDEN 051: misma finalidad y texto de transmisión internacional que usa la web
  * (apps/web/src/lib/legal-consents.ts). Casilla separada, sin marcar por defecto y obligatoria.

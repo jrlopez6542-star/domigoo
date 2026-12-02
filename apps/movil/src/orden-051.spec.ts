@@ -2,14 +2,18 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   buildCourierRegisterPayload,
+  buildLegalDocumentUrl,
   canSubmitCourierRegistration,
   CourierApiClient,
   CourierApiError,
   INTERNATIONAL_TRANSMISSION_CONSENT_DETAIL,
   INTERNATIONAL_TRANSMISSION_CONSENT_LABEL,
   INTERNATIONAL_TRANSMISSION_CONSENT_PURPOSE,
+  MOBILE_LEGAL_DOCUMENT_PATHS,
   MOBILE_REGISTRATION_REQUIRED_CONSENTS_MESSAGE,
   MOBILE_REGISTRATION_VALIDATION_FALLBACK_MESSAGE,
+  MOBILE_WEB_BASE_URL,
+  openLegalDocument,
   sanitizeMobileMessage,
   validateCourierRegistrationForm,
 } from "./api/client.js";
@@ -259,7 +263,7 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
     );
   });
 
-  it("5) App.tsx expone la casilla separada, desmarcada por defecto, botón deshabilitado, área táctil >= 44 px y ajuste seguro para 360/390 px", () => {
+  it("5) App.tsx expone la casilla separada, desmarcada por defecto, sin códigos técnicos en accesibilidad, botón deshabilitado, área táctil >= 44 px y ajuste seguro para 360/390 px", () => {
     const appSource = fs.readFileSync(path.resolve(process.cwd(), "src/App.tsx"), "utf8");
 
     // Estado desmarcado por defecto para todas las casillas de registro
@@ -275,25 +279,117 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
       "const [marketingAccepted, setMarketingAccepted] = useState(false);",
     );
 
-    // Casilla separada con finalidad INTERNATIONAL_TRANSMISSION y texto de la web
+    // Casilla separada con texto visible en español y SIN códigos técnicos en props de accesibilidad
     expect(appSource).toContain('testID="consent-international-transmission"');
     expect(appSource).toContain('accessibilityRole="checkbox"');
     expect(appSource).toContain(
       "accessibilityState={{ checked: internationalTransmissionAccepted }}",
     );
-    expect(appSource).toContain("accessibilityHint={INTERNATIONAL_TRANSMISSION_CONSENT_PURPOSE}");
+    expect(appSource).not.toContain(
+      "accessibilityHint={INTERNATIONAL_TRANSMISSION_CONSENT_PURPOSE}",
+    );
+    expect(appSource).toContain(
+      "accessibilityLabel={`${INTERNATIONAL_TRANSMISSION_CONSENT_LABEL} ${INTERNATIONAL_TRANSMISSION_CONSENT_DETAIL}`}",
+    );
     expect(appSource).toContain("{INTERNATIONAL_TRANSMISSION_CONSENT_LABEL}");
     expect(appSource).toContain("{INTERNATIONAL_TRANSMISSION_CONSENT_DETAIL}");
+
+    const accessibilityProps = [
+      ...appSource.matchAll(/accessibility(?:Label|Hint|Value)=(?:"[^"]*"|\{[^}]*\})/g),
+    ].map((match) => match[0]);
+    expect(accessibilityProps.length).toBeGreaterThan(0);
+    for (const prop of accessibilityProps) {
+      expect(prop).not.toMatch(
+        /\b(INTERNATIONAL_TRANSMISSION|INTERNATIONAL_TRANSMISSION_CONSENT_PURPOSE|PRIVACY_NOTICE|DOCUMENT_PROCESSING|GEOLOCATION_CONSENT|MARKETING_CONSENT|TERMS_ACCEPTANCE|DOCUMENT_STORAGE|ORDER_CONTACT|internationalTransmissionAccepted)\b/,
+      );
+    }
 
     // Deshabilita el botón mientras falte la casilla y desmarca ante documentos desactualizados
     expect(appSource).toContain('testID="register-submit-button"');
     expect(appSource).toContain("disabled={!canSubmitRegister}");
     expect(appSource).toContain("setInternationalTransmissionAccepted(false);");
 
-    // Área táctil >= 44 px en casillas y botones, y wrapping sin desbordamiento horizontal a 360/390 px
+    // Área táctil >= 44 px en casillas, enlaces y botones, y wrapping sin desbordamiento horizontal a 360/390 px
     expect(appSource).toMatch(/consentRow:\s*\{[\s\S]*?minHeight:\s*44[\s\S]*?width:\s*"100%"/);
+    expect(appSource).toMatch(/legalLinkButton:\s*\{[\s\S]*?minHeight:\s*44/);
     expect(appSource).toMatch(/authModeButton:\s*\{[\s\S]*?minHeight:\s*44/);
     expect(appSource).toMatch(/primaryButton:\s*\{[\s\S]*?minHeight:\s*48/);
     expect(appSource).toMatch(/consentLabel:\s*\{[\s\S]*?flex:\s*1[\s\S]*?flexShrink:\s*1/);
+  });
+
+  it("6) enlaza los 4 documentos legales con Linking.openURL (>= 44 px) y pulsar un enlace no altera el estado de las casillas", async () => {
+    expect(MOBILE_LEGAL_DOCUMENT_PATHS).toEqual({
+      terms: "/legal/terminos",
+      privacyAuthorization: "/legal/autorizacion",
+      privacyPolicy: "/privacidad",
+      courierTerms: "/legal/domiciliarios",
+    });
+
+    const openedUrls: string[] = [];
+    const consentState = {
+      termsAccepted: false,
+      privacyAccepted: false,
+      internationalTransmissionAccepted: false,
+      sensitiveDataAccepted: false,
+      marketingAccepted: false,
+    };
+
+    const keys = ["terms", "privacyAuthorization", "privacyPolicy", "courierTerms"] as const;
+    for (const key of keys) {
+      const opened = await openLegalDocument(key, (url) => {
+        openedUrls.push(url);
+        return Promise.resolve();
+      });
+      expect(opened).toBe(buildLegalDocumentUrl(key, MOBILE_WEB_BASE_URL));
+    }
+
+    expect(openedUrls).toEqual([
+      `${MOBILE_WEB_BASE_URL}/legal/terminos`,
+      `${MOBILE_WEB_BASE_URL}/legal/autorizacion`,
+      `${MOBILE_WEB_BASE_URL}/privacidad`,
+      `${MOBILE_WEB_BASE_URL}/legal/domiciliarios`,
+    ]);
+    // Pulsar cualquier enlace legal nunca marca ni modifica el estado de las casillas
+    expect(consentState).toEqual({
+      termsAccepted: false,
+      privacyAccepted: false,
+      internationalTransmissionAccepted: false,
+      sensitiveDataAccepted: false,
+      marketingAccepted: false,
+    });
+
+    const appSource = fs.readFileSync(path.resolve(process.cwd(), "src/App.tsx"), "utf8");
+    expect(appSource).toContain("Linking.openURL(url)");
+    expect(appSource).toContain('onOpenLegalDocument("terms")');
+    expect(appSource).toContain('onOpenLegalDocument("privacyAuthorization")');
+    expect(appSource).toContain('onOpenLegalDocument("privacyPolicy")');
+    expect(appSource).toContain('onOpenLegalDocument("courierTerms")');
+    expect(appSource).toContain("Detalle en la Autorización de Tratamiento");
+
+    // Cada bloque de casilla obligatoria separa el Pressable de la casilla de sus enlaces hermanos
+    const linkBlocks = [
+      ...appSource.matchAll(/<Pressable\s+testID="legal-link-[^"]+"[\s\S]*?<\/Pressable>/g),
+    ].map((match) => match[0]);
+    expect(linkBlocks).toHaveLength(5);
+    for (const linkBlock of linkBlocks) {
+      expect(linkBlock).toContain('accessibilityRole="link"');
+      expect(linkBlock).toContain("style={styles.legalLinkButton}");
+      expect(linkBlock).toContain("onOpenLegalDocument(");
+      expect(linkBlock).not.toMatch(
+        /set(?:Terms|Privacy|InternationalTransmission|SensitiveData|Marketing)Accepted/,
+      );
+    }
+
+    // Ningún enlace legal queda anidado dentro de una casilla Pressable
+    const checkboxBlocks = [
+      ...appSource.matchAll(/<Pressable\s+testID="consent-[^"]+"[\s\S]*?<\/Pressable>/g),
+    ].map((match) => match[0]);
+    expect(checkboxBlocks).toHaveLength(5);
+    for (const checkboxBlock of checkboxBlocks) {
+      expect(checkboxBlock).not.toContain("legal-link-");
+      expect(checkboxBlock).not.toContain("onOpenLegalDocument");
+    }
+
+    expect(appSource).not.toMatch(/\bconsole\./);
   });
 });

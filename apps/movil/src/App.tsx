@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import {
   Button,
+  Linking,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -19,14 +20,15 @@ import {
   CourierApiError,
   INTERNATIONAL_TRANSMISSION_CONSENT_DETAIL,
   INTERNATIONAL_TRANSMISSION_CONSENT_LABEL,
-  INTERNATIONAL_TRANSMISSION_CONSENT_PURPOSE,
   MOBILE_GEO_ALREADY_REVOKED_MESSAGE,
   MOBILE_REGISTRATION_DOCS_LOAD_ERROR,
   MOBILE_REGISTRATION_VALIDATION_FALLBACK_MESSAGE,
+  openLegalDocument,
   OutdatedLegalDocumentsError,
   sanitizeMobileMessage,
   validateCourierRegistrationForm,
   type CurrentLegalDocument,
+  type LegalDocumentLinkKey,
 } from "./api/client.js";
 import {
   initialCourierState,
@@ -220,6 +222,14 @@ export default function App() {
       );
     } finally {
       setSubmittingAuth(false);
+    }
+  }
+
+  async function onOpenLegalDocument(key: LegalDocumentLinkKey) {
+    try {
+      await openLegalDocument(key, (url) => Linking.openURL(url));
+    } catch {
+      setFeedback("No pudimos abrir el documento legal en este momento. Intenta de nuevo.");
     }
   }
 
@@ -540,96 +550,165 @@ export default function App() {
                   </View>
                 ) : null}
 
-                <Pressable
-                  testID="consent-terms"
-                  style={styles.consentRow}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: termsAccepted }}
-                  onPress={() => {
-                    setTermsAccepted((prev) => !prev);
-                  }}
-                >
-                  <View
-                    style={[styles.checkboxBox, termsAccepted ? styles.checkboxBoxChecked : null]}
+                <View style={styles.consentBlock}>
+                  <Pressable
+                    testID="consent-terms"
+                    style={styles.consentRow}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel="Acepto los Términos y Condiciones de DOMIGOO. (Obligatorio)"
+                    accessibilityState={{ checked: termsAccepted }}
+                    onPress={() => {
+                      setTermsAccepted((prev) => !prev);
+                    }}
                   >
-                    {termsAccepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                    <View
+                      style={[styles.checkboxBox, termsAccepted ? styles.checkboxBoxChecked : null]}
+                    >
+                      {termsAccepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                    </View>
+                    <Text style={styles.consentLabel}>
+                      Acepto los Términos y Condiciones de DOMIGOO. (Obligatorio)
+                      {termsDoc ? ` Versión vigente: ${termsDoc.version}` : ""}
+                    </Text>
+                  </Pressable>
+                  <View style={styles.legalLinksRow}>
+                    <Pressable
+                      testID="legal-link-terms"
+                      style={styles.legalLinkButton}
+                      accessibilityRole="link"
+                      accessibilityLabel="Leer Términos y Condiciones"
+                      onPress={() => void onOpenLegalDocument("terms")}
+                    >
+                      <Text style={styles.legalLinkText}>Leer Términos y Condiciones</Text>
+                    </Pressable>
                   </View>
-                  <Text style={styles.consentLabel}>
-                    Acepto los Términos y Condiciones de DOMIGOO. (Obligatorio)
-                    {termsDoc ? ` Versión vigente: ${termsDoc.version}` : ""}
-                  </Text>
-                </Pressable>
+                </View>
 
-                <Pressable
-                  testID="consent-privacy"
-                  style={styles.consentRow}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: privacyAccepted }}
-                  onPress={() => {
-                    setPrivacyAccepted((prev) => !prev);
-                  }}
-                >
-                  <View
-                    style={[styles.checkboxBox, privacyAccepted ? styles.checkboxBoxChecked : null]}
+                <View style={styles.consentBlock}>
+                  <Pressable
+                    testID="consent-privacy"
+                    style={styles.consentRow}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel="Autorizo el Tratamiento de Datos Personales conforme a la Política de Privacidad. (Obligatorio)"
+                    accessibilityState={{ checked: privacyAccepted }}
+                    onPress={() => {
+                      setPrivacyAccepted((prev) => !prev);
+                    }}
                   >
-                    {privacyAccepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                    <View
+                      style={[
+                        styles.checkboxBox,
+                        privacyAccepted ? styles.checkboxBoxChecked : null,
+                      ]}
+                    >
+                      {privacyAccepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                    </View>
+                    <Text style={styles.consentLabel}>
+                      Autorizo el Tratamiento de Datos Personales conforme a la Política de
+                      Privacidad. (Obligatorio)
+                      {privacyDoc ? ` Versión vigente: ${privacyDoc.version}` : ""}
+                    </Text>
+                  </Pressable>
+                  <View style={styles.legalLinksRow}>
+                    <Pressable
+                      testID="legal-link-privacy-authorization"
+                      style={styles.legalLinkButton}
+                      accessibilityRole="link"
+                      accessibilityLabel="Leer Autorización de Tratamiento"
+                      onPress={() => void onOpenLegalDocument("privacyAuthorization")}
+                    >
+                      <Text style={styles.legalLinkText}>Leer Autorización de Tratamiento</Text>
+                    </Pressable>
+                    <Pressable
+                      testID="legal-link-privacy-policy"
+                      style={styles.legalLinkButton}
+                      accessibilityRole="link"
+                      accessibilityLabel="Leer Política de Privacidad"
+                      onPress={() => void onOpenLegalDocument("privacyPolicy")}
+                    >
+                      <Text style={styles.legalLinkText}>Leer Política de Privacidad</Text>
+                    </Pressable>
                   </View>
-                  <Text style={styles.consentLabel}>
-                    Autorizo el Tratamiento de Datos Personales conforme a la Política de
-                    Privacidad. (Obligatorio)
-                    {privacyDoc ? ` Versión vigente: ${privacyDoc.version}` : ""}
-                  </Text>
-                </Pressable>
+                </View>
 
-                <Pressable
-                  testID="consent-international-transmission"
-                  style={styles.consentRow}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: internationalTransmissionAccepted }}
-                  accessibilityHint={INTERNATIONAL_TRANSMISSION_CONSENT_PURPOSE}
-                  onPress={() => {
-                    setInternationalTransmissionAccepted((prev) => !prev);
-                  }}
-                >
-                  <View
-                    style={[
-                      styles.checkboxBox,
-                      internationalTransmissionAccepted ? styles.checkboxBoxChecked : null,
-                    ]}
+                <View style={styles.consentBlock}>
+                  <Pressable
+                    testID="consent-international-transmission"
+                    style={styles.consentRow}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={`${INTERNATIONAL_TRANSMISSION_CONSENT_LABEL} ${INTERNATIONAL_TRANSMISSION_CONSENT_DETAIL}`}
+                    accessibilityState={{ checked: internationalTransmissionAccepted }}
+                    onPress={() => {
+                      setInternationalTransmissionAccepted((prev) => !prev);
+                    }}
                   >
-                    {internationalTransmissionAccepted ? (
-                      <Text style={styles.checkboxMark}>✓</Text>
-                    ) : null}
+                    <View
+                      style={[
+                        styles.checkboxBox,
+                        internationalTransmissionAccepted ? styles.checkboxBoxChecked : null,
+                      ]}
+                    >
+                      {internationalTransmissionAccepted ? (
+                        <Text style={styles.checkboxMark}>✓</Text>
+                      ) : null}
+                    </View>
+                    <Text style={styles.consentLabel}>
+                      {INTERNATIONAL_TRANSMISSION_CONSENT_LABEL}{" "}
+                      {INTERNATIONAL_TRANSMISSION_CONSENT_DETAIL}
+                    </Text>
+                  </Pressable>
+                  <View style={styles.legalLinksRow}>
+                    <Pressable
+                      testID="legal-link-international-transmission"
+                      style={styles.legalLinkButton}
+                      accessibilityRole="link"
+                      accessibilityLabel="Detalle en la Autorización de Tratamiento"
+                      onPress={() => void onOpenLegalDocument("privacyAuthorization")}
+                    >
+                      <Text style={styles.legalLinkText}>
+                        Detalle en la Autorización de Tratamiento
+                      </Text>
+                    </Pressable>
                   </View>
-                  <Text style={styles.consentLabel}>
-                    {INTERNATIONAL_TRANSMISSION_CONSENT_LABEL}{" "}
-                    {INTERNATIONAL_TRANSMISSION_CONSENT_DETAIL}
-                  </Text>
-                </Pressable>
+                </View>
 
-                <Pressable
-                  testID="consent-sensitive-data"
-                  style={styles.consentRow}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: sensitiveDataAccepted }}
-                  onPress={() => {
-                    setSensitiveDataAccepted((prev) => !prev);
-                  }}
-                >
-                  <View
-                    style={[
-                      styles.checkboxBox,
-                      sensitiveDataAccepted ? styles.checkboxBoxChecked : null,
-                    ]}
+                <View style={styles.consentBlock}>
+                  <Pressable
+                    testID="consent-sensitive-data"
+                    style={styles.consentRow}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel="Autorizo el tratamiento de mis documentos de verificación para la verificación de domiciliarios según los Términos de Domiciliarios. (Obligatorio)"
+                    accessibilityState={{ checked: sensitiveDataAccepted }}
+                    onPress={() => {
+                      setSensitiveDataAccepted((prev) => !prev);
+                    }}
                   >
-                    {sensitiveDataAccepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                    <View
+                      style={[
+                        styles.checkboxBox,
+                        sensitiveDataAccepted ? styles.checkboxBoxChecked : null,
+                      ]}
+                    >
+                      {sensitiveDataAccepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                    </View>
+                    <Text style={styles.consentLabel}>
+                      Autorizo el tratamiento de mis documentos de verificación para la verificación
+                      de domiciliarios según los Términos de Domiciliarios. (Obligatorio)
+                      {sensitiveDoc ? ` Versión vigente: ${sensitiveDoc.version}` : ""}
+                    </Text>
+                  </Pressable>
+                  <View style={styles.legalLinksRow}>
+                    <Pressable
+                      testID="legal-link-courier-terms"
+                      style={styles.legalLinkButton}
+                      accessibilityRole="link"
+                      accessibilityLabel="Leer Términos de Domiciliarios"
+                      onPress={() => void onOpenLegalDocument("courierTerms")}
+                    >
+                      <Text style={styles.legalLinkText}>Leer Términos de Domiciliarios</Text>
+                    </Pressable>
                   </View>
-                  <Text style={styles.consentLabel}>
-                    Autorizo el tratamiento de mis documentos de verificación para la verificación
-                    de domiciliarios según los Términos de Domiciliarios. (Obligatorio)
-                    {sensitiveDoc ? ` Versión vigente: ${sensitiveDoc.version}` : ""}
-                  </Text>
-                </Pressable>
+                </View>
 
                 <Pressable
                   testID="consent-marketing"
@@ -1003,6 +1082,10 @@ const styles = StyleSheet.create({
     gap: 10,
     width: "100%",
   },
+  consentBlock: {
+    width: "100%",
+    gap: 2,
+  },
   consentRow: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -1010,6 +1093,27 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingVertical: 6,
     width: "100%",
+  },
+  legalLinksRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    paddingLeft: 34,
+    width: "100%",
+  },
+  legalLinkButton: {
+    minHeight: 44,
+    justifyContent: "center",
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    maxWidth: "100%",
+  },
+  legalLinkText: {
+    color: BRAND_COLORS.indigo,
+    fontSize: 13,
+    fontWeight: "700",
+    textDecorationLine: "underline",
+    flexShrink: 1,
   },
   checkboxBox: {
     width: 24,
