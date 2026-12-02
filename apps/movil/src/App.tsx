@@ -53,7 +53,6 @@ export default function App() {
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [internationalTransmissionAccepted, setInternationalTransmissionAccepted] = useState(false);
   const [sensitiveDataAccepted, setSensitiveDataAccepted] = useState(false);
-  const [marketingAccepted, setMarketingAccepted] = useState(false);
   const [legalDocs, setLegalDocs] = useState<CurrentLegalDocument[]>([]);
   const [loadingLegalDocs, setLoadingLegalDocs] = useState(false);
   const [legalDocsError, setLegalDocsError] = useState("");
@@ -70,7 +69,6 @@ export default function App() {
     setPrivacyAccepted(false);
     setInternationalTransmissionAccepted(false);
     setSensitiveDataAccepted(false);
-    setMarketingAccepted(false);
   }, []);
 
   const loadLegalDocuments = useCallback(async () => {
@@ -188,7 +186,6 @@ export default function App() {
           privacyAccepted,
           internationalTransmissionAccepted,
           sensitiveDataAccepted,
-          marketingAccepted,
           documents: registrationDocuments,
         },
       });
@@ -709,28 +706,6 @@ export default function App() {
                     </Pressable>
                   </View>
                 </View>
-
-                <Pressable
-                  testID="consent-marketing"
-                  style={styles.consentRow}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: marketingAccepted }}
-                  onPress={() => {
-                    setMarketingAccepted((prev) => !prev);
-                  }}
-                >
-                  <View
-                    style={[
-                      styles.checkboxBox,
-                      marketingAccepted ? styles.checkboxBoxChecked : null,
-                    ]}
-                  >
-                    {marketingAccepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
-                  </View>
-                  <Text style={styles.consentLabel}>
-                    Deseo recibir novedades y comunicaciones comerciales de DOMIGOO. (Opcional)
-                  </Text>
-                </Pressable>
 
                 {!internationalTransmissionAccepted ? (
                   <Text style={styles.helperText}>

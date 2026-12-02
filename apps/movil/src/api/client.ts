@@ -122,7 +122,6 @@ export type CourierRegistrationConsents = {
   /** ORDEN 044 / 051: casilla separada y obligatoria de transmisión internacional (EE. UU.). */
   internationalTransmissionAccepted: boolean;
   sensitiveDataAccepted: boolean;
-  marketingAccepted?: boolean;
   version?: string;
   documents?: RegistrationLegalDocuments;
 };
@@ -223,7 +222,7 @@ export function buildCourierRegisterPayload(input: CourierRegisterInput): {
   password: string;
   client: "MOBILE";
   role: "COURIER";
-  consents: CourierRegistrationConsents;
+  consents: CourierRegistrationConsents & { marketingAccepted: false };
 } {
   const trimmed = input.identifier.trim();
   const base = trimmed.includes("@")
@@ -238,9 +237,7 @@ export function buildCourierRegisterPayload(input: CourierRegisterInput): {
       privacyAccepted: input.consents.privacyAccepted,
       internationalTransmissionAccepted: input.consents.internationalTransmissionAccepted,
       sensitiveDataAccepted: input.consents.sensitiveDataAccepted,
-      ...(input.consents.marketingAccepted !== undefined
-        ? { marketingAccepted: input.consents.marketingAccepted }
-        : {}),
+      marketingAccepted: false,
       ...(input.consents.version !== undefined ? { version: input.consents.version } : {}),
       ...(input.consents.documents !== undefined ? { documents: input.consents.documents } : {}),
     },

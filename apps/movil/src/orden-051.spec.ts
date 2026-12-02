@@ -53,7 +53,6 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
         privacyAccepted: true,
         internationalTransmissionAccepted: false,
         sensitiveDataAccepted: true,
-        marketingAccepted: false,
         documents: {
           TERMS: TERMS_ID,
           PRIVACY_NOTICE: PRIVACY_ID,
@@ -62,6 +61,7 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
       },
     });
     expect(unacceptedPayload.consents.internationalTransmissionAccepted).toBe(false);
+    expect(unacceptedPayload.consents.marketingAccepted).toBe(false);
 
     let fetchCalls = 0;
     const client = new CourierApiClient("http://127.0.0.1:3001", () => {
@@ -83,7 +83,6 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
           privacyAccepted: true,
           internationalTransmissionAccepted: false,
           sensitiveDataAccepted: true,
-          marketingAccepted: false,
           documents: {
             TERMS: TERMS_ID,
             PRIVACY_NOTICE: PRIVACY_ID,
@@ -102,7 +101,7 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
     expect((caught as CourierApiError).message).not.toMatch(FORBIDDEN_TECHNICAL_OR_PII);
   });
 
-  it("2) con la casilla marcada, habilita el registro y envía internationalTransmissionAccepted=true con el contrato exacto de la API", async () => {
+  it("2) con la casilla marcada, habilita el registro y envía internationalTransmissionAccepted=true y marketingAccepted=false con el contrato exacto de la API", async () => {
     const validFormState = {
       identifier: "domi@ejemplo.com",
       password: "ClaveSegura2026",
@@ -136,7 +135,6 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
         privacyAccepted: true,
         internationalTransmissionAccepted: true,
         sensitiveDataAccepted: true,
-        marketingAccepted: false,
         documents: {
           TERMS: TERMS_ID,
           PRIVACY_NOTICE: PRIVACY_ID,
@@ -176,6 +174,10 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
       },
     });
     expect(typeof parsedBody.consents?.["internationalTransmissionAccepted"]).toBe("boolean");
+    expect(parsedBody.consents?.["marketingAccepted"]).toBe(false);
+    expect(
+      "MARKETING_CONSENT" in (parsedBody.consents?.["documents"] as Record<string, unknown>),
+    ).toBe(false);
   });
 
   it("3) maneja HTTP 422 de la API con mensaje claro en español y sin filtrar PII ni códigos técnicos", async () => {
@@ -266,7 +268,7 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
   it("5) App.tsx expone la casilla separada, desmarcada por defecto, sin códigos técnicos en accesibilidad, botón deshabilitado, área táctil >= 44 px y ajuste seguro para 360/390 px", () => {
     const appSource = fs.readFileSync(path.resolve(process.cwd(), "src/App.tsx"), "utf8");
 
-    // Estado desmarcado por defecto para todas las casillas de registro
+    // Estado desmarcado por defecto para todas las casillas obligatorias de registro
     expect(appSource).toContain("const [termsAccepted, setTermsAccepted] = useState(false);");
     expect(appSource).toContain("const [privacyAccepted, setPrivacyAccepted] = useState(false);");
     expect(appSource).toContain(
@@ -275,9 +277,10 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
     expect(appSource).toContain(
       "const [sensitiveDataAccepted, setSensitiveDataAccepted] = useState(false);",
     );
-    expect(appSource).toContain(
-      "const [marketingAccepted, setMarketingAccepted] = useState(false);",
-    );
+    // ORDEN 051c (coherencia con ORDEN 052 / t289): sin casilla ni texto de comunicaciones comerciales
+    expect(appSource).not.toContain('testID="consent-marketing"');
+    expect(appSource).not.toContain("marketingAccepted");
+    expect(appSource).not.toMatch(/comunicaciones comerciales/i);
 
     // Casilla separada con texto visible en español y SIN códigos técnicos en props de accesibilidad
     expect(appSource).toContain('testID="consent-international-transmission"');
@@ -331,7 +334,6 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
       privacyAccepted: false,
       internationalTransmissionAccepted: false,
       sensitiveDataAccepted: false,
-      marketingAccepted: false,
     };
 
     const keys = ["terms", "privacyAuthorization", "privacyPolicy", "courierTerms"] as const;
@@ -355,7 +357,6 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
       privacyAccepted: false,
       internationalTransmissionAccepted: false,
       sensitiveDataAccepted: false,
-      marketingAccepted: false,
     });
 
     const appSource = fs.readFileSync(path.resolve(process.cwd(), "src/App.tsx"), "utf8");
@@ -376,15 +377,15 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
       expect(linkBlock).toContain("style={styles.legalLinkButton}");
       expect(linkBlock).toContain("onOpenLegalDocument(");
       expect(linkBlock).not.toMatch(
-        /set(?:Terms|Privacy|InternationalTransmission|SensitiveData|Marketing)Accepted/,
+        /set(?:Terms|Privacy|InternationalTransmission|SensitiveData)Accepted/,
       );
     }
 
-    // Ningún enlace legal queda anidado dentro de una casilla Pressable
+    // Ningún enlace legal queda anidado dentro de una casilla Pressable (4 casillas obligatorias)
     const checkboxBlocks = [
       ...appSource.matchAll(/<Pressable\s+testID="consent-[^"]+"[\s\S]*?<\/Pressable>/g),
     ].map((match) => match[0]);
-    expect(checkboxBlocks).toHaveLength(5);
+    expect(checkboxBlocks).toHaveLength(4);
     for (const checkboxBlock of checkboxBlocks) {
       expect(checkboxBlock).not.toContain("legal-link-");
       expect(checkboxBlock).not.toContain("onOpenLegalDocument");

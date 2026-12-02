@@ -79,6 +79,7 @@ describe("ORDEN 025 - D19 parte 3 Móvil: consents.documents, 422 desactualizada
         privacyAccepted: true,
         internationalTransmissionAccepted: true,
         sensitiveDataAccepted: true,
+        marketingAccepted: false,
         documents: {
           TERMS: TERMS_V2,
           PRIVACY_NOTICE: PRIV_V2,
