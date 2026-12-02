@@ -241,7 +241,7 @@ test.describe("ORDEN 045 + 041: avisos en el seguimiento público", () => {
         if (published) {
           await expect(page.getByTestId("tracking-privacy-link")).toHaveAttribute(
             "href",
-            "/legal/privacidad",
+            "/privacidad",
           );
         } else {
           await expect(page.getByTestId("tracking-privacy-link")).toHaveCount(0);

@@ -14,7 +14,7 @@
 // - LEGAL_CONTACT_PHONE: teléfono o WhatsApp de contacto en formato E.164 (+57...).
 
 export const SIC_URL = "https://www.sic.gov.co";
-export const PRIVACY_NOTICE_ROUTE = "/legal/privacidad";
+export const PRIVACY_NOTICE_ROUTE = "/privacidad";
 
 export type ProviderIdentity = {
   readonly responsibleName: string | null;
