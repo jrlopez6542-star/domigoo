@@ -155,6 +155,35 @@ export function formatBogotaDateTime(iso: string): string {
   });
 }
 
+/**
+ * Formatea una fecha ISO en hora de Colombia como `dd/mm a las hh:mm` (24 horas).
+ * Devuelve `null` si la fecha es inválida.
+ */
+export function formatBogotaDayMonthTime(iso: string): string | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  const parts = new Intl.DateTimeFormat("es-CO", {
+    timeZone: "America/Bogota",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const byType = new Map(parts.map((part) => [part.type, part.value]));
+  const day = byType.get("day");
+  const month = byType.get("month");
+  const rawHour = byType.get("hour");
+  const minute = byType.get("minute");
+  if (!day || !month || !rawHour || !minute) {
+    return null;
+  }
+  const hour = rawHour === "24" ? "00" : rawHour.padStart(2, "0");
+  return `${day.padStart(2, "0")}/${month.padStart(2, "0")} a las ${hour}:${minute.padStart(2, "0")}`;
+}
+
 export const WEEKDAY_OPTIONS: ReadonlyArray<{ weekday: number; label: string }> = [
   { weekday: 1, label: "Lunes" },
   { weekday: 2, label: "Martes" },

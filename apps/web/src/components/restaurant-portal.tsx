@@ -58,6 +58,18 @@ import {
 } from "@/lib/public-directory";
 import { BranchPublicPhoneView } from "@/lib/public-directory-views";
 import {
+  buildOrderStatusMap,
+  createRestaurantOrderPoller,
+  detectOrderStatusChanges,
+  formatTrackingExpiration,
+  formatUpdatedAgoLabel,
+  hasNonTerminalRestaurantOrder,
+  RESTAURANT_POLL_ERROR_MESSAGE,
+  TRACKING_REVOKE_CONFIRM_MESSAGE,
+  TRACKING_REVOKE_SUCCESS_MESSAGE,
+  type RestaurantOrderPoller,
+} from "@/lib/restaurant-orders-polling";
+import {
   CUSTOMER_DATA_DECLARATION_LABEL,
   CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE,
   withCustomerDataDeclaration,
@@ -224,12 +236,19 @@ type RestaurantContextValue = {
   myOrders: RestaurantOrderSummary[];
   loadingOrders: boolean;
   loadMyOrders: () => Promise<void>;
+  lastOrdersUpdatedAt: number | null;
+  pollingHasError: boolean;
+  changedOrderIds: ReadonlySet<string>;
+  orderStatusAnnouncement: string;
   orderView: OrderView | null;
   events: OrderEvent[];
+  trackingOrderId: string;
   trackingUrl: string;
+  trackingExpiresAt: string | null;
   trackingWhatsAppUrl: string;
   handleRefreshOrder: (targetOrderId?: string) => Promise<void>;
   handleCreateTrackingLink: (targetOrderId?: string) => Promise<void>;
+  handleRevokeTrackingLink: (targetOrderId?: string) => Promise<boolean>;
   confirmCancelOrderId: string | null;
   setConfirmCancelOrderId: (v: string | null) => void;
   cancelReason: string;
@@ -364,14 +383,35 @@ export function RestaurantPortalShell({
   // Recorrido
   const [myOrders, setMyOrders] = useState<RestaurantOrderSummary[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [lastOrdersUpdatedAt, setLastOrdersUpdatedAt] = useState<number | null>(null);
+  const [pollingHasError, setPollingHasError] = useState(false);
+  const [changedOrderIds, setChangedOrderIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [orderStatusAnnouncement, setOrderStatusAnnouncement] = useState("");
   const [orderView, setOrderView] = useState<OrderView | null>(null);
   const [events, setEvents] = useState<OrderEvent[]>([]);
+  const [trackingOrderId, setTrackingOrderId] = useState<string>("");
   const [trackingUrl, setTrackingUrl] = useState<string>("");
+  const [trackingExpiresAt, setTrackingExpiresAt] = useState<string | null>(null);
   const [trackingSharePhone, setTrackingSharePhone] = useState<string | null>(null);
   const [trackingShareBusinessName, setTrackingShareBusinessName] = useState<string | null>(null);
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState<string>("");
   const [cancelError, setCancelError] = useState<string>("");
+
+  const myOrdersRef = useRef<RestaurantOrderSummary[]>([]);
+  const orderViewRef = useRef<OrderView | null>(null);
+  const previousOrderStatusesRef = useRef<Map<string, string> | null>(null);
+  const ordersRequestInFlightRef = useRef(false);
+  const pollerRef = useRef<RestaurantOrderPoller | null>(null);
+
+  useEffect(() => {
+    myOrdersRef.current = myOrders;
+    pollerRef.current?.sync();
+  }, [myOrders]);
+
+  useEffect(() => {
+    orderViewRef.current = orderView;
+  }, [orderView]);
 
   useEffect(() => {
     let active = true;
@@ -435,18 +475,71 @@ export function RestaurantPortalShell({
     }
   }, []);
 
+  const refreshOrdersInternal = useCallback(
+    async (options?: { background?: boolean; throwOnError?: boolean }) => {
+      if (ordersRequestInFlightRef.current) {
+        return;
+      }
+      const isBackground = options?.background === true;
+      ordersRequestInFlightRef.current = true;
+      if (!isBackground) {
+        setLoadingOrders(true);
+      }
+      try {
+        const data = await callProxy<{ orders?: RestaurantOrderSummary[] }>("orders/mine", "GET");
+        const list = Array.isArray(data.orders) ? data.orders : [];
+        if (previousOrderStatusesRef.current !== null) {
+          const changes = detectOrderStatusChanges(previousOrderStatusesRef.current, list);
+          if (changes.length > 0) {
+            setChangedOrderIds(new Set(changes.map((change) => change.id)));
+            setOrderStatusAnnouncement(changes.map((change) => change.announcement).join(". "));
+          }
+        }
+        previousOrderStatusesRef.current = buildOrderStatusMap(list);
+        myOrdersRef.current = list;
+        setMyOrders(list);
+        setLastOrdersUpdatedAt(Date.now());
+        setPollingHasError(false);
+
+        const openDetail = orderViewRef.current;
+        if (openDetail?.id) {
+          try {
+            const [view, evs] = await Promise.all([
+              callProxy<OrderView>(`orders/${encodeURIComponent(openDetail.id)}`, "GET"),
+              callProxy<{ events?: OrderEvent[] }>(
+                `orders/${encodeURIComponent(openDetail.id)}/events`,
+                "GET",
+              ),
+            ]);
+            if (orderViewRef.current?.id === openDetail.id) {
+              setOrderView(view);
+              if (Array.isArray(evs.events)) {
+                setEvents(evs.events);
+              }
+            }
+          } catch {
+            // Si falla el detalle en un refresco silencioso, conservamos la vista actual.
+          }
+        }
+      } catch (err) {
+        if (options?.throwOnError) {
+          throw err;
+        }
+        // Mantiene el estado actual si aún no hay membresía o falla la consulta manual.
+      } finally {
+        ordersRequestInFlightRef.current = false;
+        if (!isBackground) {
+          setLoadingOrders(false);
+        }
+        pollerRef.current?.sync();
+      }
+    },
+    [],
+  );
+
   const loadMyOrders = useCallback(async () => {
-    setLoadingOrders(true);
-    try {
-      const data = await callProxy<{ orders?: RestaurantOrderSummary[] }>("orders/mine", "GET");
-      const list = Array.isArray(data.orders) ? data.orders : [];
-      setMyOrders(list);
-    } catch {
-      // Mantiene el estado actual si aún no hay membresía o falla la consulta.
-    } finally {
-      setLoadingOrders(false);
-    }
-  }, []);
+    await refreshOrdersInternal({ background: false, throwOnError: false });
+  }, [refreshOrdersInternal]);
 
   useEffect(() => {
     function handlePasswordChangeRequired() {
@@ -465,21 +558,67 @@ export function RestaurantPortalShell({
     }
   }, [sessionUser, loadMyBranches, loadMyOrders]);
 
+  useEffect(() => {
+    if (!sessionUser || sessionUser.mustChangePassword) {
+      pollerRef.current?.stop();
+      pollerRef.current = null;
+      return;
+    }
+    const poller = createRestaurantOrderPoller({
+      runRefresh: () => refreshOrdersInternal({ background: true, throwOnError: true }),
+      shouldPoll: () => hasNonTerminalRestaurantOrder(myOrdersRef.current),
+      isVisible: () => typeof document === "undefined" || document.visibilityState === "visible",
+      subscribeVisibility: (listener) => {
+        if (typeof document === "undefined") {
+          return () => {};
+        }
+        document.addEventListener("visibilitychange", listener);
+        return () => {
+          document.removeEventListener("visibilitychange", listener);
+        };
+      },
+      onErrorStateChange: (hasError) => {
+        setPollingHasError(hasError);
+      },
+    });
+    pollerRef.current = poller;
+    poller.sync();
+    return () => {
+      poller.stop();
+      if (pollerRef.current === poller) {
+        pollerRef.current = null;
+      }
+    };
+  }, [sessionUser, refreshOrdersInternal]);
+
   const handleAuthenticated = useCallback((user: SessionUser) => {
     setStoredActiveRole("RESTAURANT");
     setSessionUser(user);
   }, []);
 
   const handleLoggedOut = useCallback(() => {
+    pollerRef.current?.stop();
+    pollerRef.current = null;
+    previousOrderStatusesRef.current = null;
+    myOrdersRef.current = [];
+    orderViewRef.current = null;
     clearStoredActiveRole();
     setSessionUser(null);
     setBranches([]);
     setBranchId("");
     setRestaurantId("");
     setMyOrders([]);
+    setLastOrdersUpdatedAt(null);
+    setPollingHasError(false);
+    setChangedOrderIds(new Set());
+    setOrderStatusAnnouncement("");
     setOrderView(null);
     setEvents([]);
+    setTrackingOrderId("");
     setTrackingUrl("");
+    setTrackingExpiresAt(null);
+    setTrackingSharePhone(null);
+    setTrackingShareBusinessName(null);
     setGeoConsentId(null);
     setGeoConsentChecked(false);
     setShowGeoConsent(false);
@@ -919,7 +1058,7 @@ export function RestaurantPortalShell({
     if (!id) return;
     setOrderId(id);
     await runAction("tracking", async () => {
-      const res = await callProxy<{ token: string }>(
+      const res = await callProxy<{ token: string; expiresAt?: string }>(
         `orders/${encodeURIComponent(id)}/tracking-link`,
         "POST",
         {},
@@ -949,7 +1088,9 @@ export function RestaurantPortalShell({
         restaurantName: matchedBranch?.restaurantName,
         branchName: orderItem?.branchName ?? matchedBranch?.name,
       });
+      setTrackingOrderId(id);
       setTrackingUrl(absoluteUrl);
+      setTrackingExpiresAt(typeof res.expiresAt === "string" ? res.expiresAt : null);
       setTrackingSharePhone(resolvedPhone);
       setTrackingShareBusinessName(businessName);
       setStatusMessage("Enlace público de seguimiento generado.");
@@ -984,6 +1125,37 @@ export function RestaurantPortalShell({
         throw err;
       }
     });
+  }
+
+  async function handleRevokeTrackingLink(targetOrderId?: string): Promise<boolean> {
+    const id = targetOrderId || trackingOrderId || orderId;
+    if (!id) return false;
+    setErrorMessage("");
+    setStatusMessage("");
+    setBusyAction("revoke-tracking");
+    try {
+      await callProxy<{ revoked?: boolean }>(
+        `orders/${encodeURIComponent(id)}/tracking-link/revoke`,
+        "POST",
+        {},
+      );
+      setTrackingOrderId("");
+      setTrackingUrl("");
+      setTrackingExpiresAt(null);
+      setTrackingSharePhone(null);
+      setTrackingShareBusinessName(null);
+      setStatusMessage(TRACKING_REVOKE_SUCCESS_MESSAGE);
+      return true;
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "No pudimos revocar el enlace en este momento. Intenta de nuevo.",
+      );
+      return false;
+    } finally {
+      setBusyAction(null);
+    }
   }
 
   if (checkingSession) {
@@ -1142,9 +1314,15 @@ export function RestaurantPortalShell({
         myOrders,
         loadingOrders,
         loadMyOrders,
+        lastOrdersUpdatedAt,
+        pollingHasError,
+        changedOrderIds,
+        orderStatusAnnouncement,
         orderView,
         events,
+        trackingOrderId,
         trackingUrl,
+        trackingExpiresAt,
         trackingWhatsAppUrl: trackingUrl
           ? buildTrackingWhatsAppUrl({
               trackingUrl,
@@ -1154,6 +1332,7 @@ export function RestaurantPortalShell({
           : "",
         handleRefreshOrder,
         handleCreateTrackingLink,
+        handleRevokeTrackingLink,
         confirmCancelOrderId,
         setConfirmCancelOrderId,
         cancelReason,
@@ -2432,12 +2611,19 @@ export function RestaurantPedidosScreen() {
     myOrders,
     loadingOrders,
     loadMyOrders,
+    lastOrdersUpdatedAt,
+    pollingHasError,
+    changedOrderIds,
+    orderStatusAnnouncement,
     orderView,
     events,
+    trackingOrderId,
     trackingUrl,
+    trackingExpiresAt,
     trackingWhatsAppUrl,
     handleRefreshOrder,
     handleCreateTrackingLink,
+    handleRevokeTrackingLink,
     confirmCancelOrderId,
     setConfirmCancelOrderId,
     cancelReason,
@@ -2449,10 +2635,29 @@ export function RestaurantPedidosScreen() {
 
   const trackingLinkRef = useRef<HTMLAnchorElement | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string>("");
+  const [confirmRevokeTracking, setConfirmRevokeTracking] = useState<boolean>(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
     setCopyFeedback("");
+    setConfirmRevokeTracking(false);
   }, [trackingUrl]);
+
+  useEffect(() => {
+    if (lastOrdersUpdatedAt === null && trackingExpiresAt === null) {
+      return;
+    }
+    setNowMs(Date.now());
+    const interval = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => {
+      clearInterval(interval);
+    };
+  }, [lastOrdersUpdatedAt, trackingExpiresAt]);
+
+  const updatedAgoLabel = formatUpdatedAgoLabel(lastOrdersUpdatedAt, nowMs);
+  const trackingExpiration = formatTrackingExpiration(trackingExpiresAt, nowMs);
 
   async function handleCopyTrackingUrl() {
     if (!trackingUrl) return;
@@ -2487,6 +2692,25 @@ export function RestaurantPedidosScreen() {
 
   return (
     <div className="dg-stack" data-testid="restaurante-pedidos-screen">
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="orders-status-live-region"
+        style={{
+          position: "absolute",
+          width: "1px",
+          height: "1px",
+          padding: 0,
+          margin: "-1px",
+          overflow: "hidden",
+          clip: "rect(0, 0, 0, 0)",
+          whiteSpace: "nowrap",
+          border: 0,
+        }}
+      >
+        {orderStatusAnnouncement}
+      </div>
+
       <section className="dg-card" aria-labelledby="restaurant-tracking-title">
         <div
           style={{
@@ -2494,16 +2718,28 @@ export function RestaurantPedidosScreen() {
             justifyContent: "space-between",
             alignItems: "center",
             gap: "12px",
-            marginBottom: "12px",
+            marginBottom: "10px",
             flexWrap: "wrap",
           }}
         >
-          <h1 id="restaurant-tracking-title" style={{ margin: 0 }}>
-            Pedidos activos y seguimiento
-          </h1>
+          <div style={{ display: "grid", gap: "4px", minWidth: 0 }}>
+            <h1 id="restaurant-tracking-title" style={{ margin: 0 }}>
+              Pedidos activos y seguimiento
+            </h1>
+            {updatedAgoLabel ? (
+              <span
+                className="dg-muted"
+                data-testid="orders-updated-ago"
+                style={{ fontSize: "0.875rem" }}
+              >
+                {updatedAgoLabel}
+              </span>
+            ) : null}
+          </div>
           <button
             type="button"
             className="dg-btn dg-btn--secondary"
+            style={{ minHeight: "44px", minWidth: "44px" }}
             disabled={!sessionUser || loadingOrders}
             onClick={() => {
               void loadMyOrders();
@@ -2512,6 +2748,24 @@ export function RestaurantPedidosScreen() {
             {loadingOrders ? "Actualizando..." : "Actualizar pedidos"}
           </button>
         </div>
+
+        {pollingHasError ? (
+          <p
+            aria-live="polite"
+            data-testid="orders-polling-error"
+            className="dg-muted"
+            style={{
+              margin: "0 0 12px",
+              fontSize: "0.875rem",
+              padding: "8px 10px",
+              borderRadius: "var(--dg-radius-sm)",
+              border: "1px solid var(--dg-border)",
+              background: "var(--dg-surface-muted)",
+            }}
+          >
+            {RESTAURANT_POLL_ERROR_MESSAGE}
+          </p>
+        ) : null}
 
         {myOrders.length === 0 ? (
           <p className="dg-muted" style={{ marginBottom: "12px" }}>
@@ -2527,6 +2781,7 @@ export function RestaurantPedidosScreen() {
           >
             {myOrders.map((item) => {
               const isSelected = item.id === orderId;
+              const hasNewStatus = changedOrderIds.has(item.id);
               const isCancellable = RESTAURANT_CANCELLABLE_STATUSES.has(item.status);
               const isConfirmingCancel = confirmCancelOrderId === item.id;
               return (
@@ -2537,7 +2792,12 @@ export function RestaurantPedidosScreen() {
                   style={{
                     margin: 0,
                     padding: "14px",
-                    borderColor: isSelected ? "var(--dg-accent, #0f766e)" : undefined,
+                    borderColor: hasNewStatus
+                      ? "var(--domigoo-turquoise, #0f766e)"
+                      : isSelected
+                        ? "var(--dg-accent, #0f766e)"
+                        : undefined,
+                    boxShadow: hasNewStatus ? "0 0 0 2px rgba(121, 213, 208, 0.35)" : undefined,
                   }}
                 >
                   <div
@@ -2553,7 +2813,24 @@ export function RestaurantPedidosScreen() {
                     <strong>
                       Pedido #{item.referenceCode} · {item.branchName}
                     </strong>
-                    <span className="dg-pill">{orderStatusLabel(item.status)}</span>
+                    <div
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      {hasNewStatus ? (
+                        <span
+                          className="dg-badge"
+                          data-testid={`order-new-status-badge-${item.id}`}
+                        >
+                          Nuevo estado
+                        </span>
+                      ) : null}
+                      <span className="dg-pill">{orderStatusLabel(item.status)}</span>
+                    </div>
                   </div>
                   <p className="dg-muted" style={{ margin: "0 0 8px" }}>
                     {item.customerName ? `Cliente: ${item.customerName} · ` : ""}
@@ -2718,6 +2995,15 @@ export function RestaurantPedidosScreen() {
                 {trackingUrl}
               </a>
             </p>
+            {trackingExpiration ? (
+              <p
+                data-testid="tracking-expiration-label"
+                className={trackingExpiration.expired ? "dg-alert dg-alert--info" : "dg-muted"}
+                style={{ margin: 0, fontSize: "0.9rem" }}
+              >
+                {trackingExpiration.label}
+              </p>
+            ) : null}
             <div className="dg-btn-row">
               <button
                 type="button"
@@ -2740,7 +3026,80 @@ export function RestaurantPedidosScreen() {
               >
                 Enviar por WhatsApp
               </a>
+              {trackingExpiration?.expired ? (
+                <button
+                  type="button"
+                  data-testid="regenerate-tracking-link-btn"
+                  className="dg-btn"
+                  style={{ minHeight: "44px", minWidth: "44px" }}
+                  disabled={!sessionUser || busyAction === "tracking"}
+                  onClick={() => {
+                    void handleCreateTrackingLink(trackingOrderId || orderId);
+                  }}
+                >
+                  {busyAction === "tracking" ? "Generando..." : "Generar enlace nuevo"}
+                </button>
+              ) : null}
+              {!confirmRevokeTracking ? (
+                <button
+                  type="button"
+                  data-testid="revoke-tracking-link-btn"
+                  className="dg-btn dg-btn--danger"
+                  style={{ minHeight: "44px", minWidth: "44px" }}
+                  disabled={!sessionUser || busyAction === "revoke-tracking"}
+                  onClick={() => {
+                    setConfirmRevokeTracking(true);
+                  }}
+                >
+                  Revocar enlace
+                </button>
+              ) : null}
             </div>
+            {confirmRevokeTracking ? (
+              <div
+                data-testid="revoke-tracking-confirm"
+                style={{
+                  padding: "10px 12px",
+                  border: "1px solid rgba(185, 28, 28, 0.35)",
+                  borderRadius: "var(--dg-radius-sm)",
+                  display: "grid",
+                  gap: "8px",
+                  minWidth: 0,
+                }}
+              >
+                <p style={{ margin: 0, fontWeight: 600 }}>{TRACKING_REVOKE_CONFIRM_MESSAGE}</p>
+                <div className="dg-btn-row">
+                  <button
+                    type="button"
+                    data-testid="confirm-revoke-tracking-btn"
+                    className="dg-btn dg-btn--danger"
+                    style={{ minHeight: "44px", minWidth: "44px" }}
+                    disabled={!sessionUser || busyAction === "revoke-tracking"}
+                    onClick={() => {
+                      void handleRevokeTrackingLink(trackingOrderId || orderId).then((ok) => {
+                        if (ok) {
+                          setConfirmRevokeTracking(false);
+                        }
+                      });
+                    }}
+                  >
+                    {busyAction === "revoke-tracking" ? "Revocando..." : "Confirmar revocación"}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="cancel-revoke-tracking-btn"
+                    className="dg-btn dg-btn--secondary"
+                    style={{ minHeight: "44px", minWidth: "44px" }}
+                    disabled={busyAction === "revoke-tracking"}
+                    onClick={() => {
+                      setConfirmRevokeTracking(false);
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ) : null}
             {copyFeedback ? (
               <p
                 role="status"
