@@ -1165,6 +1165,39 @@ button,
   flex-shrink: 0;
 }
 
+/* Móvil estrecho (360-520 px): el título y la sesión se muestran completos, sin puntos suspensivos */
+@media (max-width: 520px) {
+  .dg-role-topbar-title {
+    flex-wrap: wrap;
+    flex: 1 1 100%;
+  }
+
+  .dg-role-topbar-heading {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    min-width: 0;
+    flex: 1 1 140px;
+  }
+
+  .dg-role-topbar-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .dg-role-session-pill {
+    flex: 1 1 150px;
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    border-radius: 14px;
+  }
+}
+
 @media (min-width: 768px) {
   .dg-role-topbar {
     padding: 14px 18px;
