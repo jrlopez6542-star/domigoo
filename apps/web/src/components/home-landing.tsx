@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Gift, MapPin, ShoppingBag, Store, Users, UtensilsCrossed } from "lucide-react";
 import { extractTrackingToken } from "@/lib/api-client";
 import { PUBLIC_RESTAURANT_DIRECTORY_PATH } from "@/lib/client-public-paths";
@@ -39,6 +39,24 @@ export function HomeLanding({ appName }: { appName: string }) {
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [trackingInput, setTrackingInput] = useState("");
   const [trackingError, setTrackingError] = useState("");
+  const [focusTracking, setFocusTracking] = useState(false);
+  const trackingInputRef = useRef<HTMLInputElement>(null);
+
+  // Pie «Seguimiento»: abre el mismo formulario público de la tarjeta «Seguir pedido» (sin sesión)
+  // y lleva el foco al campo del código, en lugar de enviar al visitante al acceso de /cliente/seguir.
+  useEffect(() => {
+    if (focusTracking && trackingOpen) {
+      trackingInputRef.current?.scrollIntoView({ block: "center" });
+      trackingInputRef.current?.focus();
+      setFocusTracking(false);
+    }
+  }, [focusTracking, trackingOpen]);
+
+  function openTrackingFromFooter() {
+    setTrackingOpen(true);
+    setTrackingError("");
+    setFocusTracking(true);
+  }
 
   function handleTrackingSubmit(e: FormEvent) {
     e.preventDefault();
@@ -142,12 +160,14 @@ export function HomeLanding({ appName }: { appName: string }) {
         {trackingOpen ? (
           <form
             className="dg-home-tracking-drawer dg-stack"
+            id="home-tracking-form"
             onSubmit={handleTrackingSubmit}
             data-testid="home-tracking-form"
           >
             <label className="dg-field">
               Código o enlace de seguimiento
               <input
+                ref={trackingInputRef}
                 className="dg-input"
                 type="text"
                 value={trackingInput}
@@ -195,26 +215,53 @@ export function HomeLanding({ appName }: { appName: string }) {
 
         <div className="dg-ecosystem-strip" aria-label="Ecosistema DOMIGOO">
           <div className="dg-ecosystem-grid">
-            <Link href="/restaurante" className="dg-ecosystem-item">
+            {/* Pie: los enlaces públicos no piden sesión; los que llevan a un acceso lo dicen («Ingresar»). */}
+            <Link
+              href={PUBLIC_RESTAURANT_DIRECTORY_PATH}
+              className="dg-ecosystem-item"
+              data-testid="home-eco-restaurantes"
+            >
               <Store size={20} strokeWidth={1.9} aria-hidden="true" />
               <span>Restaurantes</span>
             </Link>
-            <Link href="/cliente" className="dg-ecosystem-item">
+            <Link
+              href="/cliente"
+              className="dg-ecosystem-item"
+              data-testid="home-eco-clientes"
+              aria-label="Clientes: ingresar"
+            >
               <Users size={20} strokeWidth={1.9} aria-hidden="true" />
               <span>Clientes</span>
+              <span className="dg-ecosystem-soon">Ingresar</span>
             </Link>
-            <Link href="/domiciliario" className="dg-ecosystem-item">
+            <Link
+              href="/domiciliario"
+              className="dg-ecosystem-item"
+              data-testid="home-eco-domiciliarios"
+              aria-label="Domiciliarios: ingresar"
+            >
               <MotoIcon size={20} strokeWidth={1.9} />
               <span>Domiciliarios</span>
+              <span className="dg-ecosystem-soon">Ingresar</span>
             </Link>
-            <Link href="/cliente" className="dg-ecosystem-item">
+            <Link
+              href={PUBLIC_RESTAURANT_DIRECTORY_PATH}
+              className="dg-ecosystem-item"
+              data-testid="home-eco-pedidos"
+            >
               <ShoppingBag size={20} strokeWidth={1.9} aria-hidden="true" />
               <span>Pedidos</span>
             </Link>
-            <Link href="/cliente/seguir" className="dg-ecosystem-item">
+            <button
+              type="button"
+              className="dg-ecosystem-item"
+              data-testid="home-eco-seguimiento"
+              aria-controls="home-tracking-form"
+              onClick={openTrackingFromFooter}
+            >
               <MapPin size={20} strokeWidth={1.9} aria-hidden="true" />
               <span>Seguimiento</span>
-            </Link>
+            </button>
             <div className="dg-ecosystem-item" aria-label="Promociones próximamente">
               <Gift size={20} strokeWidth={1.9} aria-hidden="true" />
               <span>Promociones</span>

@@ -548,6 +548,14 @@ button,
   font-weight: 500;
 }
 
+/* «Seguimiento» del pie es un botón (abre el formulario público): mismo aspecto que los enlaces. */
+button.dg-ecosystem-item {
+  width: 100%;
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
 .dg-home-skyline {
   width: 100%;
   margin-top: auto;
