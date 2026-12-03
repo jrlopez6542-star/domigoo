@@ -31,6 +31,8 @@ export type NotificationTemplate =
       };
     };
 
+export const NO_PUSH_TOKEN_MARKER = "NO_PUSH_TOKEN" as const;
+
 const MAX_ATTEMPTS = 5;
 
 @Injectable()
@@ -102,6 +104,7 @@ export class OutboxRepository {
           [item.userId],
         );
 
+        const hasTokens = tokensRes.rows.length > 0;
         try {
           for (const t of tokensRes.rows) {
             await this.sender.send({
@@ -112,9 +115,9 @@ export class OutboxRepository {
           }
           await client.query(
             `UPDATE notification_outbox
-             SET status = 'SENT', "sentAt" = now()
+             SET status = 'SENT', "sentAt" = now(), "lastError" = $2
              WHERE id = $1`,
-            [item.id],
+            [item.id, hasTokens ? null : NO_PUSH_TOKEN_MARKER],
           );
           sent += 1;
         } catch (err) {

@@ -7,11 +7,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
 } from "react";
 import {
+  Bell,
+  BellOff,
   Bike,
   Home,
   MapPin,
@@ -41,6 +44,29 @@ import {
   resolveCourierCancelError,
   validateCourierCancelReason,
 } from "@/lib/courier-delivery-links";
+import {
+  COURIER_KEEP_SCREEN_OPEN_NOTICE,
+  COURIER_LOCATION_UNAVAILABLE_NOTICE,
+  COURIER_OFFERS_POLL_ERROR_MESSAGE,
+  COURIER_SOUND_ENABLE_BUTTON,
+  COURIER_SOUND_INACTIVE_NOTICE,
+  COURIER_SOUND_MUTE_BUTTON,
+  createCourierLiveLocationController,
+  createCourierOfferAlertManager,
+  createCourierOfferPoller,
+  createCourierWakeLockController,
+  createWebAudioTonePlayer,
+  formatCourierLiveLocationStatus,
+  formatOfferCountdown,
+  readStoredSoundPreference,
+  triggerCourierVibration,
+  writeStoredSoundPreference,
+  type CourierLiveLocationController,
+  type CourierLiveLocationState,
+  type CourierOfferAlertManager,
+  type CourierOfferPoller,
+  type CourierWakeLockController,
+} from "@/lib/courier-live-alerts";
 import { orderStatusLabel } from "@/lib/order-status";
 import { courierStatusLabel, pickActiveCourierOrder } from "@/lib/portal-helpers";
 import {
@@ -105,14 +131,23 @@ type CourierContextValue = {
   handleCreateProfile: (e: FormEvent) => Promise<void>;
   // Disponibilidad y ubicación
   availability: "AVAILABLE" | "OFFLINE";
+  geoConsentActive: boolean;
+  liveLocationState: CourierLiveLocationState;
   longitude: string;
   latitude: string;
   geoStatus: string;
   handleUseMyLocation: () => void;
   handleAvailability: (nextState: "AVAILABLE" | "OFFLINE") => Promise<void>;
   handleSendLocation: (e: FormEvent) => Promise<void>;
+  // Avisos sonoros y reloj
+  soundAlertsEnabled: boolean;
+  handleEnableSoundAlerts: () => void;
+  handleMuteSoundAlerts: () => void;
+  clockTickMs: number;
   // Ofertas y Entrega
   availableOffers: AvailableOfferItem[];
+  newOfferIds: ReadonlySet<string>;
+  offersPollError: boolean;
   loadingOffers: boolean;
   loadAvailableOffers: () => Promise<void>;
   orderId: string;
@@ -190,19 +225,70 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
 
   // Disponibilidad y ubicación
   const [availability, setAvailability] = useState<"AVAILABLE" | "OFFLINE">("OFFLINE");
+  const [geoConsentActive, setGeoConsentActive] = useState(false);
+  const [liveLocationState, setLiveLocationState] = useState<CourierLiveLocationState>({
+    active: false,
+    sending: false,
+    lastSentAtMs: null,
+    unavailable: false,
+  });
   const [longitude, setLongitude] = useState("-73.9130");
   const [latitude, setLatitude] = useState("4.9660");
   const [geoStatus, setGeoStatus] = useState<string>(
     "Sin ubicación capturada todavía (Tocancipá por defecto).",
   );
 
+  // Avisos sonoros y reloj de cuenta regresiva
+  const [soundAlertsEnabled, setSoundAlertsEnabled] = useState(false);
+  const [clockTickMs, setClockTickMs] = useState<number>(() => Date.now());
+
   // Oferta y pedido
   const [availableOffers, setAvailableOffers] = useState<AvailableOfferItem[]>([]);
+  const [newOfferIds, setNewOfferIds] = useState<Set<string>>(() => new Set());
+  const [offersPollError, setOffersPollError] = useState(false);
   const [loadingOffers, setLoadingOffers] = useState(false);
   const [orderId, setOrderId] = useState("");
   const [pickupPin, setPickupPin] = useState("");
   const [deliveryPin, setDeliveryPin] = useState("");
   const [orderView, setOrderView] = useState<CourierOrderView | null>(null);
+
+  // Refs para controladores en vivo (ORDEN 060)
+  const soundEnabledRef = useRef(false);
+  const availabilityRef = useRef<"AVAILABLE" | "OFFLINE">("OFFLINE");
+  const geoConsentActiveRef = useRef(false);
+  const sessionActiveRef = useRef(false);
+  const baseTitleRef = useRef("DOMIGOO");
+  const tonePlayerRef = useRef<ReturnType<typeof createWebAudioTonePlayer> | null>(null);
+  const alertManagerRef = useRef<CourierOfferAlertManager | null>(null);
+  const offerPollerRef = useRef<CourierOfferPoller | null>(null);
+  const wakeLockRef = useRef<CourierWakeLockController | null>(null);
+  const liveLocationRef = useRef<CourierLiveLocationController | null>(null);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundAlertsEnabled;
+  }, [soundAlertsEnabled]);
+
+  useEffect(() => {
+    availabilityRef.current = availability;
+  }, [availability]);
+
+  useEffect(() => {
+    geoConsentActiveRef.current = geoConsentActive;
+  }, [geoConsentActive]);
+
+  useEffect(() => {
+    sessionActiveRef.current = Boolean(sessionUser && !sessionUser.mustChangePassword);
+  }, [sessionUser]);
+
+  useEffect(() => {
+    const storedSound = readStoredSoundPreference();
+    soundEnabledRef.current = storedSound;
+    setSoundAlertsEnabled(storedSound);
+    if (typeof document !== "undefined" && document.title.trim()) {
+      baseTitleRef.current = document.title;
+    }
+    tonePlayerRef.current = createWebAudioTonePlayer();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -264,17 +350,44 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const loadAvailableOffers = useCallback(async () => {
+  const loadGeoConsentStatus = useCallback(async () => {
+    try {
+      const data = await callProxy<{ active?: boolean }>(
+        "consents/current?purpose=GEOLOCATION",
+        "GET",
+      );
+      if (typeof data.active === "boolean") {
+        geoConsentActiveRef.current = data.active;
+        setGeoConsentActive(data.active);
+      }
+    } catch {
+      // En entornos sin documento legal publicado o mocks parciales mantenemos el estado actual.
+    }
+  }, []);
+
+  const fetchOffersStrict = useCallback(async () => {
     setLoadingOffers(true);
     try {
       const data = await callProxy<{ offers?: AvailableOfferItem[] }>("offers/available", "GET");
-      setAvailableOffers(Array.isArray(data.offers) ? data.offers : []);
-    } catch {
-      // En mocks parciales o sin perfil aún, mantenemos la lista actual.
+      const list = Array.isArray(data.offers) ? data.offers : [];
+      setAvailableOffers(list);
+      setClockTickMs(Date.now());
+      if (availabilityRef.current === "AVAILABLE") {
+        alertManagerRef.current?.syncOffers(list);
+      }
     } finally {
       setLoadingOffers(false);
     }
   }, []);
+
+  const loadAvailableOffers = useCallback(async () => {
+    try {
+      await fetchOffersStrict();
+      setOffersPollError(false);
+    } catch {
+      // En mocks parciales o sin perfil aún, mantenemos la lista actual.
+    }
+  }, [fetchOffersStrict]);
 
   const loadMyActiveOrder = useCallback(async () => {
     try {
@@ -303,20 +416,176 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Controladores de alertas, sondeo cada 10 s, Wake Lock y ubicación en vivo cada 30 s (ORDEN 060)
   useEffect(() => {
     if (!sessionUser || sessionUser.mustChangePassword) {
       return;
     }
+
+    const subscribeVisibility = (listener: () => void) => {
+      if (typeof document === "undefined") {
+        return () => undefined;
+      }
+      document.addEventListener("visibilitychange", listener);
+      return () => {
+        document.removeEventListener("visibilitychange", listener);
+      };
+    };
+    const isVisible = () =>
+      typeof document === "undefined" || document.visibilityState === "visible";
+
+    const alertManager = createCourierOfferAlertManager({
+      isSoundEnabled: () => soundEnabledRef.current,
+      playSound: () => {
+        tonePlayerRef.current?.play();
+      },
+      vibrate: () => {
+        triggerCourierVibration();
+      },
+      getBaseTitle: () => baseTitleRef.current,
+      setDocumentTitle: (nextTitle) => {
+        if (typeof document !== "undefined") {
+          document.title = nextTitle;
+        }
+      },
+      onNewOffers: (ids) => {
+        setNewOfferIds((prev) => {
+          const next = new Set(prev);
+          for (const id of ids) {
+            next.add(id);
+          }
+          return next;
+        });
+      },
+    });
+    alertManagerRef.current = alertManager;
+
+    const poller = createCourierOfferPoller({
+      runFetch: fetchOffersStrict,
+      shouldPoll: () => sessionActiveRef.current && availabilityRef.current === "AVAILABLE",
+      isVisible,
+      subscribeVisibility,
+      onErrorStateChange: (hasError) => {
+        setOffersPollError(hasError);
+      },
+    });
+    offerPollerRef.current = poller;
+
+    const wakeLock = createCourierWakeLockController({
+      isActive: () => sessionActiveRef.current && availabilityRef.current === "AVAILABLE",
+      isVisible,
+      subscribeVisibility,
+    });
+    wakeLockRef.current = wakeLock;
+
+    const liveLocation = createCourierLiveLocationController({
+      shouldSend: () =>
+        sessionActiveRef.current &&
+        availabilityRef.current === "AVAILABLE" &&
+        geoConsentActiveRef.current,
+      sendLocation: async (coords) => {
+        await callProxy<{ recorded: true }>("couriers/me/location", "POST", coords);
+      },
+      onConsentRevoked: () => {
+        geoConsentActiveRef.current = false;
+        setGeoConsentActive(false);
+      },
+      onStateChange: (nextState) => {
+        setLiveLocationState(nextState);
+        if (nextState.lastSentAtMs !== null) {
+          setClockTickMs(Date.now());
+        }
+      },
+    });
+    liveLocationRef.current = liveLocation;
+
     void loadMyProfile();
+    void loadGeoConsentStatus();
     void loadAvailableOffers();
     void loadMyActiveOrder();
-    const timer = setInterval(() => {
-      void loadAvailableOffers();
-    }, 20000);
+    poller.sync();
+    void wakeLock.sync();
+    liveLocation.sync();
+
     return () => {
-      clearInterval(timer);
+      poller.stop();
+      offerPollerRef.current = null;
+      void wakeLock.stop();
+      wakeLockRef.current = null;
+      liveLocation.stop();
+      liveLocationRef.current = null;
+      alertManager.reset();
+      alertManagerRef.current = null;
+      setOffersPollError(false);
+      setNewOfferIds(new Set());
     };
-  }, [sessionUser, loadMyProfile, loadAvailableOffers, loadMyActiveOrder]);
+  }, [
+    sessionUser,
+    loadMyProfile,
+    loadGeoConsentStatus,
+    loadAvailableOffers,
+    loadMyActiveOrder,
+    fetchOffersStrict,
+  ]);
+
+  // Sincroniza poller, Wake Lock y ubicación en vivo al cambiar disponibilidad o consentimiento
+  useEffect(() => {
+    if (!sessionUser || sessionUser.mustChangePassword) {
+      return;
+    }
+    if (availability === "AVAILABLE") {
+      offerPollerRef.current?.sync();
+      void offerPollerRef.current?.triggerNow();
+      void wakeLockRef.current?.sync();
+      liveLocationRef.current?.sync();
+    } else {
+      offerPollerRef.current?.sync();
+      void wakeLockRef.current?.sync();
+      liveLocationRef.current?.sync();
+      alertManagerRef.current?.reset();
+      setOffersPollError(false);
+      setNewOfferIds(new Set());
+    }
+  }, [sessionUser, availability, geoConsentActive]);
+
+  // Reloj de 1 s para cuentas regresivas de ofertas («Vence en mm:ss») y «última hace Xs»
+  const needsTick =
+    availableOffers.some((offer) => Boolean(offer.expiresAt)) ||
+    (liveLocationState.active && liveLocationState.lastSentAtMs !== null);
+
+  useEffect(() => {
+    if (!needsTick) {
+      return;
+    }
+    setClockTickMs(Date.now());
+    const id = setInterval(() => {
+      setClockTickMs(Date.now());
+      alertManagerRef.current?.pruneExpired();
+    }, 1000);
+    return () => {
+      clearInterval(id);
+    };
+  }, [needsTick]);
+
+  const handleEnableSoundAlerts = useCallback(() => {
+    setErrorMessage("");
+    if (!tonePlayerRef.current) {
+      tonePlayerRef.current = createWebAudioTonePlayer();
+    }
+    tonePlayerRef.current.play();
+    writeStoredSoundPreference(true);
+    soundEnabledRef.current = true;
+    setSoundAlertsEnabled(true);
+    setStatusMessage("Avisos sonoros activados.");
+  }, []);
+
+  const handleMuteSoundAlerts = useCallback(() => {
+    setErrorMessage("");
+    writeStoredSoundPreference(false);
+    soundEnabledRef.current = false;
+    setSoundAlertsEnabled(false);
+    setStatusMessage("Avisos sonoros silenciados.");
+  }, []);
 
   const handleAuthenticated = useCallback((user: SessionUser) => {
     setStoredActiveRole("COURIER");
@@ -324,6 +593,10 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
   }, []);
 
   const handleLoggedOut = useCallback(() => {
+    offerPollerRef.current?.stop();
+    void wakeLockRef.current?.stop();
+    liveLocationRef.current?.stop();
+    alertManagerRef.current?.reset();
     clearStoredActiveRole();
     setSessionUser(null);
     setCourierId("");
@@ -331,8 +604,19 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
     setFirstName("");
     setLastName("");
     setAvailableOffers([]);
+    setNewOfferIds(new Set());
+    setOffersPollError(false);
     setOrderView(null);
+    availabilityRef.current = "OFFLINE";
     setAvailability("OFFLINE");
+    geoConsentActiveRef.current = false;
+    setGeoConsentActive(false);
+    setLiveLocationState({
+      active: false,
+      sending: false,
+      lastSentAtMs: null,
+      unavailable: false,
+    });
   }, []);
 
   const handleLogout = useCallback(async () => {
@@ -414,6 +698,12 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
         "POST",
         { state: nextState },
       );
+      if (data.state === "AVAILABLE") {
+        // La API solo permite AVAILABLE con consentimiento de geolocalización vigente.
+        geoConsentActiveRef.current = true;
+        setGeoConsentActive(true);
+      }
+      availabilityRef.current = data.state;
       setAvailability(data.state);
       setStatusMessage(
         data.state === "AVAILABLE"
@@ -430,6 +720,13 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
         longitude: Number(longitude),
         latitude: Number(latitude),
       });
+      const nowMs = Date.now();
+      setClockTickMs(nowMs);
+      setLiveLocationState((prev) => ({
+        ...prev,
+        lastSentAtMs: nowMs,
+        unavailable: false,
+      }));
       setStatusMessage("Ubicación reportada correctamente.");
     });
   }
@@ -461,6 +758,15 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
         throw new Error(data.message ?? `Error ${String(res.status)}`);
       }
       setAvailableOffers((prev) => prev.filter((item) => item.offerId !== targetOfferId));
+      alertManagerRef.current?.markOfferHandled(targetOfferId);
+      setNewOfferIds((prev) => {
+        if (!prev.has(targetOfferId)) {
+          return prev;
+        }
+        const next = new Set(prev);
+        next.delete(targetOfferId);
+        return next;
+      });
       if (data.orderId) {
         setOrderId(data.orderId);
         try {
@@ -523,6 +829,15 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
         {},
       );
       setAvailableOffers((prev) => prev.filter((item) => item.offerId !== targetOfferId));
+      alertManagerRef.current?.markOfferHandled(targetOfferId);
+      setNewOfferIds((prev) => {
+        if (!prev.has(targetOfferId)) {
+          return prev;
+        }
+        const next = new Set(prev);
+        next.delete(targetOfferId);
+        return next;
+      });
       setStatusMessage("Oferta rechazada.");
     });
   }
@@ -689,13 +1004,21 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
         courierStatus,
         handleCreateProfile,
         availability,
+        geoConsentActive,
+        liveLocationState,
         longitude,
         latitude,
         geoStatus,
         handleUseMyLocation,
         handleAvailability,
         handleSendLocation,
+        soundAlertsEnabled,
+        handleEnableSoundAlerts,
+        handleMuteSoundAlerts,
+        clockTickMs,
         availableOffers,
+        newOfferIds,
+        offersPollError,
         loadingOffers,
         loadAvailableOffers,
         orderId,
@@ -750,13 +1073,26 @@ function useCourierPortal() {
 function CourierAvailableOffersSection() {
   const {
     sessionUser,
+    availability,
+    liveLocationState,
+    soundAlertsEnabled,
+    handleEnableSoundAlerts,
+    handleMuteSoundAlerts,
+    clockTickMs,
     busyAction,
     availableOffers,
+    newOfferIds,
+    offersPollError,
     loadingOffers,
     loadAvailableOffers,
     handleAcceptOffer,
     handleDeclineOffer,
   } = useCourierPortal();
+
+  const liveLocationStatusText = formatCourierLiveLocationStatus(
+    liveLocationState.lastSentAtMs,
+    clockTickMs,
+  );
 
   return (
     <section
@@ -779,13 +1115,16 @@ function CourierAvailableOffersSection() {
             Ofertas disponibles
           </h2>
           <p className="dg-muted" style={{ margin: "4px 0 0", fontSize: "0.875rem" }}>
-            Actualización automática cada 20 s.
+            {availability === "AVAILABLE"
+              ? "Actualización automática cada 10 s mientras estés disponible."
+              : "Conéctate como Disponible para buscar ofertas automáticamente cada 10 s."}
           </p>
         </div>
         <button
           type="button"
           className="dg-btn dg-btn--secondary"
           data-testid="courier-refresh-offers"
+          style={{ minHeight: "44px", minWidth: "44px" }}
           disabled={!sessionUser || loadingOffers}
           onClick={() => {
             void loadAvailableOffers();
@@ -794,6 +1133,112 @@ function CourierAvailableOffersSection() {
           {loadingOffers ? "Actualizando..." : "Actualizar"}
         </button>
       </div>
+
+      {/* ORDEN 060: control de avisos sonoros bajo gesto del usuario */}
+      <div
+        className="dg-stack"
+        data-testid="courier-sound-alerts-bar"
+        style={{
+          gap: "8px",
+          marginBottom: "12px",
+          padding: "12px",
+          borderRadius: "12px",
+          border: "1px solid var(--dg-border)",
+          background: "var(--dg-surface-muted)",
+        }}
+      >
+        {!soundAlertsEnabled ? (
+          <>
+            <p
+              data-testid="courier-sound-inactive-notice"
+              style={{ margin: 0, fontWeight: 600, overflowWrap: "anywhere" }}
+            >
+              {COURIER_SOUND_INACTIVE_NOTICE}
+            </p>
+            <div className="dg-btn-row">
+              <button
+                type="button"
+                className="dg-btn"
+                data-testid="courier-enable-sound-btn"
+                style={{ minHeight: "44px", minWidth: "44px" }}
+                onClick={handleEnableSoundAlerts}
+              >
+                <Bell size={18} aria-hidden="true" />
+                <span>{COURIER_SOUND_ENABLE_BUTTON}</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "10px",
+              flexWrap: "wrap",
+            }}
+          >
+            <span className="dg-pill" data-testid="courier-sound-active-badge">
+              <Bell size={16} aria-hidden="true" /> Avisos sonoros activos
+            </span>
+            <button
+              type="button"
+              className="dg-btn dg-btn--secondary"
+              data-testid="courier-mute-sound-btn"
+              style={{ minHeight: "44px", minWidth: "44px" }}
+              onClick={handleMuteSoundAlerts}
+            >
+              <BellOff size={18} aria-hidden="true" />
+              <span>{COURIER_SOUND_MUTE_BUTTON}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* ORDEN 060: aviso de pantalla encendida y estado de ubicación en vivo mientras AVAILABLE */}
+      {availability === "AVAILABLE" ? (
+        <div className="dg-stack" style={{ gap: "8px", marginBottom: "12px" }}>
+          <div
+            className="dg-alert dg-alert--info"
+            data-testid="courier-keep-screen-open-notice"
+            style={{ margin: 0, overflowWrap: "anywhere" }}
+          >
+            {COURIER_KEEP_SCREEN_OPEN_NOTICE}
+          </div>
+          {liveLocationState.unavailable ? (
+            <div
+              role="alert"
+              className="dg-alert dg-alert--error"
+              data-testid="courier-location-unavailable-notice"
+              style={{ margin: 0, overflowWrap: "anywhere" }}
+            >
+              {COURIER_LOCATION_UNAVAILABLE_NOTICE}
+            </div>
+          ) : liveLocationState.active ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="dg-alert dg-alert--success"
+              data-testid="courier-live-location-status"
+              style={{ margin: 0, overflowWrap: "anywhere" }}
+            >
+              {liveLocationStatusText}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {offersPollError ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="dg-alert dg-alert--error"
+          data-testid="courier-offers-poll-error"
+          style={{ marginBottom: "12px" }}
+        >
+          {COURIER_OFFERS_POLL_ERROR_MESSAGE}
+        </div>
+      ) : null}
 
       {availableOffers.length === 0 ? (
         <div
@@ -805,65 +1250,93 @@ function CourierAvailableOffersSection() {
         </div>
       ) : (
         <div className="dg-stack" style={{ gap: "12px" }}>
-          {availableOffers.map((offer) => (
-            <article
-              key={offer.offerId}
-              className="dg-card"
-              data-testid={`courier-offer-card-${offer.offerId}`}
-              style={{
-                padding: "16px",
-                borderColor: "rgba(121, 213, 208, 0.35)",
-              }}
-            >
-              <div
+          {availableOffers.map((offer) => {
+            const countdown = formatOfferCountdown(offer.expiresAt, clockTickMs);
+            const isNew = newOfferIds.has(offer.offerId) && !countdown.expired;
+            const actionsDisabled = !sessionUser || busyAction !== null || countdown.expired;
+            return (
+              <article
+                key={offer.offerId}
+                className={`dg-card${isNew ? " dg-offer-card--new" : ""}`}
+                data-testid={`courier-offer-card-${offer.offerId}`}
                 style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  gap: "12px",
-                  flexWrap: "wrap",
+                  padding: "16px",
+                  borderColor: isNew ? undefined : "rgba(121, 213, 208, 0.35)",
+                  opacity: countdown.expired ? 0.65 : 1,
                 }}
               >
-                <div className="dg-stack" style={{ gap: "4px" }}>
-                  <strong style={{ fontSize: "1.05rem" }}>
-                    {offer.restaurantName}
-                    {offer.branchName ? ` · ${offer.branchName}` : ""}
-                  </strong>
-                  <span className="dg-muted">Recogida: {offer.pickupAddress}</span>
-                  <span className="dg-muted">
-                    Destino: {offer.dropoffAddress || "Por confirmar"}
-                  </span>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    gap: "12px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div className="dg-stack" style={{ gap: "4px", minWidth: 0 }}>
+                    <strong style={{ fontSize: "1.05rem", overflowWrap: "anywhere" }}>
+                      {offer.restaurantName}
+                      {offer.branchName ? ` · ${offer.branchName}` : ""}
+                    </strong>
+                    <span className="dg-muted" style={{ overflowWrap: "anywhere" }}>
+                      Recogida: {offer.pickupAddress}
+                    </span>
+                    <span className="dg-muted" style={{ overflowWrap: "anywhere" }}>
+                      Destino: {offer.dropoffAddress || "Por confirmar"}
+                    </span>
+                  </div>
+                  <div className="dg-stack" style={{ gap: "6px", alignItems: "flex-start" }}>
+                    <span className="dg-pill" style={{ fontWeight: 700 }}>
+                      Valor del domicilio: ${offer.deliveryFeeCop.toLocaleString("es-CO")} COP
+                    </span>
+                    {countdown.label ? (
+                      <span
+                        className="dg-pill"
+                        data-testid={`courier-offer-countdown-${offer.offerId}`}
+                        style={{
+                          fontWeight: 700,
+                          color: countdown.expired ? "#991b1b" : undefined,
+                        }}
+                      >
+                        {countdown.expired ? `${countdown.label} · Vencida` : countdown.label}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
-                <span className="dg-pill" style={{ fontWeight: 700 }}>
-                  Valor del domicilio: ${offer.deliveryFeeCop.toLocaleString("es-CO")} COP
-                </span>
-              </div>
-              <div className="dg-btn-row" style={{ marginTop: "12px" }}>
-                <button
-                  type="button"
-                  className="dg-btn"
-                  data-testid={`courier-accept-offer-${offer.offerId}`}
-                  disabled={!sessionUser || busyAction !== null}
-                  onClick={() => {
-                    void handleAcceptOffer(offer.offerId);
-                  }}
-                >
-                  {busyAction === `accept-${offer.offerId}` ? "Aceptando..." : "Aceptar"}
-                </button>
-                <button
-                  type="button"
-                  className="dg-btn dg-btn--secondary"
-                  data-testid={`courier-decline-offer-${offer.offerId}`}
-                  disabled={!sessionUser || busyAction !== null}
-                  onClick={() => {
-                    void handleDeclineOffer(offer.offerId);
-                  }}
-                >
-                  {busyAction === `decline-${offer.offerId}` ? "Rechazando..." : "Rechazar"}
-                </button>
-              </div>
-            </article>
-          ))}
+                <div className="dg-btn-row" style={{ marginTop: "12px" }}>
+                  <button
+                    type="button"
+                    className="dg-btn"
+                    data-testid={`courier-accept-offer-${offer.offerId}`}
+                    style={{ minHeight: "44px", minWidth: "44px" }}
+                    disabled={actionsDisabled}
+                    onClick={() => {
+                      void handleAcceptOffer(offer.offerId);
+                    }}
+                  >
+                    {busyAction === `accept-${offer.offerId}`
+                      ? "Aceptando..."
+                      : countdown.expired
+                        ? "Oferta vencida"
+                        : "Aceptar"}
+                  </button>
+                  <button
+                    type="button"
+                    className="dg-btn dg-btn--secondary"
+                    data-testid={`courier-decline-offer-${offer.offerId}`}
+                    style={{ minHeight: "44px", minWidth: "44px" }}
+                    disabled={actionsDisabled}
+                    onClick={() => {
+                      void handleDeclineOffer(offer.offerId);
+                    }}
+                  >
+                    {busyAction === `decline-${offer.offerId}` ? "Rechazando..." : "Rechazar"}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </section>
@@ -1503,6 +1976,8 @@ export function CourierUbicacionScreen() {
     sessionUser,
     busyAction,
     availability,
+    liveLocationState,
+    clockTickMs,
     longitude,
     latitude,
     geoStatus,
@@ -1510,6 +1985,11 @@ export function CourierUbicacionScreen() {
     handleAvailability,
     handleSendLocation,
   } = useCourierPortal();
+
+  const liveLocationStatusText = formatCourierLiveLocationStatus(
+    liveLocationState.lastSentAtMs,
+    clockTickMs,
+  );
 
   return (
     <div className="dg-stack" data-testid="domiciliario-ubicacion-screen">
@@ -1521,6 +2001,8 @@ export function CourierUbicacionScreen() {
           <button
             type="button"
             className="dg-btn"
+            data-testid="courier-go-available-btn"
+            style={{ minHeight: "44px", minWidth: "44px" }}
             disabled={!sessionUser || busyAction === "availability"}
             onClick={() => {
               void handleAvailability("AVAILABLE");
@@ -1531,6 +2013,8 @@ export function CourierUbicacionScreen() {
           <button
             type="button"
             className="dg-btn dg-btn--secondary"
+            data-testid="courier-go-offline-btn"
+            style={{ minHeight: "44px", minWidth: "44px" }}
             disabled={!sessionUser || busyAction === "availability"}
             onClick={() => {
               void handleAvailability("OFFLINE");
@@ -1538,10 +2022,42 @@ export function CourierUbicacionScreen() {
           >
             Desconectarme
           </button>
-          <span className="dg-pill">
+          <span className="dg-pill" data-testid="courier-availability-pill">
             Estado actual: {availability === "AVAILABLE" ? "Disponible" : "Desconectado"}
           </span>
         </div>
+
+        {availability === "AVAILABLE" ? (
+          <div className="dg-stack" style={{ gap: "8px", marginBottom: "14px" }}>
+            <div
+              className="dg-alert dg-alert--info"
+              data-testid="courier-ubicacion-keep-screen-notice"
+              style={{ margin: 0, overflowWrap: "anywhere" }}
+            >
+              {COURIER_KEEP_SCREEN_OPEN_NOTICE}
+            </div>
+            {liveLocationState.unavailable ? (
+              <div
+                role="alert"
+                className="dg-alert dg-alert--error"
+                data-testid="courier-ubicacion-unavailable-notice"
+                style={{ margin: 0, overflowWrap: "anywhere" }}
+              >
+                {COURIER_LOCATION_UNAVAILABLE_NOTICE}
+              </div>
+            ) : liveLocationState.active ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="dg-alert dg-alert--success"
+                data-testid="courier-ubicacion-live-status"
+                style={{ margin: 0, overflowWrap: "anywhere" }}
+              >
+                {liveLocationStatusText}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         <form
           onSubmit={(e) => {
@@ -1556,6 +2072,7 @@ export function CourierUbicacionScreen() {
             <button
               type="button"
               className="dg-btn dg-btn--secondary"
+              style={{ minHeight: "44px", minWidth: "44px" }}
               disabled={busyAction === "geo"}
               onClick={handleUseMyLocation}
             >
@@ -1564,6 +2081,7 @@ export function CourierUbicacionScreen() {
             <button
               type="submit"
               className="dg-btn"
+              style={{ minHeight: "44px", minWidth: "44px" }}
               disabled={!sessionUser || busyAction === "location"}
             >
               {busyAction === "location" ? "Enviando..." : "Reportar ubicación"}

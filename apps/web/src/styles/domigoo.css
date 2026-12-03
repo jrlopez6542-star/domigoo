@@ -1740,3 +1740,25 @@ button,
   border-top: 1px solid var(--dg-border);
   min-width: 0;
 }
+
+@keyframes dg-offer-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.55);
+  }
+}
+
+.dg-offer-card--new {
+  border-color: var(--domigoo-turquoise, #0f766e);
+  animation: dg-offer-pulse 1.6s ease-in-out 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dg-offer-card--new {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.45);
+  }
+}

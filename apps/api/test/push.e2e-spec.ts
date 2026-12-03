@@ -153,4 +153,60 @@ describe("puerto de push y bandeja de salida (M28)", () => {
       await db.end();
     }
   });
+
+  it("ORDEN 060: cuando el usuario no tiene token push activo, marca SENT dejando lastError='NO_PUSH_TOKEN'", async () => {
+    const courierNoToken = await request(server())
+      .post("/v1/auth/register")
+      .send({
+        email: "courier-sin-token-060@example.invalid",
+        password,
+        client: "WEB",
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
+      })
+      .expect(201);
+    const userId = String(record(courierNoToken.body)["id"]);
+
+    const db = new Pool({ connectionString: databaseUrl });
+    try {
+      const outbox = currentApp?.get(OutboxRepository);
+      const sender = currentApp?.get<RecordingPushSender>(PUSH_SENDER);
+      if (outbox === undefined || sender === undefined) {
+        throw new Error("Proveedores de notificaciones no resueltos");
+      }
+      sender.clear();
+
+      await outbox.enqueue(userId, {
+        template: "OFFER_NEW",
+        payload: {
+          offerId: "33333333-3333-4333-8333-333333333333",
+          orderId: "44444444-4444-4444-8444-444444444444",
+          deliveryFeeCop: 6500,
+        },
+      });
+
+      const drained = await outbox.drain();
+      expect(drained).toEqual({ sent: 1, failed: 0 });
+      expect(sender.sent).toHaveLength(0);
+
+      const row = await db.query<{
+        status: string;
+        sentAt: Date | null;
+        lastError: string | null;
+      }>(
+        `SELECT status::text AS status, "sentAt", "lastError"
+         FROM notification_outbox
+         WHERE "userId" = $1`,
+        [userId],
+      );
+      expect(row.rows[0]?.status).toBe("SENT");
+      expect(row.rows[0]?.sentAt).not.toBeNull();
+      expect(row.rows[0]?.lastError).toBe("NO_PUSH_TOKEN");
+    } finally {
+      await db.end();
+    }
+  });
 });
