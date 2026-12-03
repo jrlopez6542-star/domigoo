@@ -11,6 +11,9 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { GeoRepository } from "../geo/geo.repository.js";
 import { SessionGuard, type AuthenticatedRequest } from "../identity/session.guard.js";
 
+export const GEOLOCATION_CONSENT_REQUIRED_CODE = "GEOLOCATION_CONSENT_REQUIRED";
+export const AVAILABILITY_NOT_ACTIVE_CODE = "AVAILABILITY_NOT_ACTIVE";
+
 @ApiTags("domiciliarios")
 @Controller("v1/couriers/me")
 @UseGuards(SessionGuard)
@@ -39,7 +42,13 @@ export class AvailabilityController {
       );
     }
     if (result === "needs-consent") {
-      throw new HttpException({ message: "Hace falta el consentimiento de geolocalización" }, 422);
+      throw new HttpException(
+        {
+          code: GEOLOCATION_CONSENT_REQUIRED_CODE,
+          message: "Hace falta el consentimiento de geolocalización",
+        },
+        422,
+      );
     }
     return { state };
   }
@@ -60,10 +69,22 @@ export class AvailabilityController {
       throw new NotFoundException();
     }
     if (result === "needs-consent") {
-      throw new HttpException({ message: "Hace falta el consentimiento de geolocalización" }, 422);
+      throw new HttpException(
+        {
+          code: GEOLOCATION_CONSENT_REQUIRED_CODE,
+          message: "Hace falta el consentimiento de geolocalización",
+        },
+        422,
+      );
     }
     if (result === "unavailable") {
-      throw new HttpException({ message: "La disponibilidad no está activa" }, 422);
+      throw new HttpException(
+        {
+          code: AVAILABILITY_NOT_ACTIVE_CODE,
+          message: "La disponibilidad no está activa",
+        },
+        422,
+      );
     }
     return { recorded: true };
   }

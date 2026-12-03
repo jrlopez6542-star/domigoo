@@ -661,6 +661,11 @@ export type CourierLiveLocationState = {
   unavailable: boolean;
 };
 
+export const GEOLOCATION_CONSENT_REQUIRED_CODE = "GEOLOCATION_CONSENT_REQUIRED";
+export const AVAILABILITY_NOT_ACTIVE_CODE = "AVAILABILITY_NOT_ACTIVE";
+export const COURIER_AVAILABILITY_SERVER_OFFLINE_NOTICE =
+  "Tu disponibilidad pasó a Desconectado en el servidor. Conéctate de nuevo para recibir ofertas.";
+
 export type CourierLiveLocationControllerOptions = {
   shouldSend: () => boolean;
   getGeolocationApi?: () => GeolocationApiLike | null;
@@ -670,6 +675,7 @@ export type CourierLiveLocationControllerOptions = {
     accuracyM?: number;
   }) => Promise<void>;
   onConsentRevoked?: () => void;
+  onAvailabilityInactive?: () => void;
   onStateChange?: (state: CourierLiveLocationState) => void;
   now?: () => number;
   timers?: TimerApi;
@@ -682,18 +688,31 @@ export type CourierLiveLocationController = {
   getState: () => CourierLiveLocationState & { hasScheduledTimer: boolean };
 };
 
-function isConsentRequiredError(err: unknown): boolean {
-  if (!(err instanceof Error)) {
-    return false;
+function readLocationErrorCode(err: unknown): string | null {
+  if (typeof err !== "object" || err === null) {
+    return null;
   }
-  const msg = err.message.toLowerCase();
-  return msg.includes("consentimiento de geolocalización") || msg.includes("needs-consent");
+  const status = "status" in err ? (err as { status?: unknown }).status : undefined;
+  const code = "code" in err ? (err as { code?: unknown }).code : undefined;
+  if (status === 422 && typeof code === "string" && code.length > 0) {
+    return code;
+  }
+  return null;
+}
+
+export function isGeolocationConsentRequiredError(err: unknown): boolean {
+  return readLocationErrorCode(err) === GEOLOCATION_CONSENT_REQUIRED_CODE;
+}
+
+export function isAvailabilityNotActiveError(err: unknown): boolean {
+  return readLocationErrorCode(err) === AVAILABILITY_NOT_ACTIVE_CODE;
 }
 
 /**
  * Envía `POST couriers/me/location` cada 30 s mientras `shouldSend()` (AVAILABLE + consentimiento
  * vigente). No solapa envíos, no persiste coordenadas en el navegador y no pasa a OFFLINE cuando
- * falla el GPS o se niega el permiso.
+ * falla el GPS o se niega el permiso. Si la API responde 422 con `GEOLOCATION_CONSENT_REQUIRED` o
+ * `AVAILABILITY_NOT_ACTIVE`, detiene los reintentos y sincroniza el estado en pantalla.
  */
 export function createCourierLiveLocationController(
   options: CourierLiveLocationControllerOptions,
@@ -808,9 +827,16 @@ export function createCourierLiveLocationController(
       if (isStopped() || isStaleGeneration(runGeneration)) {
         return;
       }
-      if (isConsentRequiredError(err)) {
+      if (isGeolocationConsentRequiredError(err)) {
         clearTimer();
+        unavailable = false;
         options.onConsentRevoked?.();
+        return;
+      }
+      if (isAvailabilityNotActiveError(err)) {
+        clearTimer();
+        unavailable = false;
+        options.onAvailabilityInactive?.();
         return;
       }
       unavailable = true;

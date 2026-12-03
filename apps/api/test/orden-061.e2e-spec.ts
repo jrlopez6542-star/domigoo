@@ -573,4 +573,77 @@ describe("ORDEN 061 — vehículos bicicleta y eléctrico (DB CHECKs, API, verif
     // Con radio de oleada menor que el tope no-moto (1000 m < 2500 m), biciNear a ~1.5 km NO entra (LEAST(1000, 2500) = 1000)
     expect(await geo.isEligible(branchId, biciNear.courierId, 1000)).toBe(false);
   });
+
+  it("ORDEN 062c: bloquea cambiar tipo de vehículo con 422 mientras hay caso de verificación abierto y lo permite sin caso abierto ni aprobación", async () => {
+    const setupSuperadmin = await registerSetupSuperadmin(
+      server(),
+      databaseUrl,
+      "super-lock-062c@example.invalid",
+    );
+    const reviewer = await createReviewer("revisor-lock-062c@example.invalid");
+    const docLegal = await request(server())
+      .post("/v1/legal-documents")
+      .set("Authorization", `Bearer ${setupSuperadmin}`)
+      .send({
+        kind: "DOCUMENT_PROCESSING",
+        version: "2026-062c-doc",
+        content: "Documento sintetico 062c",
+        status: "PUBLISHED",
+      })
+      .expect(201);
+    const docLegalId = String(record(docLegal.body)["id"]);
+
+    const { token } = await setupCourierBase(
+      "moto-abierto-062c@example.invalid",
+      "9100000629",
+      docLegalId,
+    );
+
+    // 1) Sin caso abierto y sin aprobar: registra moto y puede cambiar libremente antes de enviar
+    await request(server())
+      .post("/v1/couriers/me/vehicle")
+      .set("Authorization", `Bearer ${token}`)
+      .send({
+        type: "MOTORCYCLE",
+        plate: "MTO62C",
+        soatExpiresOn: "2027-06-01",
+        techExpiresOn: "2027-06-01",
+      })
+      .expect(201);
+    await uploadDocs(token, motoDocs);
+
+    // 2) Abre caso de verificación -> pasa a PENDING_HUMAN / PENDING_VERIFICATION
+    const submitted = await request(server())
+      .post("/v1/couriers/me/verification-cases")
+      .set("Authorization", `Bearer ${token}`)
+      .expect(201);
+    expect(record(submitted.body)["status"]).toBe("PENDING_HUMAN");
+
+    // 3) Mientras el caso está abierto, intentar cambiar de moto a bicicleta -> 422 exacto
+    const blocked = await request(server())
+      .post("/v1/couriers/me/vehicle")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ type: "BICYCLE" })
+      .expect(422);
+    expect(record(blocked.body)["message"]).toBe("Para cambiar de vehículo contacta a DOMIGOO");
+
+    // 4) Revisor devuelve NEEDS_CHANGES (ya no hay caso abierto ni está APPROVED) -> vuelve a permitirse el cambio
+    await request(server())
+      .post(`/v1/admin/verification-cases/${String(record(submitted.body)["id"])}/decision`)
+      .set("Authorization", `Bearer ${reviewer}`)
+      .send({
+        outcome: "NEEDS_CHANGES",
+        reasonCode: "AJUSTE_062C",
+        comment: "Solicita ajustar tipo de vehículo",
+      })
+      .expect(201);
+
+    const switched = await request(server())
+      .post("/v1/couriers/me/vehicle")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ type: "BICYCLE" })
+      .expect(201);
+    expect(record(switched.body)["type"]).toBe("BICYCLE");
+    expect(record(switched.body)["plate"]).toBeNull();
+  });
 });

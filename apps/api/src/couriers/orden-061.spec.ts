@@ -185,4 +185,79 @@ describe("ORDEN 061 — API de vehículo (unitarias) y consulta parametrizada de
     expect(candidateCalls).toHaveLength(1);
     expect(candidateCalls[0]?.params).toEqual(["branch-1", 120, 6000, 2500]);
   });
+
+  it("ORDEN 062c: bloquea cambio de tipo de vehículo con 422 mientras exista caso de verificación abierto", async () => {
+    const client = {
+      query: (sql: string) => {
+        if (sql === "BEGIN" || sql === "ROLLBACK") {
+          return Promise.resolve({ rows: [], rowCount: 0 });
+        }
+        if (sql.includes("FROM couriers")) {
+          return Promise.resolve({ rows: [{ status: "PENDING_VERIFICATION" }], rowCount: 1 });
+        }
+        if (sql.includes("FROM vehicles")) {
+          return Promise.resolve({ rows: [{ type: "MOTORCYCLE" }], rowCount: 1 });
+        }
+        if (sql.includes("FROM verification_cases")) {
+          return Promise.resolve({ rows: [{ "?column?": 1 }], rowCount: 1 });
+        }
+        return Promise.resolve({ rows: [], rowCount: 0 });
+      },
+      release: () => undefined,
+    };
+    const db = {
+      pool: {
+        connect: () => Promise.resolve(client),
+        query: () => Promise.resolve({ rows: [{ id: "cour-pending" }], rowCount: 1 }),
+      },
+    } as unknown as Database;
+
+    const repo = new CourierFilesRepository(db);
+    const controller = new CourierFilesController(
+      repo,
+      {} as ObjectStorage,
+      {} as PrivacyRepository,
+    );
+
+    await expect(controller.vehicle({ type: "BICYCLE" }, authReq())).rejects.toMatchObject({
+      status: 422,
+      response: { message: "Para cambiar de vehículo contacta a DOMIGOO" },
+    });
+  });
+
+  it("ORDEN 062c: AvailabilityController.location incluye códigos estables GEOLOCATION_CONSENT_REQUIRED y AVAILABILITY_NOT_ACTIVE en 422", async () => {
+    const {
+      AVAILABILITY_NOT_ACTIVE_CODE,
+      AvailabilityController,
+      GEOLOCATION_CONSENT_REQUIRED_CODE,
+    } = await import("./availability.controller.js");
+
+    const consentGeo = {
+      recordPing: () => Promise.resolve("needs-consent" as const),
+    } as unknown as GeoRepository;
+    const consentCtrl = new AvailabilityController(consentGeo);
+    await expect(
+      consentCtrl.location({ longitude: -73.9132, latitude: 4.9655 }, authReq()),
+    ).rejects.toMatchObject({
+      status: 422,
+      response: {
+        code: GEOLOCATION_CONSENT_REQUIRED_CODE,
+        message: "Hace falta el consentimiento de geolocalización",
+      },
+    });
+
+    const offlineGeo = {
+      recordPing: () => Promise.resolve("unavailable" as const),
+    } as unknown as GeoRepository;
+    const offlineCtrl = new AvailabilityController(offlineGeo);
+    await expect(
+      offlineCtrl.location({ longitude: -73.9132, latitude: 4.9655 }, authReq()),
+    ).rejects.toMatchObject({
+      status: 422,
+      response: {
+        code: AVAILABILITY_NOT_ACTIVE_CODE,
+        message: "La disponibilidad no está activa",
+      },
+    });
+  });
 });

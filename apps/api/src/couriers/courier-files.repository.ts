@@ -72,13 +72,23 @@ export class CourierFilesRepository {
         [input.courierId],
       );
       const previousType = existingVehicle.rows[0]?.type;
-      if (
-        currentCourier.status === "APPROVED" &&
-        previousType !== undefined &&
-        previousType !== input.type
-      ) {
-        await client.query("ROLLBACK");
-        return "approved-type-locked";
+      if (previousType !== undefined && previousType !== input.type) {
+        const openCase = await client.query(
+          `SELECT 1
+           FROM verification_cases
+           WHERE "courierId" = $1
+             AND status IN ('SUBMITTED', 'AUTO_IN_PROGRESS', 'PENDING_HUMAN')
+           LIMIT 1`,
+          [input.courierId],
+        );
+        const typeLocked =
+          currentCourier.status === "APPROVED" ||
+          currentCourier.status === "PENDING_VERIFICATION" ||
+          (openCase.rowCount ?? 0) > 0;
+        if (typeLocked) {
+          await client.query("ROLLBACK");
+          return "approved-type-locked";
+        }
       }
 
       if (input.type === "MOTORCYCLE") {

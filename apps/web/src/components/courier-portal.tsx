@@ -45,6 +45,7 @@ import {
   validateCourierCancelReason,
 } from "@/lib/courier-delivery-links";
 import {
+  COURIER_AVAILABILITY_SERVER_OFFLINE_NOTICE,
   COURIER_KEEP_SCREEN_OPEN_NOTICE,
   COURIER_LOCATION_UNAVAILABLE_NOTICE,
   COURIER_OFFERS_POLL_ERROR_MESSAGE,
@@ -493,6 +494,22 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
       onConsentRevoked: () => {
         geoConsentActiveRef.current = false;
         setGeoConsentActive(false);
+      },
+      onAvailabilityInactive: () => {
+        availabilityRef.current = "OFFLINE";
+        setAvailability("OFFLINE");
+        offerPollerRef.current?.sync();
+        void wakeLockRef.current?.sync();
+        alertManagerRef.current?.reset();
+        setOffersPollError(false);
+        setNewOfferIds(new Set());
+        setLiveLocationState((prev) => ({
+          ...prev,
+          active: false,
+          sending: false,
+          unavailable: false,
+        }));
+        setStatusMessage(COURIER_AVAILABILITY_SERVER_OFFLINE_NOTICE);
       },
       onStateChange: (nextState) => {
         setLiveLocationState(nextState);

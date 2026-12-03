@@ -382,4 +382,86 @@ test.describe("ORDEN 060 — Domiciliario web: avisos sonoros/vibración y ubica
     expect(locationPosts).toBe(1);
     await assertNoHorizontalOverflow(page, 390);
   });
+
+  for (const viewport of VIEWPORTS) {
+    test(`ORDEN 062c a ${String(viewport.width)}px: si couriers/me/location responde 422 AVAILABILITY_NOT_ACTIVE detiene envíos y pasa a Desconectado con aviso claro`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.clock.install({ time: new Date("2026-12-03T15:00:00.000Z") });
+      await installBrowserMocks(page);
+
+      let locationPosts = 0;
+      await page.route("**/api/proxy/**", async (route) => {
+        const reqUrl = new URL(route.request().url());
+        const method = route.request().method();
+        const pathname = reqUrl.pathname;
+        const json = (body: unknown, status = 200) =>
+          route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+
+        if (pathname.endsWith("/auth/me") && method === "GET") {
+          return json({
+            id: "u-courier-062c",
+            email: "domiciliario-062c@example.invalid",
+            phoneE164: "+573001110620",
+            status: "ACTIVE",
+            mustChangePassword: false,
+          });
+        }
+        if (pathname.endsWith("/couriers/me") && method === "GET") {
+          return json({
+            id: "cour-062c",
+            status: "APPROVED",
+            firstName: "Mateo",
+            lastName: "Prueba",
+          });
+        }
+        if (pathname.endsWith("/consents/current") && method === "GET") {
+          return json({ active: true });
+        }
+        if (pathname.endsWith("/couriers/me/availability") && method === "POST") {
+          return json({ state: "AVAILABLE" }, 201);
+        }
+        if (pathname.endsWith("/couriers/me/location") && method === "POST") {
+          locationPosts += 1;
+          if (locationPosts === 1) {
+            return json({ recorded: true }, 201);
+          }
+          return json(
+            {
+              code: "AVAILABILITY_NOT_ACTIVE",
+              message: "La disponibilidad no está activa",
+            },
+            422,
+          );
+        }
+        if (pathname.endsWith("/offers/available")) {
+          return json({ offers: [] });
+        }
+        if (pathname.endsWith("/orders/mine")) {
+          return json({ role: "COURIER", orders: [] });
+        }
+        return json({});
+      });
+
+      await page.goto("/domiciliario/ubicacion", { waitUntil: "networkidle" });
+      await page.getByTestId("courier-go-available-btn").click();
+      await expect(page.getByTestId("courier-availability-pill")).toContainText("Disponible");
+      expect(locationPosts).toBe(1);
+
+      // A los 30 s el servidor responde 422 AVAILABILITY_NOT_ACTIVE -> pasa a Desconectado y detiene reintentos
+      await page.clock.runFor(30_200);
+      expect(locationPosts).toBe(2);
+      await expect(page.getByTestId("courier-availability-pill")).toContainText("Desconectado");
+      await expect(page.getByRole("status").first()).toContainText(
+        "Tu disponibilidad pasó a Desconectado en el servidor",
+      );
+      await expect(page.getByTestId("courier-ubicacion-unavailable-notice")).toHaveCount(0);
+
+      // 60 s adicionales: cero reintentos automáticos
+      await page.clock.runFor(60_500);
+      expect(locationPosts).toBe(2);
+      await assertNoHorizontalOverflow(page, viewport.width);
+    });
+  }
 });

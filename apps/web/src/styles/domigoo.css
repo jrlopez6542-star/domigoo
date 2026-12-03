@@ -1752,21 +1752,21 @@ button.dg-ecosystem-item {
 @keyframes dg-offer-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.25);
+    box-shadow: 0 0 0 2px rgba(121, 213, 208, 0.35);
   }
   50% {
-    box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.55);
+    box-shadow: 0 0 0 4px rgba(121, 213, 208, 0.75);
   }
 }
 
 .dg-offer-card--new {
-  border-color: var(--domigoo-turquoise, #0f766e);
+  border-color: var(--domigoo-turquoise, #79d5d0);
   animation: dg-offer-pulse 1.6s ease-in-out 3;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .dg-offer-card--new {
     animation: none;
-    box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.45);
+    box-shadow: 0 0 0 2px rgba(121, 213, 208, 0.6);
   }
 }

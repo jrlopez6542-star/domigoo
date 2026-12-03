@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { ProxyError } from "./api-client";
 import {
+  AVAILABILITY_NOT_ACTIVE_CODE,
   COURIER_KEEP_SCREEN_OPEN_NOTICE,
   COURIER_LOCATION_SEND_INTERVAL_MS,
   COURIER_LOCATION_UNAVAILABLE_NOTICE,
@@ -18,6 +20,9 @@ import {
   formatCourierLiveLocationStatus,
   formatCourierTabTitle,
   formatOfferCountdown,
+  GEOLOCATION_CONSENT_REQUIRED_CODE,
+  isAvailabilityNotActiveError,
+  isGeolocationConsentRequiredError,
   nextCourierOfferPollDelayMs,
   readStoredSoundPreference,
   triggerCourierVibration,
@@ -477,7 +482,13 @@ describe("ORDEN 060 — Domiciliario web: avisos de oferta nueva y ubicación en
       getGeolocationApi: () => mockGeo,
       sendLocation: (coords) => {
         if (failSendWithNeedsConsent) {
-          return Promise.reject(new Error("Hace falta el consentimiento de geolocalización"));
+          return Promise.reject(
+            new ProxyError(
+              "Hace falta el consentimiento de geolocalización",
+              422,
+              GEOLOCATION_CONSENT_REQUIRED_CODE,
+            ),
+          );
         }
         sentPoints.push(coords);
         return Promise.resolve();
@@ -535,13 +546,14 @@ describe("ORDEN 060 — Domiciliario web: avisos de oferta nueva y ubicación en
     await clock.advanceBy(COURIER_LOCATION_SEND_INTERVAL_MS * 2);
     expect(sentPoints).toHaveLength(4);
 
-    // 7. Volver AVAILABLE y que la API rechace por consentimiento revocado detiene el envío
+    // 7. Volver AVAILABLE y que la API rechace por consentimiento revocado (código estable 422) detiene el envío
     available = true;
     failSendWithNeedsConsent = true;
     controller.sync();
     await clock.flushMicrotasks();
     expect(consentRevokedCallbacks).toBe(1);
     expect(consentActive).toBe(false);
+    expect(controller.getState().unavailable).toBe(false);
     expect(controller.getState().hasScheduledTimer).toBe(false);
     await clock.advanceBy(COURIER_LOCATION_SEND_INTERVAL_MS * 2);
     expect(sentPoints).toHaveLength(4);
@@ -550,7 +562,71 @@ describe("ORDEN 060 — Domiciliario web: avisos de oferta nueva y ubicación en
     expect(clock.pendingCount()).toBe(0);
   });
 
-  it("no guarda coordenadas en localStorage y respeta prefers-reduced-motion en CSS", () => {
+  it("ORDEN 062c: detecta consentimiento faltante y disponibilidad inactiva por código estable 422 (no por texto) y detiene envíos", async () => {
+    expect(
+      isGeolocationConsentRequiredError(
+        new ProxyError("Texto distinto", 422, GEOLOCATION_CONSENT_REQUIRED_CODE),
+      ),
+    ).toBe(true);
+    expect(
+      isGeolocationConsentRequiredError(
+        new Error("Hace falta el consentimiento de geolocalización"),
+      ),
+    ).toBe(false);
+    expect(
+      isAvailabilityNotActiveError(
+        new ProxyError("Otro mensaje", 422, AVAILABILITY_NOT_ACTIVE_CODE),
+      ),
+    ).toBe(true);
+    expect(
+      isAvailabilityNotActiveError(new ProxyError("La disponibilidad no está activa", 422)),
+    ).toBe(false);
+
+    const clock = createFakeClock(2_000_000);
+    let available = true;
+    let inactiveCallbacks = 0;
+    let sendAttempts = 0;
+
+    const mockGeo: GeolocationApiLike = {
+      getCurrentPosition: (success) => {
+        success({ coords: { longitude: -73.9134, latitude: 4.9659, accuracy: 10 } });
+      },
+    };
+
+    const controller = createCourierLiveLocationController({
+      shouldSend: () => available,
+      getGeolocationApi: () => mockGeo,
+      sendLocation: () => {
+        sendAttempts += 1;
+        return Promise.reject(
+          new ProxyError("La disponibilidad no está activa", 422, AVAILABILITY_NOT_ACTIVE_CODE),
+        );
+      },
+      onAvailabilityInactive: () => {
+        inactiveCallbacks += 1;
+        available = false;
+      },
+      now: clock.now,
+      timers: clock.timers,
+    });
+
+    controller.sync();
+    await clock.flushMicrotasks();
+
+    expect(sendAttempts).toBe(1);
+    expect(inactiveCallbacks).toBe(1);
+    expect(available).toBe(false);
+    expect(controller.getState().unavailable).toBe(false);
+    expect(controller.getState().hasScheduledTimer).toBe(false);
+
+    // No reintenta cada 30 s tras pasar a OFFLINE
+    await clock.advanceBy(COURIER_LOCATION_SEND_INTERVAL_MS * 3);
+    expect(sendAttempts).toBe(1);
+
+    controller.stop();
+  });
+
+  it("no guarda coordenadas en localStorage, usa turquesa de marca #79D5D0 y respeta prefers-reduced-motion en CSS", () => {
     const portalSource = readFileSync(
       path.join(process.cwd(), "src/components/courier-portal.tsx"),
       "utf8",
@@ -569,6 +645,8 @@ describe("ORDEN 060 — Domiciliario web: avisos de oferta nueva y ubicación en
     expect(liveModuleSource).not.toContain('setItem("longitude');
     expect(liveModuleSource).not.toContain('setItem("latitude');
     expect(cssSource).toContain(".dg-offer-card--new");
+    expect(cssSource.toLowerCase()).toContain("#79d5d0");
+    expect(cssSource.toLowerCase()).not.toContain("#0f766e");
     expect(cssSource).toContain("@media (prefers-reduced-motion: reduce)");
   });
 });
