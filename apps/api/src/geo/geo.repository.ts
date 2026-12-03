@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { Database } from "../database.js";
+import { DEFAULT_NON_MOTOR_OFFER_RADIUS_METERS } from "../orders/wave-search.js";
 import { CANDIDATE_SQL } from "./candidate-query.js";
 
 export type PingInput = {
@@ -131,8 +132,11 @@ export class GeoRepository {
     courierId: string,
     radiusMeters: number,
     db: Pick<PoolClient, "query"> = this.database.pool,
+    nonMotorOfferRadiusMeters?: number,
   ): Promise<boolean> {
-    const ids = await this.idsInRadius(branchId, radiusMeters, db);
+    const ids = await this.idsInRadius(branchId, radiusMeters, db, {
+      ...(nonMotorOfferRadiusMeters !== undefined ? { nonMotorOfferRadiusMeters } : {}),
+    });
     return ids.includes(courierId);
   }
 
@@ -141,8 +145,11 @@ export class GeoRepository {
     radiusMeters: number,
     limit: number,
     db: Pick<PoolClient, "query"> = this.database.pool,
+    nonMotorOfferRadiusMeters?: number,
   ): Promise<string[]> {
-    const ids = await this.idsInRadius(branchId, radiusMeters, db);
+    const ids = await this.idsInRadius(branchId, radiusMeters, db, {
+      ...(nonMotorOfferRadiusMeters !== undefined ? { nonMotorOfferRadiusMeters } : {}),
+    });
     return ids.slice(0, limit);
   }
 
@@ -152,6 +159,7 @@ export class GeoRepository {
     limit: number,
     options: {
       freshnessSeconds?: number;
+      nonMotorOfferRadiusMeters?: number;
       excludeCourierIds?: readonly string[];
     } = {},
     db: Pick<PoolClient, "query"> = this.database.pool,
@@ -159,7 +167,14 @@ export class GeoRepository {
     if (limit <= 0) {
       return [];
     }
-    const ids = await this.idsInRadius(branchId, radiusMeters, db, options.freshnessSeconds);
+    const ids = await this.idsInRadius(branchId, radiusMeters, db, {
+      ...(options.freshnessSeconds !== undefined
+        ? { freshnessSeconds: options.freshnessSeconds }
+        : {}),
+      ...(options.nonMotorOfferRadiusMeters !== undefined
+        ? { nonMotorOfferRadiusMeters: options.nonMotorOfferRadiusMeters }
+        : {}),
+    });
     const excluded =
       options.excludeCourierIds !== undefined && options.excludeCourierIds.length > 0
         ? new Set(options.excludeCourierIds)
@@ -172,20 +187,31 @@ export class GeoRepository {
     branchId: string,
     radiusMeters: number,
     db: Pick<PoolClient, "query"> = this.database.pool,
-    freshnessOverride?: number,
+    options: {
+      freshnessSeconds?: number;
+      nonMotorOfferRadiusMeters?: number;
+    } = {},
   ): Promise<string[]> {
-    let freshness = freshnessOverride;
-    if (freshness === undefined) {
-      const policy = await db.query<{ seconds: number }>(
-        `SELECT "locationFreshnessSeconds" AS seconds
+    let freshness = options.freshnessSeconds;
+    let nonMotorRadius = options.nonMotorOfferRadiusMeters;
+    if (freshness === undefined || nonMotorRadius === undefined) {
+      const policy = await db.query<{
+        seconds: number;
+        nonMotorRadius?: number | null;
+      }>(
+        `SELECT "locationFreshnessSeconds" AS seconds,
+                "nonMotorOfferRadiusMeters" AS "nonMotorRadius"
          FROM operations_policies WHERE status = 'PUBLISHED' LIMIT 1`,
       );
-      freshness = policy.rows[0]?.seconds ?? 120;
+      freshness = freshness ?? policy.rows[0]?.seconds ?? 120;
+      nonMotorRadius =
+        nonMotorRadius ?? policy.rows[0]?.nonMotorRadius ?? DEFAULT_NON_MOTOR_OFFER_RADIUS_METERS;
     }
     const result = await db.query<{ id: string }>(CANDIDATE_SQL, [
       branchId,
       freshness,
       radiusMeters,
+      nonMotorRadius,
     ]);
     return result.rows.map((row) => row.id);
   }

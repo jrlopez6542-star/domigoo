@@ -1,4 +1,12 @@
-import { evaluateRules, decideCase, type RuleFacts, type RuleVehicle } from "./rules.js";
+import {
+  decideCase,
+  evaluateRules,
+  requiredDocuments,
+  RULE_CODES,
+  ruleCodeLabel,
+  type RuleFacts,
+  type RuleVehicle,
+} from "./rules.js";
 
 const today = "2026-11-10";
 const vehicle: RuleVehicle = {
@@ -8,6 +16,20 @@ const vehicle: RuleVehicle = {
   soatExpiresOn: "2027-01-15",
   techExpiresOn: "2027-06-01",
 };
+const bicycleVehicle: RuleVehicle = {
+  type: "BICYCLE",
+  plate: null,
+  status: "ACTIVE",
+  soatExpiresOn: null,
+  techExpiresOn: null,
+};
+const electricVehicle: RuleVehicle = {
+  type: "ELECTRIC",
+  plate: null,
+  status: "ACTIVE",
+  soatExpiresOn: null,
+  techExpiresOn: null,
+};
 const types = [
   "NATIONAL_ID",
   "DRIVER_LICENSE",
@@ -16,9 +38,14 @@ const types = [
   "VEHICLE_PHOTO",
   "PROFILE_PHOTO",
 ];
+const nonMotorTypes = ["NATIONAL_ID", "PROFILE_PHOTO", "VEHICLE_PHOTO"];
 
-function documents(mimeType = "application/pdf", byteSize = 120): RuleFacts["documents"] {
-  return types.map((type) => ({ type, mimeType, byteSize, status: "UPLOADED" }));
+function documents(
+  mimeType = "application/pdf",
+  byteSize = 120,
+  docTypes: readonly string[] = types,
+): RuleFacts["documents"] {
+  return docTypes.map((type) => ({ type, mimeType, byteSize, status: "UPLOADED" }));
 }
 
 function facts(overrides: Partial<RuleFacts> = {}): RuleFacts {
@@ -62,7 +89,7 @@ describe("reglas automáticas", () => {
     expect(checks.map((item) => item.code)).toEqual([
       "REQUIRED_DOCUMENTS",
       "FILE_BOUNDS",
-      "VEHICLE_MOTORCYCLE",
+      "VEHICLE_TYPE_ALLOWED",
       "PLATE_UNIQUE",
       "SOAT_VALID",
       "TECH_VALID",
@@ -80,5 +107,72 @@ describe("reglas automáticas", () => {
     );
     expect(huge.find((item) => item.code === "FILE_BOUNDS")?.outcome).toBe("FAIL");
     expect(decideCase(mime)).toBe("NEEDS_CHANGES");
+  });
+
+  it("ORDEN 061: requiredDocuments exige 6 para MOTORCYCLE y 3 para BICYCLE/ELECTRIC", () => {
+    expect(requiredDocuments("MOTORCYCLE")).toEqual(types);
+    expect(requiredDocuments("BICYCLE")).toEqual(nonMotorTypes);
+    expect(requiredDocuments("ELECTRIC")).toEqual(nonMotorTypes);
+  });
+
+  it("ORDEN 061: bicicleta y eléctrico con los 3 documentos pasan y marcan placa/SOAT/técnico como NOT_APPLICABLE", () => {
+    for (const nonMotor of [bicycleVehicle, electricVehicle]) {
+      const checks = evaluateRules(
+        facts({
+          vehicle: nonMotor,
+          documents: documents("image/jpeg", 2048, nonMotorTypes),
+        }),
+      );
+      expect(decideCase(checks)).toBe("PENDING_HUMAN");
+      expect(checks.find((c) => c.code === "REQUIRED_DOCUMENTS")?.outcome).toBe("PASS");
+      expect(checks.find((c) => c.code === "VEHICLE_TYPE_ALLOWED")?.outcome).toBe("PASS");
+      expect(checks.find((c) => c.code === "PLATE_UNIQUE")?.outcome).toBe("NOT_APPLICABLE");
+      expect(checks.find((c) => c.code === "SOAT_VALID")?.outcome).toBe("NOT_APPLICABLE");
+      expect(checks.find((c) => c.code === "TECH_VALID")?.outcome).toBe("NOT_APPLICABLE");
+      expect(checks.some((c) => c.code === "VEHICLE_MOTORCYCLE")).toBe(false);
+    }
+  });
+
+  it("ORDEN 061: bicicleta sin foto del vehículo falla REQUIRED_DOCUMENTS", () => {
+    const checks = evaluateRules(
+      facts({
+        vehicle: bicycleVehicle,
+        documents: documents(
+          "image/jpeg",
+          2048,
+          nonMotorTypes.filter((item) => item !== "VEHICLE_PHOTO"),
+        ),
+      }),
+    );
+    expect(decideCase(checks)).toBe("NEEDS_CHANGES");
+    const requiredCheck = checks.find((c) => c.code === "REQUIRED_DOCUMENTS");
+    expect(requiredCheck?.outcome).toBe("FAIL");
+    expect(requiredCheck?.detail).toEqual({ missing: ["VEHICLE_PHOTO"] });
+  });
+
+  it("ORDEN 061: tipo de vehículo desconocido falla VEHICLE_TYPE_ALLOWED", () => {
+    const checks = evaluateRules(
+      facts({
+        vehicle: {
+          type: "CAR",
+          plate: null,
+          status: "ACTIVE",
+          soatExpiresOn: null,
+          techExpiresOn: null,
+        },
+        documents: documents(),
+      }),
+    );
+    expect(decideCase(checks)).toBe("NEEDS_CHANGES");
+    expect(checks.find((c) => c.code === "VEHICLE_TYPE_ALLOWED")?.outcome).toBe("FAIL");
+  });
+
+  it("ORDEN 061: conserva VEHICLE_MOTORCYCLE en RULE_CODES y etiquetas para casos históricos sin emitirlo en nuevos", () => {
+    expect(RULE_CODES).toContain("VEHICLE_MOTORCYCLE");
+    expect(RULE_CODES).toContain("VEHICLE_TYPE_ALLOWED");
+    expect(ruleCodeLabel("VEHICLE_MOTORCYCLE")).toContain("motocicleta");
+    expect(ruleCodeLabel("VEHICLE_TYPE_ALLOWED")).toContain("bicicleta");
+    const checks = evaluateRules(facts());
+    expect(checks.some((c) => c.code === "VEHICLE_MOTORCYCLE")).toBe(false);
   });
 });

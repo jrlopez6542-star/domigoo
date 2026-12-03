@@ -98,10 +98,12 @@ function readDraft(body: unknown): PolicyDraft | null {
   const waveIntervalSeconds = optionalPositive("waveIntervalSeconds");
   const radiusGrowthMeters = optionalPositive("radiusGrowthMeters");
   const maxRadiusMeters = optionalPositive("maxRadiusMeters");
+  const nonMotorOfferRadiusMeters = optionalPositive("nonMotorOfferRadiusMeters");
   if (
     waveIntervalSeconds === "invalid" ||
     radiusGrowthMeters === "invalid" ||
-    maxRadiusMeters === "invalid"
+    maxRadiusMeters === "invalid" ||
+    nonMotorOfferRadiusMeters === "invalid"
   ) {
     return null;
   }
@@ -114,5 +116,6 @@ function readDraft(body: unknown): PolicyDraft | null {
     ...(waveIntervalSeconds !== undefined ? { waveIntervalSeconds } : {}),
     ...(radiusGrowthMeters !== undefined ? { radiusGrowthMeters } : {}),
     ...(maxRadiusMeters !== undefined ? { maxRadiusMeters } : {}),
+    ...(nonMotorOfferRadiusMeters !== undefined ? { nonMotorOfferRadiusMeters } : {}),
   };
 }

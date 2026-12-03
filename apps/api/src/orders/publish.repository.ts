@@ -110,10 +110,13 @@ export class PublishRepository {
       const policy = await client.query<{
         id: string;
         radius: number;
+        nonMotorRadius?: number | null;
         seeking: number;
         directTtl: number;
       }>(
-        `SELECT id, "offerRadiusMeters" AS radius, "seekingTtlSeconds" AS seeking,
+        `SELECT id, "offerRadiusMeters" AS radius,
+                "nonMotorOfferRadiusMeters" AS "nonMotorRadius",
+                "seekingTtlSeconds" AS seeking,
                 "directOfferTtlSeconds" AS "directTtl"
          FROM operations_policies WHERE status = 'PUBLISHED' LIMIT 1`,
       );
@@ -147,6 +150,7 @@ export class PublishRepository {
         input.courierId,
         published.radius,
         client,
+        published.nonMotorRadius ?? undefined,
       );
       if (!eligible) {
         await client.query("ROLLBACK");
@@ -329,6 +333,7 @@ export class PublishRepository {
       const policy = await client.query<{
         id: string;
         radius: number;
+        nonMotorRadius?: number | null;
         seeking: number;
         openTtl: number;
         waveCap: number;
@@ -336,7 +341,9 @@ export class PublishRepository {
         radiusGrowth?: number;
         maxRadius?: number;
       }>(
-        `SELECT id, "offerRadiusMeters" AS radius, "seekingTtlSeconds" AS seeking,
+        `SELECT id, "offerRadiusMeters" AS radius,
+                "nonMotorOfferRadiusMeters" AS "nonMotorRadius",
+                "seekingTtlSeconds" AS seeking,
                 "openOfferTtlSeconds" AS "openTtl", "maxOffersPerWave" AS "waveCap",
                 "waveIntervalSeconds" AS "waveInterval",
                 "radiusGrowthMeters" AS "radiusGrowth",
@@ -381,6 +388,7 @@ export class PublishRepository {
         published.radius,
         published.waveCap,
         client,
+        published.nonMotorRadius ?? undefined,
       );
       const updatedOrder = await client.query<{
         seekingExpiresAt: Date | string;

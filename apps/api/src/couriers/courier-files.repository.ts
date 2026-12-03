@@ -4,9 +4,25 @@ import { Database } from "../database.js";
 export type SavedVehicle = {
   id: string;
   type: string;
-  plate: string;
+  plate: string | null;
   status: string;
 };
+
+export type SaveVehicleInput =
+  | {
+      courierId: string;
+      type: "MOTORCYCLE";
+      plate: string;
+      soatExpiresOn: string;
+      techExpiresOn: string;
+    }
+  | {
+      courierId: string;
+      type: "BICYCLE" | "ELECTRIC";
+      plate: null;
+      soatExpiresOn: null;
+      techExpiresOn: null;
+    };
 
 export type SavedDocument = {
   id: string;
@@ -35,47 +51,78 @@ export class CourierFilesRepository {
     return result.rows[0]?.id ?? null;
   }
 
-  async saveVehicle(input: {
-    courierId: string;
-    plate: string;
-    soatExpiresOn: string;
-    techExpiresOn: string;
-  }): Promise<SavedVehicle | "conflict"> {
-    const taken = await this.database.pool.query(
-      `SELECT 1 FROM vehicles
-       WHERE plate = $1 AND status = 'ACTIVE' AND "courierId" <> $2`,
-      [input.plate, input.courierId],
-    );
-    if ((taken.rowCount ?? 0) > 0) {
-      return "conflict";
-    }
+  async saveVehicle(
+    input: SaveVehicleInput,
+  ): Promise<SavedVehicle | "conflict" | "approved-type-locked" | "missing"> {
+    const client = await this.database.pool.connect();
     try {
-      const result = await this.database.pool.query<SavedVehicle>(
+      await client.query("BEGIN");
+      const courier = await client.query<{ status: string }>(
+        `SELECT status::text AS status FROM couriers WHERE id = $1 FOR UPDATE`,
+        [input.courierId],
+      );
+      const currentCourier = courier.rows[0];
+      if (currentCourier === undefined) {
+        await client.query("ROLLBACK");
+        return "missing";
+      }
+
+      const existingVehicle = await client.query<{ type: string }>(
+        `SELECT type::text AS type FROM vehicles WHERE "courierId" = $1 FOR UPDATE`,
+        [input.courierId],
+      );
+      const previousType = existingVehicle.rows[0]?.type;
+      if (
+        currentCourier.status === "APPROVED" &&
+        previousType !== undefined &&
+        previousType !== input.type
+      ) {
+        await client.query("ROLLBACK");
+        return "approved-type-locked";
+      }
+
+      if (input.type === "MOTORCYCLE") {
+        const taken = await client.query(
+          `SELECT 1 FROM vehicles
+           WHERE plate = $1 AND status = 'ACTIVE' AND "courierId" <> $2`,
+          [input.plate, input.courierId],
+        );
+        if ((taken.rowCount ?? 0) > 0) {
+          await client.query("ROLLBACK");
+          return "conflict";
+        }
+      }
+
+      const result = await client.query<SavedVehicle>(
         `INSERT INTO vehicles (
            id, "courierId", type, plate, "soatExpiresOn", "techExpiresOn", status, "createdAt", "updatedAt"
          ) VALUES (
-           gen_random_uuid(), $1, 'MOTORCYCLE', $2, $3::date, $4::date, 'ACTIVE', now(), now()
+           gen_random_uuid(), $1, $2::"VehicleType", $3, $4::date, $5::date, 'ACTIVE', now(), now()
          )
          ON CONFLICT ("courierId") DO UPDATE SET
+           type = EXCLUDED.type,
            plate = EXCLUDED.plate,
            "soatExpiresOn" = EXCLUDED."soatExpiresOn",
            "techExpiresOn" = EXCLUDED."techExpiresOn",
-           type = 'MOTORCYCLE',
            status = 'ACTIVE',
            "updatedAt" = now()
          RETURNING id, type::text AS type, plate, status::text AS status`,
-        [input.courierId, input.plate, input.soatExpiresOn, input.techExpiresOn],
+        [input.courierId, input.type, input.plate, input.soatExpiresOn, input.techExpiresOn],
       );
       const row = result.rows[0];
       if (row === undefined) {
         throw new Error("No se pudo guardar el vehículo");
       }
+      await client.query("COMMIT");
       return row;
     } catch (error) {
+      await client.query("ROLLBACK");
       if (pgCode(error) === "23505") {
         return "conflict";
       }
       throw error;
+    } finally {
+      client.release();
     }
   }
 

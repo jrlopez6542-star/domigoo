@@ -149,7 +149,7 @@ describe("motocicleta y documentos", () => {
        ORDER BY e.enumsortorder`,
     );
     await pool.end();
-    expect(labels.rows.map((row) => row.enumlabel)).toEqual(["MOTORCYCLE"]);
+    expect(labels.rows.map((row) => row.enumlabel)).toEqual(["MOTORCYCLE", "BICYCLE", "ELECTRIC"]);
 
     const first = await courier("moto-uno@example.invalid", "9000000017", admin);
     const second = await courier("moto-dos@example.invalid", "9000000018", admin);

@@ -308,6 +308,8 @@ enum InvitationStatus {
 
 enum VehicleType {
   MOTORCYCLE
+  BICYCLE
+  ELECTRIC
 }
 
 enum VehicleStatus {
@@ -392,14 +394,15 @@ model Courier {
   @@map("couriers")
 }
 
-/// V1 solo admite motocicleta. Otro valor exige una migración y una decisión de producto.
+/// Admite motocicleta, bicicleta o vehículo eléctrico (ORDEN 061).
+/// CHECK SQL: MOTORCYCLE exige placa/SOAT/técnico no nulos; BICYCLE/ELECTRIC los exigen nulos.
 model Vehicle {
   id            String        @id @default(uuid()) @db.Uuid
   courierId     String        @unique @db.Uuid
   type          VehicleType   @default(MOTORCYCLE)
-  plate         String        @unique @db.VarChar(10)
-  soatExpiresOn DateTime      @db.Date
-  techExpiresOn DateTime      @db.Date
+  plate         String?       @unique @db.VarChar(10)
+  soatExpiresOn DateTime?     @db.Date
+  techExpiresOn DateTime?     @db.Date
   status        VehicleStatus @default(ACTIVE)
   createdAt     DateTime      @default(now()) @db.Timestamptz(6)
   updatedAt     DateTime      @updatedAt @db.Timestamptz(6)
@@ -825,6 +828,8 @@ model OperationsPolicy {
   radiusGrowthMeters             Int               @default(1500)
   /// ORDEN 058: radio máximo al que se expande la búsqueda abierta (metros, >= offerRadiusMeters).
   maxRadiusMeters                Int               @default(8000)
+  /// ORDEN 061: radio tope para ofertas a bicicleta y vehículo eléctrico (metros, valor propuesto 2500).
+  nonMotorOfferRadiusMeters      Int               @default(2500)
   pinLength                      Int               @default(6)
   maxPinAttempts                 Int               @default(5)
   trackingHoursAfterTerminal     Int               @default(24)

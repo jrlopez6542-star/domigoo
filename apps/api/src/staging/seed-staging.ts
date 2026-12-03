@@ -189,9 +189,10 @@ async function main(): Promise<void> {
         `INSERT INTO operations_policies (
            id, name, status, "offerRadiusMeters", "directOfferTtlSeconds", "openOfferTtlSeconds",
            "seekingTtlSeconds", "maxOffersPerWave", "locationFreshnessSeconds",
-           "waveIntervalSeconds", "radiusGrowthMeters", "maxRadiusMeters", "publishedAt", "createdAt"
+           "waveIntervalSeconds", "radiusGrowthMeters", "maxRadiusMeters",
+           "nonMotorOfferRadiusMeters", "publishedAt", "createdAt"
          ) VALUES (
-           gen_random_uuid(), 'Politica Staging', 'PUBLISHED', 3000, 180, 180, 900, 4, 120, 180, 1500, 8000, now(), now()
+           gen_random_uuid(), 'Politica Staging', 'PUBLISHED', 3000, 180, 180, 900, 4, 120, 180, 1500, 8000, 2500, now(), now()
          )`,
       );
     } else {

@@ -5,6 +5,7 @@ import { Database } from "../database.js";
 import {
   decideCase,
   evaluateRules,
+  requiredDocuments,
   todayInBogota,
   type RuleCheck,
   type RuleDocument,
@@ -70,7 +71,7 @@ export class VerificationRepository {
       );
       const vehicle = vehicles.rows[0] ?? null;
       const otherPlate =
-        vehicle === null
+        vehicle === null || vehicle.type !== "MOTORCYCLE" || vehicle.plate === null
           ? { rowCount: 0 }
           : await client.query(
               `SELECT 1 FROM vehicles
@@ -243,15 +244,18 @@ export class VerificationRepository {
         [current.courierId, courierStatus],
       );
       if (input.outcome === "APPROVED") {
+        const vehicleRow = await client.query<{ type: string }>(
+          `SELECT type::text AS type FROM vehicles WHERE "courierId" = $1`,
+          [current.courierId],
+        );
+        const docsToAccept = [...requiredDocuments(vehicleRow.rows[0]?.type)];
         await client.query(
           `UPDATE courier_documents
            SET status = 'ACCEPTED', "updatedAt" = now()
            WHERE "courierId" = $1
              AND status = 'UPLOADED'
-             AND type IN (
-               'NATIONAL_ID', 'DRIVER_LICENSE', 'SOAT', 'TECH_INSPECTION', 'VEHICLE_PHOTO', 'PROFILE_PHOTO'
-             )`,
-          [current.courierId],
+             AND type::text = ANY($2::text[])`,
+          [current.courierId, docsToAccept],
         );
       }
       const diff = redactDiff({ from: "PENDING_HUMAN", to: input.outcome });

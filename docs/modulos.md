@@ -231,16 +231,16 @@ stateDiagram-v2
   NEEDS_CHANGES --> SUBMITTED: el domiciliario corrige y reenvía
 ```
 
-Reglas duras de V1, en este orden, todas deterministas:
+Reglas duras, en este orden, todas deterministas (ORDEN 061):
 
 | Código | Falla cuando |
 | --- | --- |
-| `REQUIRED_DOCUMENTS` | Falta alguno de: cédula, licencia, SOAT, tecnomecánica, foto del vehículo, foto de perfil |
+| `REQUIRED_DOCUMENTS` | Falta alguno de los documentos obligatorios según el tipo de vehículo: para `MOTORCYCLE` los 6 (`NATIONAL_ID`, `DRIVER_LICENSE`, `SOAT`, `TECH_INSPECTION`, `VEHICLE_PHOTO`, `PROFILE_PHOTO`); para `BICYCLE` y `ELECTRIC` solo 3 (`NATIONAL_ID`, `PROFILE_PHOTO`, `VEHICLE_PHOTO`) |
 | `FILE_BOUNDS` | El MIME no está en la lista o el tamaño pasa el tope (10 MB por archivo) |
-| `VEHICLE_MOTORCYCLE` | No hay vehículo `ACTIVE` de tipo `MOTORCYCLE` |
-| `PLATE_UNIQUE` | Otra fila `ACTIVE` tiene la misma placa |
-| `SOAT_VALID` | `soatExpiresOn` no es posterior a hoy |
-| `TECH_VALID` | `techExpiresOn` no es posterior a hoy |
+| `VEHICLE_TYPE_ALLOWED` | No hay vehículo `ACTIVE` de uno de los tipos permitidos (`MOTORCYCLE`, `BICYCLE`, `ELECTRIC`). El código histórico `VEHICLE_MOTORCYCLE` se conserva en el catálogo y etiquetas para leer casos previos, pero ya no se emite en casos nuevos |
+| `PLATE_UNIQUE` | En `MOTORCYCLE`: falta placa u otra fila `ACTIVE` tiene la misma placa. En `BICYCLE` y `ELECTRIC`: `NOT_APPLICABLE` |
+| `SOAT_VALID` | En `MOTORCYCLE`: `soatExpiresOn` falta o no es posterior a hoy. En `BICYCLE` y `ELECTRIC`: `NOT_APPLICABLE` |
+| `TECH_VALID` | En `MOTORCYCLE`: `techExpiresOn` falta o no es posterior a hoy. En `BICYCLE` y `ELECTRIC`: `NOT_APPLICABLE` |
 | `IDENTITY_UNIQUE` | Otro domiciliario ya tiene el mismo tipo y número de documento |
 
 Una falla lleva el caso a `NEEDS_CHANGES` y el domiciliario a `NEEDS_CHANGES`. Cero fallas llevan el caso a `PENDING_HUMAN` y el domiciliario a `PENDING_VERIFICATION`. El revisor es quien escribe `APPROVED` o `REJECTED`.
@@ -280,12 +280,15 @@ El restaurante también tiene estado propio. Solo `ACTIVE` publica. `PENDING_REV
 `canReceiveOffer` exige todos estos hechos a la vez:
 
 - `couriers.status = APPROVED`
-- vehículo activo motocicleta, SOAT y tecnomecánica vigentes
-- los seis tipos documentales en `ACCEPTED` y sin `declaredExpiresOn` vencida
+- vehículo `ACTIVE` con sus condiciones por tipo:
+  - `MOTORCYCLE`: SOAT y tecnomecánica vigentes (`> CURRENT_DATE`), los 6 documentos requeridos en `ACCEPTED` sin `declaredExpiresOn` vencida, y distancia `<= radio de la oleada` (`offerRadiusMeters` ampliado por oleadas hasta `maxRadiusMeters`)
+  - `BICYCLE` o `ELECTRIC`: los 3 documentos requeridos (`NATIONAL_ID`, `PROFILE_PHOTO`, `VEHICLE_PHOTO`) en `ACCEPTED` sin `declaredExpiresOn` vencida, sin exigir licencia, SOAT, tecnomecánica ni placa, y distancia `<= LEAST(radio de la oleada, nonMotorOfferRadiusMeters)` (tope por defecto propuesto: 2500 m, nunca más lejos aunque la oleada crezca)
 - disponibilidad `AVAILABLE`
 - `consentId` de geolocalización no revocado
-- `recordedAt` dentro de la frescura
+- `recordedAt` dentro de la frescura (`locationFreshnessSeconds`)
 - ningún pedido no terminal ya asignado
+
+La verificación `isEligible` (despacho directo y comprobación de elegibilidad) aplica exactamente las mismas reglas y radios.
 
 `mustHideCustomerContact` es verdadero mientras la oferta está `PENDING` y también en el tracking. Pasa a falso para el domiciliario asignado desde `ACCEPTED` hasta el estado terminal, porque necesita el teléfono para coordinar la entrega. Las respuestas posteriores al cierre vuelven a ocultarlo.
 

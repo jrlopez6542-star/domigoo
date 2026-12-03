@@ -27,6 +27,7 @@ import {
   MAX_DOCUMENT_BYTES,
   ObjectStorage,
 } from "../storage/object-storage.js";
+import { isVehicleType, type VehicleType } from "../verification/rules.js";
 import { CourierFilesRepository } from "./courier-files.repository.js";
 
 const DOCUMENT_TYPES = [
@@ -86,28 +87,39 @@ export class CourierFilesController {
   ) {}
 
   @Post("vehicle")
-  @ApiOperation({ summary: "Registra la motocicleta del domiciliario" })
+  @ApiOperation({
+    summary: "Registra el vehículo del domiciliario (motocicleta, bicicleta o eléctrico)",
+  })
   async vehicle(
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
-  ): Promise<{ id: string; type: "MOTORCYCLE"; plate: string; status: "ACTIVE" }> {
+  ): Promise<{ id: string; type: VehicleType; plate: string | null; status: "ACTIVE" }> {
     const userId = request.auth?.userId;
-    const parsed = readVehicle(body);
-    if (userId === undefined || parsed === null) {
+    if (userId === undefined) {
       throw new NotFoundException();
+    }
+    const parsed = readVehicle(body);
+    if (!parsed.ok) {
+      throw new HttpException({ message: parsed.message }, 422);
     }
     const courierId = await this.files.findCourierId(userId);
     if (courierId === null) {
       throw new NotFoundException();
     }
-    const saved = await this.files.saveVehicle({ courierId, ...parsed });
+    const saved = await this.files.saveVehicle({ courierId, ...parsed.value });
+    if (saved === "missing") {
+      throw new NotFoundException();
+    }
+    if (saved === "approved-type-locked") {
+      throw new HttpException({ message: "Para cambiar de vehículo contacta a DOMIGOO" }, 422);
+    }
     if (saved === "conflict") {
       throw new HttpException({ message: "Ya hay un vehículo activo con esa placa" }, 409);
     }
-    if (saved.type !== "MOTORCYCLE" || saved.status !== "ACTIVE") {
-      throw new Error("El vehículo de esta versión solo puede ser una motocicleta activa");
+    if (!isVehicleType(saved.type) || saved.status !== "ACTIVE") {
+      throw new Error("El vehículo guardado no tiene un tipo permitido ni estado activo");
     }
-    return { id: saved.id, type: "MOTORCYCLE", plate: saved.plate, status: "ACTIVE" };
+    return { id: saved.id, type: saved.type, plate: saved.plate, status: "ACTIVE" };
   }
 
   @Post("documents")
@@ -196,28 +208,71 @@ export class CourierFilesController {
   }
 }
 
-function readVehicle(body: unknown): {
-  plate: string;
-  soatExpiresOn: string;
-  techExpiresOn: string;
-} | null {
+type ParsedVehicle =
+  | {
+      type: "MOTORCYCLE";
+      plate: string;
+      soatExpiresOn: string;
+      techExpiresOn: string;
+    }
+  | {
+      type: "BICYCLE" | "ELECTRIC";
+      plate: null;
+      soatExpiresOn: null;
+      techExpiresOn: null;
+    };
+
+function readVehicle(
+  body: unknown,
+): { ok: true; value: ParsedVehicle } | { ok: false; message: string } {
   if (typeof body !== "object" || body === null) {
-    return null;
+    return { ok: false, message: "Datos de vehículo inválidos" };
   }
   const record = body as Record<string, unknown>;
-  if (record["type"] !== undefined && record["type"] !== "MOTORCYCLE") {
-    return null;
+  const rawType = record["type"] === undefined ? "MOTORCYCLE" : record["type"];
+  if (!isVehicleType(rawType)) {
+    return {
+      ok: false,
+      message: "Tipo de vehículo no permitido. Usa MOTORCYCLE, BICYCLE o ELECTRIC",
+    };
+  }
+  if (rawType === "BICYCLE" || rawType === "ELECTRIC") {
+    const hasMotoField =
+      (record["plate"] !== undefined && record["plate"] !== null) ||
+      (record["soatExpiresOn"] !== undefined && record["soatExpiresOn"] !== null) ||
+      (record["techExpiresOn"] !== undefined && record["techExpiresOn"] !== null);
+    if (hasMotoField) {
+      return {
+        ok: false,
+        message: "Bicicleta y vehículo eléctrico no deben incluir placa, SOAT ni tecnomecánica",
+      };
+    }
+    return {
+      ok: true,
+      value: {
+        type: rawType,
+        plate: null,
+        soatExpiresOn: null,
+        techExpiresOn: null,
+      },
+    };
   }
   if (typeof record["plate"] !== "string") {
-    return null;
+    return {
+      ok: false,
+      message: "La motocicleta requiere placa, SOAT y tecnomecánica válidos",
+    };
   }
   const plate = normalizePlate(record["plate"]);
   const soatExpiresOn = readDate(record["soatExpiresOn"]);
   const techExpiresOn = readDate(record["techExpiresOn"]);
   if (plate === null || soatExpiresOn === null || techExpiresOn === null) {
-    return null;
+    return {
+      ok: false,
+      message: "La motocicleta requiere placa, SOAT y tecnomecánica válidos",
+    };
   }
-  return { plate, soatExpiresOn, techExpiresOn };
+  return { ok: true, value: { type: "MOTORCYCLE", plate, soatExpiresOn, techExpiresOn } };
 }
 
 function normalizePlate(raw: string): string | null {

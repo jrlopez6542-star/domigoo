@@ -1,8 +1,17 @@
 import { MAX_DOCUMENT_BYTES } from "../storage/object-storage.js";
 
+export const VEHICLE_TYPES = ["MOTORCYCLE", "BICYCLE", "ELECTRIC"] as const;
+
+export type VehicleType = (typeof VEHICLE_TYPES)[number];
+
+export function isVehicleType(value: unknown): value is VehicleType {
+  return VEHICLE_TYPES.some((item) => item === value);
+}
+
 export const RULE_CODES = [
   "REQUIRED_DOCUMENTS",
   "FILE_BOUNDS",
+  "VEHICLE_TYPE_ALLOWED",
   "VEHICLE_MOTORCYCLE",
   "PLATE_UNIQUE",
   "SOAT_VALID",
@@ -11,6 +20,21 @@ export const RULE_CODES = [
 ] as const;
 
 export type RuleCode = (typeof RULE_CODES)[number];
+
+export const RULE_CODE_LABELS: Record<RuleCode, string> = {
+  REQUIRED_DOCUMENTS: "Documentos obligatorios completos",
+  FILE_BOUNDS: "Formato y tamaño de archivos válidos",
+  VEHICLE_TYPE_ALLOWED: "Vehículo activo de tipo permitido (moto, bicicleta o eléctrico)",
+  VEHICLE_MOTORCYCLE: "Vehículo activo tipo motocicleta (histórico)",
+  PLATE_UNIQUE: "Placa única entre vehículos activos",
+  SOAT_VALID: "SOAT vigente",
+  TECH_VALID: "Revisión tecnomecánica vigente",
+  IDENTITY_UNIQUE: "Documento de identidad único",
+};
+
+export function ruleCodeLabel(code: string): string {
+  return code in RULE_CODE_LABELS ? RULE_CODE_LABELS[code as RuleCode] : code;
+}
 
 export type RuleCheck = {
   code: RuleCode;
@@ -27,10 +51,10 @@ export type RuleDocument = {
 
 export type RuleVehicle = {
   type: string;
-  plate: string;
+  plate: string | null;
   status: string;
-  soatExpiresOn: string;
-  techExpiresOn: string;
+  soatExpiresOn: string | null;
+  techExpiresOn: string | null;
 };
 
 export type RuleFacts = {
@@ -41,7 +65,7 @@ export type RuleFacts = {
   today: string;
 };
 
-const REQUIRED = [
+const MOTORCYCLE_REQUIRED_DOCUMENTS = [
   "NATIONAL_ID",
   "DRIVER_LICENSE",
   "SOAT",
@@ -50,6 +74,15 @@ const REQUIRED = [
   "PROFILE_PHOTO",
 ] as const;
 
+const NON_MOTOR_REQUIRED_DOCUMENTS = ["NATIONAL_ID", "PROFILE_PHOTO", "VEHICLE_PHOTO"] as const;
+
+export function requiredDocuments(vehicleType: string | null | undefined): readonly string[] {
+  if (vehicleType === "BICYCLE" || vehicleType === "ELECTRIC") {
+    return NON_MOTOR_REQUIRED_DOCUMENTS;
+  }
+  return MOTORCYCLE_REQUIRED_DOCUMENTS;
+}
+
 const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg"]);
 
 export function evaluateRules(facts: RuleFacts): RuleCheck[] {
@@ -57,8 +90,10 @@ export function evaluateRules(facts: RuleFacts): RuleCheck[] {
     (document) => document.status === "UPLOADED" || document.status === "ACCEPTED",
   );
   const presentTypes = new Set(present.map((document) => document.type));
-  const missing = REQUIRED.filter((type) => !presentTypes.has(type));
   const vehicle = facts.vehicle;
+  const required = requiredDocuments(vehicle?.type);
+  const missing = required.filter((type) => !presentTypes.has(type));
+  const isMotorcycle = vehicle !== null && vehicle.type === "MOTORCYCLE";
 
   return [
     check(
@@ -68,17 +103,25 @@ export function evaluateRules(facts: RuleFacts): RuleCheck[] {
     ),
     fileBounds(present),
     check(
-      "VEHICLE_MOTORCYCLE",
-      vehicle !== null && vehicle.status === "ACTIVE" && vehicle.type === "MOTORCYCLE"
+      "VEHICLE_TYPE_ALLOWED",
+      vehicle !== null && vehicle.status === "ACTIVE" && isVehicleType(vehicle.type)
         ? "PASS"
         : "FAIL",
       {},
     ),
-    vehicle === null
+    !isMotorcycle
       ? check("PLATE_UNIQUE", "NOT_APPLICABLE", {})
-      : check("PLATE_UNIQUE", facts.otherActivePlate ? "FAIL" : "PASS", {}),
-    dateCheck("SOAT_VALID", vehicle?.soatExpiresOn, facts.today),
-    dateCheck("TECH_VALID", vehicle?.techExpiresOn, facts.today),
+      : check(
+          "PLATE_UNIQUE",
+          vehicle.plate === null || facts.otherActivePlate ? "FAIL" : "PASS",
+          {},
+        ),
+    isMotorcycle
+      ? dateCheck("SOAT_VALID", vehicle.soatExpiresOn, facts.today)
+      : check("SOAT_VALID", "NOT_APPLICABLE", {}),
+    isMotorcycle
+      ? dateCheck("TECH_VALID", vehicle.techExpiresOn, facts.today)
+      : check("TECH_VALID", "NOT_APPLICABLE", {}),
     check("IDENTITY_UNIQUE", facts.otherIdentity ? "FAIL" : "PASS", {}),
   ];
 }
@@ -115,11 +158,11 @@ function fileBounds(documents: RuleDocument[]): RuleCheck {
 
 function dateCheck(
   code: "SOAT_VALID" | "TECH_VALID",
-  expiresOn: string | undefined,
+  expiresOn: string | null | undefined,
   today: string,
 ): RuleCheck {
-  if (expiresOn === undefined) {
-    return check(code, "NOT_APPLICABLE", {});
+  if (expiresOn === undefined || expiresOn === null) {
+    return check(code, "FAIL", { expiresOn: null, today });
   }
   return check(code, expiresOn > today ? "PASS" : "FAIL", { expiresOn, today });
 }

@@ -2,7 +2,11 @@ import { Injectable, Optional } from "@nestjs/common";
 import { Database } from "../database.js";
 import { CANDIDATE_SQL } from "../geo/candidate-query.js";
 import { GeoRepository } from "../geo/geo.repository.js";
-import { computeNextWaveAt, computeWaveRadius } from "./wave-search.js";
+import {
+  computeNextWaveAt,
+  computeWaveRadius,
+  DEFAULT_NON_MOTOR_OFFER_RADIUS_METERS,
+} from "./wave-search.js";
 
 export type AdvanceWavesResult = {
   advancedOrders: number;
@@ -99,6 +103,7 @@ export class ExpirationRepository {
         offerRadiusMeters: number;
         radiusGrowthMeters: number;
         maxRadiusMeters: number;
+        nonMotorOfferRadiusMeters?: number | null;
         waveIntervalSeconds: number;
         openOfferTtlSeconds: number;
         maxOffersPerWave: number;
@@ -111,6 +116,7 @@ export class ExpirationRepository {
                 p."offerRadiusMeters",
                 p."radiusGrowthMeters",
                 p."maxRadiusMeters",
+                p."nonMotorOfferRadiusMeters",
                 p."waveIntervalSeconds",
                 p."openOfferTtlSeconds",
                 p."maxOffersPerWave",
@@ -158,6 +164,8 @@ export class ExpirationRepository {
           order.maxRadiusMeters,
           nextWave,
         );
+        const nonMotorRadius =
+          order.nonMotorOfferRadiusMeters ?? DEFAULT_NON_MOTOR_OFFER_RADIUS_METERS;
 
         let courierIds: string[];
         if (this.geo !== undefined) {
@@ -167,6 +175,7 @@ export class ExpirationRepository {
             order.maxOffersPerWave,
             {
               freshnessSeconds: order.locationFreshnessSeconds,
+              nonMotorOfferRadiusMeters: nonMotorRadius,
               excludeCourierIds,
             },
             client,
@@ -177,6 +186,7 @@ export class ExpirationRepository {
             order.branchId,
             order.locationFreshnessSeconds,
             radius,
+            nonMotorRadius,
           ]);
           courierIds = candidateResult.rows
             .map((r) => r.id)

@@ -89,6 +89,21 @@ export function verificationCaseStatusLabel(status: string): string {
   return VERIFICATION_STATUS_LABELS[status] ?? status;
 }
 
+export const VERIFICATION_RULE_LABELS: Record<string, string> = {
+  REQUIRED_DOCUMENTS: "Documentos obligatorios completos",
+  FILE_BOUNDS: "Formato y tamaño de archivos válidos",
+  VEHICLE_TYPE_ALLOWED: "Vehículo activo de tipo permitido (moto, bicicleta o eléctrico)",
+  VEHICLE_MOTORCYCLE: "Vehículo activo tipo motocicleta (histórico)",
+  PLATE_UNIQUE: "Placa única entre vehículos activos",
+  SOAT_VALID: "SOAT vigente",
+  TECH_VALID: "Revisión tecnomecánica vigente",
+  IDENTITY_UNIQUE: "Documento de identidad único",
+};
+
+export function verificationRuleLabel(code: string): string {
+  return VERIFICATION_RULE_LABELS[code] ?? code;
+}
+
 export type AdminSessionIdentity = {
   id?: string;
   email?: string | null;

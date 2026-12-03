@@ -554,9 +554,10 @@ export async function ensureTocancipaCoverageConfig(
       `INSERT INTO operations_policies (
          id, name, status, "offerRadiusMeters", "directOfferTtlSeconds", "openOfferTtlSeconds",
          "seekingTtlSeconds", "maxOffersPerWave", "locationFreshnessSeconds",
-         "waveIntervalSeconds", "radiusGrowthMeters", "maxRadiusMeters", "publishedAt", "createdAt"
+         "waveIntervalSeconds", "radiusGrowthMeters", "maxRadiusMeters",
+         "nonMotorOfferRadiusMeters", "publishedAt", "createdAt"
        ) VALUES (
-         gen_random_uuid(), $1, 'PUBLISHED', 5000, 180, 180, 900, 5, 120, 180, 1500, 8000, now(), now()
+         gen_random_uuid(), $1, 'PUBLISHED', 5000, 180, 180, 900, 5, 120, 180, 1500, 8000, 2500, now(), now()
        )`,
       [TOCANCIPA_DEFAULT_POLICY_NAME],
     );

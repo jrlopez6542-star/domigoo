@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { Database } from "../database.js";
 import {
   DEFAULT_MAX_RADIUS_METERS,
+  DEFAULT_NON_MOTOR_OFFER_RADIUS_METERS,
   DEFAULT_RADIUS_GROWTH_METERS,
   DEFAULT_WAVE_INTERVAL_SECONDS,
 } from "../orders/wave-search.js";
@@ -17,6 +18,7 @@ export type PolicyDraft = {
   waveIntervalSeconds?: number;
   radiusGrowthMeters?: number;
   maxRadiusMeters?: number;
+  nonMotorOfferRadiusMeters?: number;
 };
 
 @Injectable()
@@ -28,12 +30,15 @@ export class PolicyRepository {
     const radiusGrowthMeters = input.radiusGrowthMeters ?? DEFAULT_RADIUS_GROWTH_METERS;
     const maxRadiusMeters =
       input.maxRadiusMeters ?? Math.max(DEFAULT_MAX_RADIUS_METERS, input.offerRadiusMeters);
+    const nonMotorOfferRadiusMeters =
+      input.nonMotorOfferRadiusMeters ?? DEFAULT_NON_MOTOR_OFFER_RADIUS_METERS;
     const result = await this.database.pool.query<{ id: string }>(
       `INSERT INTO operations_policies (
          id, name, status, "offerRadiusMeters", "directOfferTtlSeconds", "openOfferTtlSeconds",
          "seekingTtlSeconds", "maxOffersPerWave", "locationFreshnessSeconds",
-         "waveIntervalSeconds", "radiusGrowthMeters", "maxRadiusMeters", "createdAt"
-       ) VALUES (gen_random_uuid(), $1, 'DRAFT', $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+         "waveIntervalSeconds", "radiusGrowthMeters", "maxRadiusMeters",
+         "nonMotorOfferRadiusMeters", "createdAt"
+       ) VALUES (gen_random_uuid(), $1, 'DRAFT', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
        RETURNING id`,
       [
         input.name,
@@ -46,6 +51,7 @@ export class PolicyRepository {
         waveIntervalSeconds,
         radiusGrowthMeters,
         maxRadiusMeters,
+        nonMotorOfferRadiusMeters,
       ],
     );
     const id = result.rows[0]?.id;

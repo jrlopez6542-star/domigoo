@@ -59,7 +59,7 @@ erDiagram
 
 `couriers.status` es una proyección. Solo cambia en la misma transacción que una decisión de verificación, una suspensión, una rehabilitación o el vencimiento de un documento. El historial está en `verification_cases`, `verification_decisions` y `audit_logs`.
 
-`vehicles.type` solo tiene `MOTORCYCLE`. Otro vehículo es una migración y una decisión de producto, no un valor libre.
+`vehicles.type` admite `MOTORCYCLE`, `BICYCLE` y `ELECTRIC` (ORDEN 061; agregar otro tipo sigue exigiendo migración y decisión de producto). Las columnas `plate`, `soatExpiresOn` y `techExpiresOn` son opcionales en el esquema, con una restricción `CHECK` (`vehicles_type_fields_check`): para `MOTORCYCLE` las tres son obligatorias (`NOT NULL`), y para `BICYCLE` y `ELECTRIC` las tres deben ser `NULL`. El índice único `vehicles_plate_key` conserva unicidad estricta para toda placa no nula y permite múltiples vehículos sin placa (`NULL`). Un domiciliario ya `APPROVED` no puede cambiar el tipo de vehículo desde el autoservicio; antes de ser aprobado el `upsert` limpia los campos de moto al cambiar a `BICYCLE` o `ELECTRIC`.
 
 `courier_documents.storageKey` apunta al adaptador de archivos. No es una URL pública. El SHA-256 permite detectar un archivo repetido y comprobar integridad.
 
@@ -95,7 +95,7 @@ Desde la ORDEN 044 (L4-B) el registro guarda una fila por finalidad, con casilla
 
 `tariff_zones.area` es `geography(MultiPolygon,4326)`. `priority` desempata solapes. `tariff_rules.zoneId` nulo es la regla por defecto.
 
-`operations_policies` fija radio base (`offerRadiusMeters`), TTL de oferta directa (`directOfferTtlSeconds`, 180 s de fábrica), TTL de oferta abierta (`openOfferTtlSeconds`, 180 s de fábrica), TTL de búsqueda (`seekingTtlSeconds`, 900 s de fábrica), tamaño de la ola (`maxOffersPerWave`), parámetros de expansión por oleadas (`waveIntervalSeconds` 180 s, `radiusGrowthMeters` 1500 m, `maxRadiusMeters` 8000 m, con restricción `maxRadiusMeters >= offerRadiusMeters`), longitud del PIN, intentos máximos, horas de vida del tracking tras el cierre y frescura de la posición (`locationFreshnessSeconds`, 120 s). El pedido guarda `operationsPolicyId` al publicarse.
+`operations_policies` fija radio base para motocicleta (`offerRadiusMeters`), radio tope para bicicleta y vehículo eléctrico (`nonMotorOfferRadiusMeters`, 2500 m de fábrica — valor propuesto a confirmar por el propietario, con `CHECK > 0`; las ofertas no-moto usan `LEAST(radio de oleada, nonMotorOfferRadiusMeters)`), TTL de oferta directa (`directOfferTtlSeconds`, 180 s de fábrica), TTL de oferta abierta (`openOfferTtlSeconds`, 180 s de fábrica), TTL de búsqueda (`seekingTtlSeconds`, 900 s de fábrica), tamaño de la ola (`maxOffersPerWave`), parámetros de expansión por oleadas (`waveIntervalSeconds` 180 s, `radiusGrowthMeters` 1500 m, `maxRadiusMeters` 8000 m, con restricción `maxRadiusMeters >= offerRadiusMeters`), longitud del PIN, intentos máximos, horas de vida del tracking tras el cierre y frescura de la posición (`locationFreshnessSeconds`, 120 s). El pedido guarda `operationsPolicyId` al publicarse.
 
 ### Pedido
 
