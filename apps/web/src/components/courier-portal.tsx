@@ -67,6 +67,7 @@ import {
   type CourierOfferPoller,
   type CourierWakeLockController,
 } from "@/lib/courier-live-alerts";
+import { NOT_APPROVED_FOR_OFFERS_MESSAGE } from "@/lib/courier-onboarding";
 import { orderStatusLabel } from "@/lib/order-status";
 import { courierStatusLabel, pickActiveCourierOrder } from "@/lib/portal-helpers";
 import {
@@ -76,6 +77,7 @@ import {
   setStoredActiveRole,
 } from "@/lib/role-session";
 import { ChangePasswordForm, ForceChangePasswordScreen } from "./change-password-form";
+import { CourierOnboardingSteps } from "./courier-onboarding-steps";
 import { RoleAuthCard, type SessionUser } from "./role-auth-card";
 import { RolePanelShell, type RoleNavItem } from "./role-panel-shell";
 
@@ -129,6 +131,8 @@ type CourierContextValue = {
   courierId: string;
   courierStatus: string;
   handleCreateProfile: (e: FormEvent) => Promise<void>;
+  loadMyProfile: () => Promise<void>;
+  setStatusMessage: (v: string) => void;
   // Disponibilidad y ubicación
   availability: "AVAILABLE" | "OFFLINE";
   geoConsentActive: boolean;
@@ -1003,6 +1007,8 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
         courierId,
         courierStatus,
         handleCreateProfile,
+        loadMyProfile,
+        setStatusMessage,
         availability,
         geoConsentActive,
         liveLocationState,
@@ -1793,6 +1799,7 @@ export function CourierHomeScreen() {
   const { availability, courierId, courierStatus, firstName, lastName, orderView } =
     useCourierPortal();
   const courierFullName = `${firstName.trim()} ${lastName.trim()}`.trim();
+  const isNotApproved = !courierId || (courierStatus !== "" && courierStatus !== "APPROVED");
 
   return (
     <div className="dg-stack" data-testid="domiciliario-home-screen">
@@ -1817,10 +1824,32 @@ export function CourierHomeScreen() {
               ? `${courierFullName || "Registrado"}${courierStatus ? ` · ${courierStatusLabel(courierStatus)}` : ""}`
               : "Pendiente por crear"}
           </span>
+          <span className="dg-pill" data-testid="courier-general-status">
+            Estado: {courierStatus ? courierStatusLabel(courierStatus) : "En registro"}
+          </span>
           {orderView ? (
             <span className="dg-pill">Entrega activa ({orderStatusLabel(orderView.status)})</span>
           ) : null}
         </div>
+        {isNotApproved ? (
+          <div
+            className="dg-alert dg-alert--info dg-stack"
+            data-testid="courier-not-approved-notice"
+            style={{ marginTop: "12px", marginBottom: 0, gap: "8px" }}
+          >
+            <p style={{ margin: 0, fontWeight: 600 }}>{NOT_APPROVED_FOR_OFFERS_MESSAGE}</p>
+            <div className="dg-btn-row">
+              <Link
+                href="/domiciliario/perfil"
+                className="dg-btn dg-btn--secondary"
+                data-testid="courier-complete-onboarding-link"
+                style={{ minHeight: "44px", minWidth: "44px" }}
+              >
+                Completar vehículo y documentos
+              </Link>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {orderView ? <CourierActiveOrderCard orderView={orderView} mode="summary" /> : null}
@@ -1833,7 +1862,7 @@ export function CourierHomeScreen() {
         <Link href="/domiciliario/perfil" className="dg-card" style={{ textDecoration: "none" }}>
           <h2 style={{ marginBottom: "6px" }}>Mi perfil y documentos</h2>
           <p className="dg-muted" style={{ margin: 0 }}>
-            Registra tus datos básicos y documento para validación administrativa.
+            Registra tus datos básicos, vehículo y documentos para validación administrativa.
           </p>
         </Link>
 
@@ -1877,6 +1906,8 @@ export function CourierPerfilScreen() {
     courierId,
     courierStatus,
     handleCreateProfile,
+    loadMyProfile,
+    setStatusMessage,
   } = useCourierPortal();
 
   return (
@@ -1886,7 +1917,8 @@ export function CourierPerfilScreen() {
           Mi perfil y documentos
         </h1>
         <p className="dg-muted">
-          Completa tus datos de identificación para habilitar tu perfil operativo.
+          Completa tus datos de identificación, registra tu vehículo y sube tus documentos para
+          enviar tu solicitud a verificación.
         </p>
         <form
           onSubmit={(e) => {
@@ -1954,6 +1986,7 @@ export function CourierPerfilScreen() {
             <button
               type="submit"
               className="dg-btn"
+              style={{ minHeight: "44px", minWidth: "44px" }}
               disabled={!sessionUser || busyAction === "profile"}
             >
               {busyAction === "profile" ? "Guardando..." : "Guardar perfil"}
@@ -1967,6 +2000,14 @@ export function CourierPerfilScreen() {
           </div>
         </form>
       </section>
+
+      <CourierOnboardingSteps
+        sessionActive={Boolean(sessionUser)}
+        courierId={courierId}
+        courierStatus={courierStatus}
+        onProfileRefresh={loadMyProfile}
+        onStatusMessage={setStatusMessage}
+      />
     </div>
   );
 }
@@ -1975,6 +2016,7 @@ export function CourierUbicacionScreen() {
   const {
     sessionUser,
     busyAction,
+    courierStatus,
     availability,
     liveLocationState,
     clockTickMs,
@@ -1985,6 +2027,8 @@ export function CourierUbicacionScreen() {
     handleAvailability,
     handleSendLocation,
   } = useCourierPortal();
+
+  const isNotApproved = courierStatus !== "" && courierStatus !== "APPROVED";
 
   const liveLocationStatusText = formatCourierLiveLocationStatus(
     liveLocationState.lastSentAtMs,
@@ -1997,13 +2041,22 @@ export function CourierUbicacionScreen() {
         <h1 id="courier-availability-title" style={{ marginBottom: "8px" }}>
           Disponibilidad y ubicación
         </h1>
+        {isNotApproved ? (
+          <div
+            className="dg-alert dg-alert--info"
+            data-testid="courier-ubicacion-not-approved-notice"
+            style={{ marginBottom: "12px", overflowWrap: "anywhere" }}
+          >
+            {NOT_APPROVED_FOR_OFFERS_MESSAGE}
+          </div>
+        ) : null}
         <div className="dg-btn-row" style={{ marginBottom: "14px" }}>
           <button
             type="button"
             className="dg-btn"
             data-testid="courier-go-available-btn"
             style={{ minHeight: "44px", minWidth: "44px" }}
-            disabled={!sessionUser || busyAction === "availability"}
+            disabled={!sessionUser || busyAction === "availability" || isNotApproved}
             onClick={() => {
               void handleAvailability("AVAILABLE");
             }}

@@ -142,7 +142,18 @@ async function forward(
   }
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
-  const body = hasBody ? await request.text() : undefined;
+  const isBinaryRequest =
+    contentType !== null &&
+    /^(multipart\/|application\/octet-stream|application\/pdf|image\/)/i.test(contentType.trim());
+  let body: ArrayBuffer | string | undefined;
+  if (hasBody) {
+    if (isBinaryRequest) {
+      const bodyBuffer = await request.arrayBuffer();
+      body = bodyBuffer.byteLength > 0 ? bodyBuffer : undefined;
+    } else {
+      body = await request.text();
+    }
+  }
 
   let upstream: Response;
   try {
@@ -159,16 +170,18 @@ async function forward(
     );
   }
 
-  const responseText = await upstream.text();
   const isNullBodyStatus =
     upstream.status === 204 || upstream.status === 205 || upstream.status === 304;
-  const response = new NextResponse(isNullBodyStatus ? null : responseText, {
+  const responseBody = isNullBodyStatus ? null : await upstream.arrayBuffer();
+  const nosniff = upstream.headers.get("x-content-type-options");
+  const response = new NextResponse(responseBody, {
     status: upstream.status,
     headers: {
       ...(!isNullBodyStatus
         ? {
             "content-type":
               upstream.headers.get("content-type") ?? "application/json; charset=utf-8",
+            ...(nosniff ? { "x-content-type-options": nosniff } : {}),
           }
         : {}),
       "cache-control": "no-store",

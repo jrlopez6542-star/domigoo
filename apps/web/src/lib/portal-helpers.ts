@@ -134,7 +134,7 @@ export function branchStatusLabel(status: string): string {
 
 export const COURIER_STATUS_LABELS: Record<string, string> = {
   REGISTERING: "En registro",
-  PENDING_VERIFICATION: "Pendiente de verificación",
+  PENDING_VERIFICATION: "En revisión",
   NEEDS_CHANGES: "Requiere cambios",
   APPROVED: "Aprobado",
   REJECTED: "Rechazado",
