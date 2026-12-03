@@ -93,7 +93,14 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
 
     // Antes del login, cada rol muestra SOLO su pantalla de acceso (sin apilar formularios internos)
     await page.goto("/");
+    // D13: «Pedir comida» abre el directorio público /cliente/pedir sin pedir sesión (antes iba a /cliente
+    // y mostraba el acceso). El acceso de cliente se sigue comprobando entrando a /cliente.
     await pedirCard.click();
+    await expect(page).toHaveURL(/\/cliente\/pedir$/);
+    await expect(page.getByTestId("client-directory-section")).toBeVisible();
+    await expect(page.getByTestId("tab-login")).toHaveCount(0);
+
+    await page.goto("/cliente");
     await expect(page).toHaveURL(/\/cliente$/);
     await expect(page.getByRole("heading", { name: /cliente/i }).first()).toBeVisible();
     await expect(page.getByTestId("tab-login")).toBeVisible();

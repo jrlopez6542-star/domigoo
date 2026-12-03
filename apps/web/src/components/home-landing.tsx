@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Gift, MapPin, ShoppingBag, Store, Users, UtensilsCrossed } from "lucide-react";
 import { extractTrackingToken } from "@/lib/api-client";
+import { PUBLIC_RESTAURANT_DIRECTORY_PATH } from "@/lib/client-public-paths";
 
 function MotoIcon({ size = 24, strokeWidth = 2 }: { size?: number; strokeWidth?: number }) {
   return (
@@ -97,7 +98,7 @@ export function HomeLanding({ appName }: { appName: string }) {
       <section className="dg-home-body" aria-label="Accesos principales">
         <div className="dg-home-cards">
           <Link
-            href="/cliente"
+            href={PUBLIC_RESTAURANT_DIRECTORY_PATH}
             className="dg-home-card"
             data-testid="home-card-pedir"
             aria-label="Pedir comida"

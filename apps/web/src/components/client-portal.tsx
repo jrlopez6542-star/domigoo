@@ -33,6 +33,7 @@ import {
   resolvePublicDirectoryError,
   type PublicRestaurantItem,
 } from "@/lib/public-directory";
+import { isPublicClientPath } from "@/lib/client-public-paths";
 import { PublicRestaurantDirectoryView } from "@/lib/public-directory-views";
 import { ChangePasswordForm, ForceChangePasswordScreen } from "./change-password-form";
 import { RoleAuthCard, type SessionUser } from "./role-auth-card";
@@ -72,6 +73,8 @@ type ClientPortalContextValue = {
 };
 
 const ClientPortalContext = createContext<ClientPortalContextValue | null>(null);
+// Verdadero solo cuando una pantalla pública de /cliente (directorio) se muestra sin sesión.
+const ClientPublicViewContext = createContext(false);
 
 const CLIENT_NAV_ITEMS: RoleNavItem[] = [
   {
@@ -179,7 +182,12 @@ export function ClientPortalShell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!checkingSession && !sessionUser && pathname !== "/cliente") {
+    if (
+      !checkingSession &&
+      !sessionUser &&
+      pathname !== "/cliente" &&
+      !isPublicClientPath(pathname)
+    ) {
       router.replace("/cliente");
     }
   }, [checkingSession, sessionUser, pathname, router]);
@@ -304,6 +312,16 @@ export function ClientPortalShell({ children }: { children: ReactNode }) {
   }
 
   if (!sessionUser) {
+    if (isPublicClientPath(pathname)) {
+      // D13: directorio público sin sesión; el resto de /cliente sigue exigiéndola.
+      return (
+        <ClientPublicViewContext.Provider value={true}>
+          <div className="dg-stack" data-testid="cliente-public-shell">
+            {children}
+          </div>
+        </ClientPublicViewContext.Provider>
+      );
+    }
     if (pathname !== "/cliente") {
       return (
         <div className="dg-card">
@@ -456,6 +474,7 @@ export function ClientHomeScreen() {
 }
 
 export function ClientPedirScreen() {
+  const isPublicView = useContext(ClientPublicViewContext);
   const [searchInput, setSearchInput] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
   const [items, setItems] = useState<PublicRestaurantItem[]>([]);
@@ -543,14 +562,29 @@ export function ClientPedirScreen() {
             te comparte el enlace de seguimiento en vivo para ver el estado de tu entrega.
           </div>
         </div>
-        <div className="dg-btn-row" style={{ marginTop: "16px" }}>
-          <Link href="/cliente/seguir" className="dg-btn">
-            Seguir un pedido existente
-          </Link>
-          <Link href="/cliente/tarifa" className="dg-btn dg-btn--secondary">
-            Calcular tarifa de domicilio
-          </Link>
-        </div>
+        {isPublicView ? (
+          <div className="dg-btn-row" style={{ marginTop: "16px" }}>
+            <Link href="/" className="dg-btn" data-testid="cliente-pedir-public-seguir">
+              Seguir un pedido existente
+            </Link>
+            <Link
+              href="/cliente"
+              className="dg-btn dg-btn--secondary"
+              data-testid="cliente-pedir-public-login"
+            >
+              Ingresar o registrarme
+            </Link>
+          </div>
+        ) : (
+          <div className="dg-btn-row" style={{ marginTop: "16px" }}>
+            <Link href="/cliente/seguir" className="dg-btn">
+              Seguir un pedido existente
+            </Link>
+            <Link href="/cliente/tarifa" className="dg-btn dg-btn--secondary">
+              Calcular tarifa de domicilio
+            </Link>
+          </div>
+        )}
       </section>
 
       <PublicRestaurantDirectoryView
