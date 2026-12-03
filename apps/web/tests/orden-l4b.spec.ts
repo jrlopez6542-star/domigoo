@@ -112,6 +112,8 @@ async function mockRestaurantApi(
     if (url.endsWith("/orders/mine")) {
       return json({ role: "RESTAURANT", orders: [] });
     }
+    if (url.endsWith("/site"))
+      return json({ branchId: BRANCH_ID, longitude: -73.9125, latitude: 4.9652 });
     if (url.endsWith("/tariffs/quote")) {
       return json({ deliveryFeeCop: 6000, distanceMeters: 1800 });
     }
@@ -192,7 +194,9 @@ test.describe("L4-B — consentimientos separados (044), declaración por pedido
       await mockRestaurantApi(page, captured, { publicPhone: null, publicPhoneAuthorized: false });
       await page.goto("/restaurante/nuevo-domicilio", { waitUntil: "networkidle" });
 
-      await page.getByRole("button", { name: "Cotizar domicilio" }).click();
+      await page.getByLabel("Pega las coordenadas de Google Maps").fill("4.9701, -73.9180");
+      await page.getByRole("button", { name: "Ubicar coordenadas" }).click();
+      await page.getByRole("button", { name: "Confirmar ubicación" }).click();
       await expect(page.locator(".dg-pill", { hasText: "Tarifa mínima publicada" })).toBeVisible();
       await page.getByTestId("wizard-step-2").click();
       await page.getByRole("button", { name: "Crear borrador" }).click();

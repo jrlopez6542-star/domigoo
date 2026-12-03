@@ -119,7 +119,7 @@ async function setupCourierBase(
       documentType: "CC",
       documentNumber,
       firstName: "Domiciliario",
-      lastName: documentNumber,
+      lastName: "Prueba",
     })
     .expect(201);
   return { token, courierId: String(record(created.body)["id"]) };
@@ -554,7 +554,21 @@ describe("ORDEN 061 — vehículos bicicleta y eléctrico (DB CHECKs, API, verif
       .get(`/v1/branches/${branchId}/couriers?radiusMeters=6000`)
       .set("Authorization", `Bearer ${owner}`)
       .expect(200);
-    const ids = (candidatesRes.body as Array<{ id: string }>).map((row) => row.id);
+    const candidates = candidatesRes.body as Array<{
+      courierId: string;
+      displayName: string;
+      vehicleType: string;
+      distanceBucketMeters: number;
+    }>;
+    const ids = candidates.map((row) => row.courierId);
+    expect(candidates.map((row) => row.vehicleType)).toEqual(["BICYCLE", "ELECTRIC", "MOTORCYCLE"]);
+    for (const row of candidates) {
+      expect(Object.keys(row).sort()).toEqual(
+        ["courierId", "displayName", "vehicleType", "distanceBucketMeters"].sort(),
+      );
+      expect(row.displayName).toMatch(/^\S+ \p{L}\.$/u);
+      expect(row.distanceBucketMeters % 100).toBe(0);
+    }
     expect(ids).toEqual([biciNear.courierId, electricNear.courierId, motoFar.courierId]);
     expect(ids).not.toContain(biciFar.courierId);
     expect(ids).not.toContain(biciNoDocs.courierId);

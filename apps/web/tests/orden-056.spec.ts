@@ -1,9 +1,9 @@
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 const SHOTS_DIR =
-  process.env["ORDEN_056_SHOTS_DIR"] ??
-  "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/c1526502-fd9a-444a-8116-357470842a52";
+  process.env["ORDEN_056_SHOTS_DIR"] ?? path.join(process.cwd(), "test-results", "orden-056");
 
 type MockCourierOrder = {
   id: string;
@@ -236,6 +236,7 @@ test.describe("ORDEN 056 — Domiciliario web: recogida, llamar/WhatsApp, Cómo 
       );
       expect(overflow).toBeLessThanOrEqual(0);
 
+      mkdirSync(SHOTS_DIR, { recursive: true });
       await page.screenshot({
         path: path.join(SHOTS_DIR, `orden-056-entrega-${String(viewport.width)}px.png`),
         fullPage: true,
@@ -336,6 +337,7 @@ test.describe("ORDEN 056 — Domiciliario web: recogida, llamar/WhatsApp, Cómo 
     await expect(page.getByTestId("courier-cancel-form")).toBeVisible();
 
     // Captura del diálogo/formulario de cancelación a 390px
+    mkdirSync(SHOTS_DIR, { recursive: true });
     await page.screenshot({
       path: path.join(SHOTS_DIR, "orden-056-cancelar-390px.png"),
       fullPage: true,

@@ -221,15 +221,17 @@ describe("ORDEN 056 — Vista ampliada del domiciliario asignado y reglas de exp
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it("regresión: la vista del restaurante no añade campos de domiciliario", async () => {
+  it("regresión: la vista del restaurante solo añade la proyección mínima del domiciliario", async () => {
     const repo = new OrderRepository(makeMockDbForOrder(makeOrderRow("ACCEPTED"), "restaurant"));
 
     const detail = await repo.findOrderView("11111111-1111-4111-8111-111111111111", "user-owner");
     expect(detail.kind).toBe("ok");
     if (detail.kind === "ok") {
+      expect(detail.order).toMatchObject({ courier: null });
       expect(Object.keys(detail.order).sort()).toEqual(
         [
           "cancelReasonCode",
+          "courier",
           "customerName",
           "customerPhone",
           "deliveryFeeCop",
@@ -250,11 +252,13 @@ describe("ORDEN 056 — Vista ampliada del domiciliario asignado y reglas de exp
     expect(mine).not.toBe("forbidden");
     if (mine !== "forbidden") {
       expect(mine.role).toBe("RESTAURANT");
+      expect(mine.orders[0]?.courier).toBeNull();
       expect(Object.keys(mine.orders[0] ?? {}).sort()).toEqual(
         [
           "branchName",
           "cancelReasonCode",
           "createdAt",
+          "courier",
           "customerName",
           "deliveryFeeCop",
           "dropoffAddress",

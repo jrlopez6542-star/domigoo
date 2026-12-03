@@ -245,7 +245,10 @@ describe("ORDEN 058 — cálculos de oleadas y contratos unitarios", () => {
       ({
         pool: {
           query: (sql: string) => {
-            if (sql.includes("FROM orders o") && sql.includes("WHERE o.id = $1")) {
+            if (
+              sql.includes("FROM orders o") &&
+              (sql.includes("WHERE o.id = $1") || sql.includes("SELECT DISTINCT ON"))
+            ) {
               return Promise.resolve({
                 rows: [
                   {
@@ -257,7 +260,11 @@ describe("ORDEN 058 — cálculos de oleadas y contratos unitarios", () => {
                     foodAmountCop: 25000,
                     deliveryFeeCop: 6000,
                     paymentMethod: "CASH",
-                    assignedCourierId: isRestaurant ? null : "cour-1",
+                    assignedCourierId: "cour-1",
+                    courierFirstName: "Ana María",
+                    courierLastName: "Pérez",
+                    courierVehicleType: "BICYCLE",
+                    createdAt: new Date("2026-12-02T15:00:00.000Z"),
                     customerName: "Cliente",
                     customerPhoneE164: "+573001112233",
                     dropoffAddress: "Calle 8 # 3-20",
@@ -314,6 +321,7 @@ describe("ORDEN 058 — cálculos de oleadas y contratos unitarios", () => {
     expect(restSeeking.kind).toBe("ok");
     if (restSeeking.kind === "ok") {
       expect("search" in restSeeking.order).toBe(true);
+      expect(restSeeking.order).toMatchObject({ courier: null });
       if ("search" in restSeeking.order) {
         expect(restSeeking.order.search).toEqual({
           wave: 2,
@@ -333,7 +341,18 @@ describe("ORDEN 058 — cálculos de oleadas y contratos unitarios", () => {
     expect(restAccepted.kind).toBe("ok");
     if (restAccepted.kind === "ok") {
       expect("search" in restAccepted.order).toBe(false);
+      expect("courier" in restAccepted.order && restAccepted.order.courier).toEqual({
+        displayName: "Ana P.",
+        vehicleType: "BICYCLE",
+      });
     }
+
+    const restaurantRepo = new OrderRepository(makeDb("ACCEPTED", true));
+    const restaurantOrders = await restaurantRepo.listMine("owner-1");
+    expect(restaurantOrders !== "forbidden" && restaurantOrders.orders[0]?.courier).toEqual({
+      displayName: "Ana P.",
+      vehicleType: "BICYCLE",
+    });
 
     const courierView = await new OrderRepository(makeDb("ACCEPTED", false)).findOrderView(
       "ord-1",
@@ -342,6 +361,7 @@ describe("ORDEN 058 — cálculos de oleadas y contratos unitarios", () => {
     expect(courierView.kind).toBe("ok");
     if (courierView.kind === "ok") {
       expect("search" in courierView.order).toBe(false);
+      expect("courier" in courierView.order).toBe(false);
     }
   });
 });

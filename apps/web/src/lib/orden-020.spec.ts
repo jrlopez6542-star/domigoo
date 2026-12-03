@@ -121,7 +121,7 @@ describe("ORDEN 020 - Web: mensajes por estado, alta de restaurante, proxy y lim
     expect(formatBogotaDateTime("no-fecha")).toBe("no-fecha");
   });
 
-  it("proxy web permite solo branches/<id>/hours, branches/<id>/activate y restaurants/<id>/submit y bloquea el resto con 404", async () => {
+  it("proxy web permite acciones de sucursal y restaurante con método exacto y bloquea el resto con 404", async () => {
     const originalFetch = globalThis.fetch;
     const originalApiBaseUrl = process.env["NEXT_PUBLIC_API_BASE_URL"];
     const originalServerApiBaseUrl = process.env["API_BASE_URL"];
@@ -170,13 +170,32 @@ describe("ORDEN 020 - Web: mensajes por estado, alta de restaurante, proxy y lim
       );
       expect(submitRes.status).toBe(200);
 
-      expect(fetched).toHaveLength(3);
+      for (const segments of [
+        ["restaurants", "rest-1", "site"],
+        ["branches", "branch-1", "couriers"],
+      ]) {
+        const res = await GET(
+          new NextRequest(`http://localhost:3000/api/proxy/${segments.join("/")}`),
+          { params: Promise.resolve({ path: segments }) },
+        );
+        expect(res.status).toBe(200);
+      }
+      expect(fetched).toHaveLength(5);
       expect(fetched[0]?.method).toBe("PUT");
       expect(fetched[0]?.url).toBe("https://api.domigoo.test/v1/branches/branch-1/hours");
       expect(fetched[1]?.method).toBe("POST");
       expect(fetched[1]?.url).toBe("https://api.domigoo.test/v1/branches/branch-1/activate");
       expect(fetched[2]?.method).toBe("POST");
       expect(fetched[2]?.url).toBe("https://api.domigoo.test/v1/restaurants/rest-1/submit");
+
+      expect(fetched[3]).toEqual({
+        method: "GET",
+        url: "https://api.domigoo.test/v1/restaurants/rest-1/site",
+      });
+      expect(fetched[4]).toEqual({
+        method: "GET",
+        url: "https://api.domigoo.test/v1/branches/branch-1/couriers",
+      });
 
       const blockedSegments: string[][] = [
         ["branches"],
@@ -189,7 +208,6 @@ describe("ORDEN 020 - Web: mensajes por estado, alta de restaurante, proxy y lim
         ["restaurants", "rest-1"],
         ["restaurants", "rest-1", "members"],
         ["restaurants", "rest-1", "members", "user-1"],
-        ["restaurants", "rest-1", "site"],
         ["restaurants", "rest-1", "activate"],
         ["restaurants", "rest-1", "submit", "extra"],
         ["restaurants", "..", "submit"],
@@ -220,6 +238,8 @@ describe("ORDEN 020 - Web: mensajes por estado, alta de restaurante, proxy y lim
         { handler: POST, method: "POST", segments: ["branches", "branch-1", "hours"] },
         { handler: PUT, method: "PUT", segments: ["branches", "branch-1", "activate"] },
         { handler: GET, method: "GET", segments: ["restaurants", "rest-1", "submit"] },
+        { handler: POST, method: "POST", segments: ["restaurants", "rest-1", "site"] },
+        { handler: POST, method: "POST", segments: ["branches", "branch-1", "couriers"] },
         { handler: POST, method: "POST", segments: ["restaurants", "rest%3F1", "submit"] },
         { handler: POST, method: "POST", segments: ["branches", "a".repeat(65), "activate"] },
       ];
@@ -234,7 +254,7 @@ describe("ORDEN 020 - Web: mensajes por estado, alta de restaurante, proxy y lim
         expect(res.status).toBe(404);
       }
 
-      expect(fetched).toHaveLength(3);
+      expect(fetched).toHaveLength(5);
     } finally {
       globalThis.fetch = originalFetch;
       if (originalApiBaseUrl === undefined) {

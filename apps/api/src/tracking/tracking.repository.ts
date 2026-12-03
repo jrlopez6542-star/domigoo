@@ -20,11 +20,57 @@ export type PublicTrackingEvent = {
   createdAt: string;
 };
 
+export type PublicCourierLocation = {
+  latitude: number;
+  longitude: number;
+  recordedAt: string;
+  ageSeconds: number;
+  state: "LIVE" | "STALE";
+};
+
+export type PublicLocationState = "LIVE" | "STALE" | "UNAVAILABLE" | "NOT_STARTED";
+
+export function projectPublicLocation(
+  status: string,
+  row: { latitude?: number | null; longitude?: number | null; pingAt?: Date | string | null },
+  now = Date.now(),
+): { courierLocation: PublicCourierLocation | null; locationState: PublicLocationState } {
+  if (!DELIVERY_PIN_TRACKING_STATUSES.has(status)) {
+    return { courierLocation: null, locationState: "NOT_STARTED" };
+  }
+  if (
+    typeof row.latitude !== "number" ||
+    !Number.isFinite(row.latitude) ||
+    typeof row.longitude !== "number" ||
+    !Number.isFinite(row.longitude) ||
+    !row.pingAt
+  )
+    return { courierLocation: null, locationState: "UNAVAILABLE" };
+  const time = new Date(row.pingAt).getTime();
+  const age = now - time;
+  if (!Number.isFinite(time) || age < 0 || age > 900_000) {
+    return { courierLocation: null, locationState: "UNAVAILABLE" };
+  }
+  const locationState = age <= 120_000 ? "LIVE" : "STALE";
+  return {
+    locationState,
+    courierLocation: {
+      latitude: Number(row.latitude.toFixed(4)),
+      longitude: Number(row.longitude.toFixed(4)),
+      recordedAt: new Date(time).toISOString(),
+      ageSeconds: Math.floor(age / 1000),
+      state: locationState,
+    },
+  };
+}
+
 export type PublicTrackingView = {
   referenceCode: string;
   status: string;
   restaurantName: string;
   courierFirstName: string | null;
+  courierLocation: PublicCourierLocation | null;
+  locationState: PublicLocationState;
   /** ORDEN 076: código seguro de cancelación ("COURIER_UNAVAILABLE" o null; sin datos internos ni del domiciliario). */
   cancelReasonCode: PublicCancelReasonCode | null;
   deliveryPin?: string;
@@ -186,17 +232,38 @@ export class TrackingRepository {
       courierFirstName: string | null;
       deliveryPinCiphertext: string | null;
       cancelReason?: string | null;
+      latitude?: number | null;
+      longitude?: number | null;
+      pingAt?: Date | string | null;
     }>(
       `SELECT o.id, o."referenceCode", o.status::text AS status,
               r."tradeName" AS "restaurantName",
               c."firstName" AS "courierFirstName",
               o."deliveryPinCiphertext",
-              o."cancelReason"
+              o."cancelReason",
+              ST_Y(ping.location::geometry)::float8 AS latitude,
+              ST_X(ping.location::geometry)::float8 AS longitude,
+              ping."recordedAt" AS "pingAt"
        FROM orders o
        JOIN restaurants r ON r.id = o."restaurantId"
        LEFT JOIN couriers c ON c.id = o."assignedCourierId"
-       WHERE o.id = $1`,
-      [link.orderId],
+       LEFT JOIN LATERAL (
+         SELECT lp.location, lp."recordedAt" FROM location_pings lp
+         WHERE o.status IN ('PICKED_UP', 'AT_DROPOFF') AND lp."orderId" = o.id
+           AND lp."courierId" = c.id AND lp.purpose = 'ACTIVE_SERVICE'
+           AND lp."recordedAt" >= now() - interval '15 minutes'
+           AND lp."recordedAt" >= (
+             SELECT gr."grantedAt" FROM consent_records gr
+             WHERE gr."userId" = c."userId" AND gr.purpose = 'GEOLOCATION' AND gr."revokedAt" IS NULL
+             ORDER BY gr."grantedAt" DESC LIMIT 1
+           )
+         ORDER BY lp."recordedAt" DESC, lp.id DESC LIMIT 1
+       ) ping ON true
+       WHERE o.id = $1 AND EXISTS (
+         SELECT 1 FROM tracking_links l WHERE l.id = $2 AND l."tokenHash" = $3
+           AND l."revokedAt" IS NULL AND l."expiresAt" > now()
+       )`,
+      [link.orderId, link.id, tokenHash],
     );
     const order = orderQuery.rows[0];
     if (order === undefined) {
@@ -234,6 +301,7 @@ export class TrackingRepository {
       // ORDEN 076: sin datos del domiciliario en seguimiento público si se canceló por COURIER_UNAVAILABLE.
       courierFirstName: cancelReasonCode === "COURIER_UNAVAILABLE" ? null : order.courierFirstName,
       cancelReasonCode,
+      ...projectPublicLocation(order.status, order),
       ...(deliveryPin !== undefined ? { deliveryPin } : {}),
       events: eventsQuery.rows.map((ev) => ({
         fromStatus: ev.fromStatus,

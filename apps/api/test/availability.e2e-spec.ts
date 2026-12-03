@@ -52,7 +52,7 @@ function ids(value: unknown): string[] {
   if (!Array.isArray(value)) {
     throw new Error("La lista no es un arreglo");
   }
-  return value.map((item) => String(record(item)["id"]));
+  return value.map((item) => String(record(item)["courierId"]));
 }
 
 async function createApp(env: AppEnv): Promise<INestApplication> {

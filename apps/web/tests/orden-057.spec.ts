@@ -1,9 +1,9 @@
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 const SHOTS_DIR =
-  process.env["ORDEN_057_SHOTS_DIR"] ??
-  "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/c1526502-fd9a-444a-8116-357470842a52";
+  process.env["ORDEN_057_SHOTS_DIR"] ?? path.join(process.cwd(), "test-results", "orden-057");
 
 const ORDER_ID = "ord-057-active";
 
@@ -236,6 +236,7 @@ test.describe("ORDEN 057 — Restaurante: sondeo automático, revocar enlace y v
       );
       expect(overflow).toBeLessThanOrEqual(0);
 
+      mkdirSync(SHOTS_DIR, { recursive: true });
       await page.screenshot({
         path: path.join(SHOTS_DIR, `orden-057-pedidos-${String(viewport.width)}px.png`),
         fullPage: true,
@@ -247,6 +248,7 @@ test.describe("ORDEN 057 — Restaurante: sondeo automático, revocar enlace y v
         "El cliente dejará de ver el seguimiento",
       );
       if (viewport.width === 360) {
+        mkdirSync(SHOTS_DIR, { recursive: true });
         await page.screenshot({
           path: path.join(SHOTS_DIR, "orden-057-revocar-360px.png"),
           fullPage: true,

@@ -243,6 +243,15 @@ jobs:
         env:
           DATABASE_URL: postgresql://domigoo:domigoo@127.0.0.1:5432/domigoo
 
+      - name: Crear documentos sintéticos para el registro de prueba
+        env:
+          POSTGIS_SERVICE_ID: ${{ job.services.postgis.id }}
+        run: |
+          test -n "$POSTGIS_SERVICE_ID"
+          docker exec -i -e PGOPTIONS='-c domigoo.fixture_scope=github-actions-playwright' \
+            "$POSTGIS_SERVICE_ID" psql --set ON_ERROR_STOP=1 --username domigoo --dbname domigoo \
+            < apps/api/test/fixtures/ci-registration-documents.sql
+
       - name: Build API, Web y Admin
         run: |
           pnpm --filter @domigoo/api exec tsc -p tsconfig.build.json

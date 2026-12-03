@@ -16,6 +16,9 @@ import {
 import { ClipboardList, Home, PlusCircle, ShieldCheck, Store } from "lucide-react";
 import { callProxy, PASSWORD_CHANGE_REQUIRED_EVENT } from "@/lib/api-client";
 import type { CreateRestaurantPayload, QuotePayload } from "@/lib/contracts";
+import { DomigooMap } from "./domigoo-map";
+import { nudgeDeliveryPoint, readDeliveryCoordinates } from "@/lib/maps/delivery-point";
+import { isInsideBounds, TOCANCIPA_CENTER, type MapPoint } from "@/lib/maps/tocancipa";
 import {
   findCurrentDocumentByKind,
   GEO_CONSENT_UNAVAILABLE_MESSAGE,
@@ -102,6 +105,8 @@ import {
 import { ChangePasswordForm, ForceChangePasswordScreen } from "./change-password-form";
 import { RoleAuthCard, type SessionUser } from "./role-auth-card";
 import { RolePanelShell, type RoleNavItem } from "./role-panel-shell";
+import { courierVehicleTypeLabel } from "@/lib/courier-onboarding";
+import { RestaurantCourierPicker, type RestaurantCourier } from "./restaurant-courier-picker";
 
 type OrderView = {
   id: string;
@@ -117,6 +122,7 @@ type OrderView = {
   deliveryFeeSetAt?: string | null;
   minimumDeliveryFeeCop?: number | null;
   pickupPin?: string;
+  courier?: RestaurantCourier | null;
   /** ORDEN 076: código seguro de cancelación ("COURIER_UNAVAILABLE" o null; sin datos internos). */
   cancelReasonCode?: "COURIER_UNAVAILABLE" | null;
   /** ORDEN 058/059: progreso de búsqueda por oleadas cuando status === "SEEKING_COURIER". */
@@ -159,6 +165,7 @@ export type RestaurantOrderSummary = {
   customerName: string | null;
   dropoffAddress: string | null;
   pickupPin?: string;
+  courier?: RestaurantCourier | null;
   /** ORDEN 076: código seguro de cancelación ("COURIER_UNAVAILABLE" o null; sin datos internos). */
   cancelReasonCode?: "COURIER_UNAVAILABLE" | null;
   /** ORDEN 058/059: progreso de búsqueda por oleadas cuando status === "SEEKING_COURIER". */
@@ -248,8 +255,12 @@ type RestaurantContextValue = {
   setCustomerPhone: (v: string) => void;
   dropoffAddress: string;
   setDropoffAddress: (v: string) => void;
-  dropoffLongitude: string;
-  dropoffLatitude: string;
+  dropoffPoint: MapPoint | null;
+  confirmedDropoff: MapPoint | null;
+  branchOrigin: MapPoint | null;
+  quoteDistance: number | null;
+  updateDropoffPoint: (point: MapPoint | null) => void;
+  confirmDropoffPoint: () => Promise<void>;
   publishMode: "OPEN" | "DIRECT";
   setPublishMode: (v: "OPEN" | "DIRECT") => void;
   customerDataDeclared: boolean;
@@ -374,7 +385,12 @@ export function RestaurantPortalShell({
   const [branchLongitude, setBranchLongitude] = useState("-73.9125");
   const [branchLatitude, setBranchLatitude] = useState("4.9652");
   const [restaurantId, setRestaurantId] = useState("");
-  const [branchId, setBranchId] = useState("");
+  const [branchId, setBranchIdValue] = useState("");
+  const [courierId, setCourierId] = useState("");
+  const setBranchId = useCallback((value: string) => {
+    setBranchIdValue(value);
+    if (value !== branchIdRef.current) setCourierId("");
+  }, []);
   const branchIdRef = useRef(branchId);
   const [branches, setBranches] = useState<RestaurantBranchItem[]>([]);
   const [loadingBranches, setLoadingBranches] = useState(false);
@@ -400,12 +416,49 @@ export function RestaurantPortalShell({
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [dropoffAddress, setDropoffAddress] = useState("");
-  const [dropoffLongitude, setDropoffLongitude] = useState("-73.9180");
-  const [dropoffLatitude, setDropoffLatitude] = useState("4.9701");
+  const [dropoffPoint, setDropoffPoint] = useState<MapPoint | null>(null);
+  const [confirmation, setConfirmation] = useState<{ point: MapPoint; branchId: string } | null>(
+    null,
+  );
+  const confirmationRef = useRef<typeof confirmation>(null);
+  const [quoteDistance, setQuoteDistance] = useState<number | null>(null);
+  const [origin, setOrigin] = useState<{ branchId: string; point: MapPoint } | null>(null);
+  const previousPointsRef = useRef(new Map<string, MapPoint>());
+  const confirmedDropoff = confirmation?.branchId === branchId ? confirmation.point : null;
+  const branchOrigin = origin?.branchId === branchId ? origin.point : null;
+
+  function updateDropoffPoint(point: MapPoint | null) {
+    setDropoffPoint(point);
+    setConfirmation(null);
+    confirmationRef.current = null;
+    setMinimumFeeCop(null);
+    setQuoteDistance(null);
+    setQuoteSummary("");
+  }
+
+  useEffect(() => {
+    if (!sessionUser || !restaurantId || !branchId) return;
+    let alive = true;
+    void callProxy<{ branchId: string; longitude: number; latitude: number }>(
+      `restaurants/${encodeURIComponent(restaurantId)}/site`,
+      "GET",
+    )
+      .then((site) => {
+        const point = { lng: site.longitude, lat: site.latitude };
+        if (alive && site.branchId === branchId && isInsideBounds(point)) {
+          setOrigin({ branchId, point });
+        }
+      })
+      .catch(() => {
+        // La cotización reintenta el origen y muestra el error si no se puede verificar.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [sessionUser, restaurantId, branchId]);
   const [publishMode, setPublishMode] = useState<"OPEN" | "DIRECT">("OPEN");
   // ORDEN 041 (L4-B): sin marcar por defecto y se desmarca tras cada publicación (es por pedido).
   const [customerDataDeclared, setCustomerDataDeclared] = useState(false);
-  const [courierId, setCourierId] = useState("");
 
   // Recorrido
   const [myOrders, setMyOrders] = useState<RestaurantOrderSummary[]>([]);
@@ -729,8 +782,7 @@ export function RestaurantPortalShell({
           setBranchLatitude(lat);
           setBranchGeoStatus(`Ubicación de sucursal: ${lat}, ${lng}`);
         } else {
-          setDropoffLongitude(lng);
-          setDropoffLatitude(lat);
+          updateDropoffPoint({ lng: Number(lng), lat: Number(lat) });
           setDropoffGeoStatus(`Ubicación de entrega: ${lat}, ${lng}`);
         }
         setStatusMessage("Ubicación obtenida desde tu dispositivo.");
@@ -982,20 +1034,29 @@ export function RestaurantPortalShell({
 
   useEffect(() => {
     setMinimumFeeCop(null);
+    setQuoteDistance(null);
     setQuoteSummary("");
-  }, [branchLongitude, branchLatitude, dropoffLongitude, dropoffLatitude]);
+  }, [branchId]);
 
-  async function handleQuote() {
+  async function quoteConfirmed(entry: NonNullable<typeof confirmation>) {
     await runAction("quote", async () => {
+      if (!restaurantId || !entry.branchId) {
+        throw new Error("Selecciona una sucursal para poder cotizar.");
+      }
+      const site = await callProxy<{ branchId: string; longitude: number; latitude: number }>(
+        `restaurants/${encodeURIComponent(restaurantId)}/site`,
+        "GET",
+      );
+      const point = { lng: site.longitude, lat: site.latitude };
+      if (site.branchId !== entry.branchId || !isInsideBounds(point)) {
+        throw new Error(
+          "No pudimos verificar la ubicación de esta sucursal. Selecciona una sede con punto confirmado.",
+        );
+      }
+      if (confirmationRef.current !== entry || branchIdRef.current !== entry.branchId) return;
       const payload: QuotePayload = {
-        origin: {
-          longitude: Number(branchLongitude),
-          latitude: Number(branchLatitude),
-        },
-        destination: {
-          longitude: Number(dropoffLongitude),
-          latitude: Number(dropoffLatitude),
-        },
+        origin: { longitude: point.lng, latitude: point.lat },
+        destination: { longitude: entry.point.lng, latitude: entry.point.lat },
         at: new Date().toISOString(),
       };
       const data = await callProxy<{ deliveryFeeCop: number; distanceMeters?: number }>(
@@ -1003,11 +1064,31 @@ export function RestaurantPortalShell({
         "POST",
         payload,
       );
+      if (confirmationRef.current !== entry || branchIdRef.current !== entry.branchId) return;
+      setOrigin({ branchId: entry.branchId, point });
       setMinimumFeeCop(data.deliveryFeeCop);
+      setQuoteDistance(data.distanceMeters ?? null);
       setDeliveryFeeCop(String(data.deliveryFeeCop));
       setQuoteSummary(`Tarifa mínima publicada: ${formatCop(data.deliveryFeeCop)}`);
       setStatusMessage("Cotización calculada.");
     });
+  }
+
+  async function confirmDropoffPoint() {
+    if (dropoffPoint === null || !isInsideBounds(dropoffPoint) || !branchId) return;
+    const entry = { point: dropoffPoint, branchId };
+    confirmationRef.current = entry;
+    setConfirmation(entry);
+    await quoteConfirmed(entry);
+  }
+
+  async function handleQuote() {
+    const entry = confirmationRef.current;
+    if (!entry || entry.branchId !== branchId) {
+      setErrorMessage("Confirma el punto de entrega en el mapa.");
+      return;
+    }
+    await quoteConfirmed(entry);
   }
 
   async function handleCreateDraft(e: FormEvent) {
@@ -1056,6 +1137,16 @@ export function RestaurantPortalShell({
       setErrorMessage(CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE);
       return;
     }
+    if (confirmedDropoff === null || minimumFeeCop === null) {
+      setErrorMessage(
+        "Confirma el punto de entrega en el mapa y cotiza el domicilio antes de publicar.",
+      );
+      return;
+    }
+    if (publishMode === "DIRECT" && !courierId) {
+      setErrorMessage("Selecciona un domiciliario disponible o publica para todos.");
+      return;
+    }
     await runAction("publish", async () => {
       const basePayload =
         publishMode === "DIRECT"
@@ -1065,16 +1156,16 @@ export function RestaurantPortalShell({
               customerName,
               customerPhone,
               dropoffAddress,
-              longitude: Number(dropoffLongitude),
-              latitude: Number(dropoffLatitude),
+              longitude: confirmedDropoff.lng,
+              latitude: confirmedDropoff.lat,
             }
           : {
               mode: "OPEN",
               customerName,
               customerPhone,
               dropoffAddress,
-              longitude: Number(dropoffLongitude),
-              latitude: Number(dropoffLatitude),
+              longitude: confirmedDropoff.lng,
+              latitude: confirmedDropoff.lat,
             };
       const payload = withCustomerDataDeclaration(basePayload, customerDataDeclared);
       if (payload === null) {
@@ -1101,6 +1192,7 @@ export function RestaurantPortalShell({
             : {}),
           ...(parsedSearch !== null ? { search: parsedSearch } : {}),
         });
+        if (orderId) previousPointsRef.current.set(orderId, confirmedDropoff);
         setStatusMessage(
           data.status === "SEEKING_COURIER"
             ? "Pedido publicado. Estamos buscando domiciliario."
@@ -1136,6 +1228,7 @@ export function RestaurantPortalShell({
       setCustomerName(prefill.customerName);
       setCustomerPhone(prefill.customerPhone);
       setDropoffAddress(prefill.dropoffAddress);
+      updateDropoffPoint(previousPointsRef.current.get(targetOrder.id) ?? null);
       setPublishMode(prefill.publishMode);
       setCourierId("");
       // ORDEN 041: las declaraciones/consentimientos por pedido SIEMPRE quedan sin marcar.
@@ -1425,8 +1518,12 @@ export function RestaurantPortalShell({
         setCustomerPhone,
         dropoffAddress,
         setDropoffAddress,
-        dropoffLongitude,
-        dropoffLatitude,
+        dropoffPoint,
+        confirmedDropoff,
+        branchOrigin,
+        quoteDistance,
+        updateDropoffPoint,
+        confirmDropoffPoint,
         publishMode,
         setPublishMode,
         customerDataDeclared,
@@ -2137,8 +2234,12 @@ export function RestaurantNuevoDomicilioScreen() {
     setCustomerPhone,
     dropoffAddress,
     setDropoffAddress,
-    dropoffLongitude,
-    dropoffLatitude,
+    dropoffPoint,
+    confirmedDropoff,
+    branchOrigin,
+    quoteDistance,
+    updateDropoffPoint,
+    confirmDropoffPoint,
     publishMode,
     setPublishMode,
     customerDataDeclared,
@@ -2157,6 +2258,10 @@ export function RestaurantNuevoDomicilioScreen() {
     republishNotice,
   } = useRestaurantPortal();
 
+  const [pastedPoint, setPastedPoint] = useState("");
+  const [pointError, setPointError] = useState("");
+  const validPoint = dropoffPoint !== null && isInsideBounds(dropoffPoint);
+  const mapCenter = branchOrigin ?? TOCANCIPA_CENTER;
   const selectedBranch = branches.find((b) => b.id === branchId) ?? branches[0];
   const hasNoBranches = !loadingBranches && branches.length === 0 && !branchId;
   const canCancelActiveDraft = Boolean(
@@ -2306,6 +2411,96 @@ export function RestaurantNuevoDomicilioScreen() {
                 </small>
               </label>
             </div>
+            <section className="dg-stack" aria-label="Punto de entrega">
+              <h3>Mueve el pin hasta la puerta del cliente</h3>
+              <DomigooMap
+                center={mapCenter}
+                zoom={13}
+                markers={[]}
+                {...(dropoffPoint && validPoint ? { pin: dropoffPoint } : {})}
+                interactive
+                fallback="external"
+                onPinChange={(point) => {
+                  setPointError("");
+                  updateDropoffPoint(point);
+                }}
+              />
+              <label className="dg-field">
+                <span>Pega las coordenadas de Google Maps</span>
+                <input
+                  className="dg-input"
+                  placeholder="4.9701, -73.9180"
+                  value={pastedPoint}
+                  onChange={(event) => {
+                    setPastedPoint(event.target.value);
+                    setPointError("");
+                    updateDropoffPoint(null);
+                  }}
+                />
+                <small>
+                  En Google Maps, mantén presionado el punto y toca las coordenadas para copiarlas.
+                </small>
+              </label>
+              <div className="dg-btn-row">
+                <button
+                  type="button"
+                  className="dg-btn dg-btn--secondary"
+                  style={{ minHeight: 44 }}
+                  onClick={() => {
+                    const point = readDeliveryCoordinates(pastedPoint);
+                    if (!point) {
+                      setPointError("Pega dos coordenadas: latitud y longitud.");
+                      return;
+                    }
+                    updateDropoffPoint(point);
+                    setPointError("");
+                  }}
+                >
+                  Ubicar coordenadas
+                </button>
+                {validPoint ? (
+                  <button
+                    type="button"
+                    className="dg-btn dg-btn--secondary"
+                    style={{ minHeight: 44 }}
+                    onKeyDown={(event) => {
+                      if (!event.key.startsWith("Arrow")) return;
+                      event.preventDefault();
+                      const next = nudgeDeliveryPoint(dropoffPoint, event.key);
+                      if (next) updateDropoffPoint(next);
+                    }}
+                  >
+                    Ajustar el pin con las flechas
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="dg-btn"
+                  style={{ minHeight: 44 }}
+                  disabled={!validPoint || busyAction === "quote" || !branchId}
+                  onClick={() => {
+                    void confirmDropoffPoint();
+                  }}
+                >
+                  Confirmar ubicación
+                </button>
+              </div>
+              {pointError ? <p role="alert">{pointError}</p> : null}
+              {dropoffPoint && !validPoint ? (
+                <p role="alert">Ese punto está fuera de la zona de cobertura.</p>
+              ) : null}
+              <p role="status">
+                {dropoffPoint
+                  ? `Latitud/longitud: ${dropoffPoint.lat.toFixed(6)}, ${dropoffPoint.lng.toFixed(6)}.`
+                  : ""}
+                {confirmedDropoff
+                  ? " Punto confirmado ✓"
+                  : " Confirma el punto de entrega en el mapa."}
+                {quoteDistance !== null
+                  ? ` · Distancia a la sucursal: ${(quoteDistance / 1000).toLocaleString("es-CO", { maximumFractionDigits: 1 })} km`
+                  : ""}
+              </p>
+            </section>
             <div className="dg-btn-row">
               <button
                 type="button"
@@ -2612,6 +2807,7 @@ export function RestaurantNuevoDomicilioScreen() {
                     className="dg-select"
                     value={publishMode}
                     onChange={(e) => {
+                      setCourierId("");
                       setPublishMode(e.target.value as "OPEN" | "DIRECT");
                     }}
                   >
@@ -2619,20 +2815,17 @@ export function RestaurantNuevoDomicilioScreen() {
                     <option value="DIRECT">Asignación directa</option>
                   </select>
                 </label>
-                {publishMode === "DIRECT" ? (
-                  <label className="dg-field" htmlFor="rest-courier-id">
-                    <span>ID del domiciliario</span>
-                    <input
-                      id="rest-courier-id"
-                      className="dg-input"
-                      type="text"
-                      value={courierId}
-                      onChange={(e) => {
-                        setCourierId(e.target.value);
-                      }}
-                      required
-                    />
-                  </label>
+                {publishMode === "DIRECT" && branchId ? (
+                  <RestaurantCourierPicker
+                    key={branchId}
+                    branchId={branchId}
+                    value={courierId}
+                    onChange={setCourierId}
+                    onOpen={() => {
+                      setCourierId("");
+                      setPublishMode("OPEN");
+                    }}
+                  />
                 ) : null}
                 <label className="dg-field" htmlFor="rest-customer-name">
                   <span>Nombre del cliente</span>
@@ -2679,31 +2872,21 @@ export function RestaurantNuevoDomicilioScreen() {
                 {dropoffGeoStatus}
               </p>
 
-              <details className="dg-details">
-                <summary>Opciones avanzadas (coordenadas de entrega)</summary>
-                <div className="dg-grid-2">
-                  <label className="dg-field" htmlFor="rest-dropoff-lng">
-                    <span>Longitud de entrega (solo lectura)</span>
-                    <input
-                      id="rest-dropoff-lng"
-                      className="dg-input"
-                      type="text"
-                      value={dropoffLongitude}
-                      readOnly
-                    />
-                  </label>
-                  <label className="dg-field" htmlFor="rest-dropoff-lat">
-                    <span>Latitud de entrega (solo lectura)</span>
-                    <input
-                      id="rest-dropoff-lat"
-                      className="dg-input"
-                      type="text"
-                      value={dropoffLatitude}
-                      readOnly
-                    />
-                  </label>
-                </div>
-              </details>
+              <p role="status">
+                {confirmedDropoff && minimumFeeCop !== null
+                  ? "Punto confirmado ✓"
+                  : "Confirma el punto de entrega en el mapa y cotiza el domicilio."}
+              </p>
+              <button
+                type="button"
+                className="dg-btn dg-btn--secondary"
+                style={{ minHeight: 44 }}
+                onClick={() => {
+                  setStep(1);
+                }}
+              >
+                Revisar punto de entrega
+              </button>
 
               <div className="dg-check-group" data-testid="customer-data-declaration">
                 <label className="dg-check-row dg-check-row--touch">
@@ -2736,7 +2919,13 @@ export function RestaurantNuevoDomicilioScreen() {
                   className="dg-btn"
                   style={{ minHeight: "44px", minWidth: "44px" }}
                   disabled={
-                    !sessionUser || !orderId || busyAction === "publish" || restaurantNotActive
+                    !sessionUser ||
+                    !orderId ||
+                    busyAction === "publish" ||
+                    restaurantNotActive ||
+                    confirmedDropoff === null ||
+                    minimumFeeCop === null ||
+                    (publishMode === "DIRECT" && !courierId)
                   }
                 >
                   {busyAction === "publish" ? "Publicando..." : "Publicar domicilio"}
@@ -3000,6 +3189,9 @@ export function RestaurantPedidosScreen() {
                     {item.customerName ? `Cliente: ${item.customerName} · ` : ""}
                     {item.dropoffAddress ? `Destino: ${item.dropoffAddress} · ` : ""}
                     Domicilio: ${item.deliveryFeeCop.toLocaleString("es-CO")} COP
+                    {item.courier
+                      ? ` · Domiciliario: ${item.courier.displayName} · ${courierVehicleTypeLabel(item.courier.vehicleType)}`
+                      : ""}
                     {item.pickupPin ? ` · PIN recogida: ${item.pickupPin}` : ""}
                   </p>
                   {waveDisplay ? (
@@ -3202,6 +3394,9 @@ export function RestaurantPedidosScreen() {
                 Estado: <strong>{orderStatusLabel(orderView.status)}</strong>
               </>
             ) : null}
+            {orderView.courier
+              ? ` · Domiciliario: ${orderView.courier.displayName} · ${courierVehicleTypeLabel(orderView.courier.vehicleType)}`
+              : ""}
             {orderView.pickupPin ? ` · PIN recogida: ${orderView.pickupPin}` : ""}
             {typeof orderView.deliveryFeeCop === "number" &&
             typeof orderView.minimumDeliveryFeeCop === "number" ? (

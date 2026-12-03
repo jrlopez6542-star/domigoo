@@ -40,6 +40,12 @@ async function mockRestaurantApi(page: Page, created: { body: unknown }[]): Prom
     if (url.endsWith("/orders/mine")) {
       return json({ role: "RESTAURANT", orders: [] });
     }
+    if (url.endsWith("/site"))
+      return json({
+        branchId: "11111111-1111-4111-8111-111111111111",
+        longitude: -73.9125,
+        latitude: 4.9652,
+      });
     if (url.endsWith("/tariffs/quote")) {
       return json({ deliveryFeeCop: MINIMUM_FEE, distanceMeters: 1800 });
     }
@@ -76,7 +82,9 @@ test.describe("ORDEN 040 (L4-A) - valor acordado del domicilio >= tarifa mínima
       await expect(help).toContainText("DOMIGOO solo registra este valor");
       await shot(page, `040-paso1-sin-cotizar-${String(viewport.width)}`);
 
-      await page.getByRole("button", { name: "Cotizar domicilio" }).click();
+      await page.getByLabel("Pega las coordenadas de Google Maps").fill("4.9701, -73.9180");
+      await page.getByRole("button", { name: "Ubicar coordenadas" }).click();
+      await page.getByRole("button", { name: "Confirmar ubicación" }).click();
       await expect(page.locator(".dg-pill", { hasText: "Tarifa mínima publicada" })).toBeVisible();
       await expect(help).toContainText("igual o mayor a la mínima, nunca menor");
       await expect(help).toContainText("$6.000 COP");
