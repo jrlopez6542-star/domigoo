@@ -194,8 +194,35 @@ jobs:
       - name: Instalar
         run: pnpm install --frozen-lockfile
 
+      - name: Versión de Playwright del lockfile
+        id: playwright_version
+        run: |
+          PW_VERSION="$(sed -n -E 's/^  playwright@([0-9][^:(]*):.*/\1/p' pnpm-lock.yaml | head -n 1)"
+          if [ -z "$PW_VERSION" ]; then
+            echo "No se encontró la versión de playwright en pnpm-lock.yaml" >&2
+            exit 1
+          fi
+          echo "version=$PW_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Caché de navegadores de Playwright
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ steps.playwright_version.outputs.version }}-chromium
+
       - name: Instalar Chromium para Playwright
-        run: pnpm --filter @domigoo/web exec playwright install --with-deps chromium
+        timeout-minutes: 10
+        run: |
+          for attempt in 1 2 3; do
+            echo "Intento $attempt de 3: playwright install --with-deps chromium"
+            if timeout 180 pnpm --filter @domigoo/web exec playwright install --with-deps chromium; then
+              exit 0
+            fi
+            echo "Falló el intento $attempt" >&2
+            sleep 10
+          done
+          echo "No se pudo instalar Chromium tras 3 intentos" >&2
+          exit 1
 
       - name: Migrar base de pruebas
         run: pnpm --filter @domigoo/api exec prisma migrate deploy
