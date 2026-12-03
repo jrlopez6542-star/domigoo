@@ -185,15 +185,26 @@ export class ExpirationRepository {
         }
 
         // 4. Emitir ofertas de la nueva oleada y encolar notificaciones.
+        // ORDEN 076: revalidar con cerrojo (FOR SHARE ... SKIP LOCKED) que el courier siga
+        // APPROVED y AVAILABLE justo antes de insertar la oferta; si está bloqueado o suspendido, saltarlo.
         for (const courierId of courierIds) {
-          const courier = await client.query<{ userId: string }>(
-            `SELECT "userId" FROM couriers WHERE id = $1`,
+          const courier = await client.query<{ userId: string; status: string; state: string }>(
+            `SELECT c."userId", c.status::text AS status, a.state::text AS state
+             FROM couriers c
+             JOIN courier_availabilities a ON a."courierId" = c.id
+             WHERE c.id = $1
+             FOR SHARE OF c, a SKIP LOCKED`,
             [courierId],
           );
-          const courierUserId = courier.rows[0]?.userId;
-          if (courierUserId === undefined) {
+          const lockedCourier = courier.rows[0];
+          if (
+            lockedCourier === undefined ||
+            lockedCourier.status !== "APPROVED" ||
+            lockedCourier.state !== "AVAILABLE"
+          ) {
             continue;
           }
+          const courierUserId = lockedCourier.userId;
           const inserted = await client.query<{ id: string }>(
             `INSERT INTO dispatch_offers (
                id, "orderId", "courierId", wave, status, "expiresAt", "createdAt"

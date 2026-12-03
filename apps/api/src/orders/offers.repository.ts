@@ -69,6 +69,7 @@ export class OffersRepository {
         return "mismatch";
       }
 
+      // Orden único de cerrojos (ORDEN 076): couriers (FOR SHARE) -> courier_availabilities (FOR UPDATE) -> orders -> dispatch_offers
       const courierRow = await client.query<{
         courierId: string;
         courierStatus: string;
@@ -78,6 +79,7 @@ export class OffersRepository {
          FROM couriers c
          JOIN courier_availabilities a ON a."courierId" = c.id
          WHERE c."userId" = $1
+         FOR SHARE OF c
          FOR UPDATE OF a`,
         [userId],
       );

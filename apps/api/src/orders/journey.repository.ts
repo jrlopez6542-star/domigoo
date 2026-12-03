@@ -41,6 +41,17 @@ export class JourneyRepository {
     const client = await this.database.pool.connect();
     try {
       await client.query("BEGIN");
+      // Orden único de cerrojos (ORDEN 076): couriers (FOR SHARE) -> orders (FOR UPDATE)
+      const courierQuery = await client.query<{ id: string; status?: string }>(
+        `SELECT id, status::text AS status FROM couriers WHERE "userId" = $1 FOR SHARE`,
+        [input.userId],
+      );
+      const courier = courierQuery.rows[0];
+      if (courier === undefined) {
+        await client.query("ROLLBACK");
+        return "missing";
+      }
+
       const orderQuery = await client.query<{
         id: string;
         status: string;
@@ -53,17 +64,7 @@ export class JourneyRepository {
         [input.orderId],
       );
       const order = orderQuery.rows[0];
-      if (order === undefined) {
-        await client.query("ROLLBACK");
-        return "missing";
-      }
-
-      const courierQuery = await client.query<{ id: string; status?: string }>(
-        `SELECT id, status::text AS status FROM couriers WHERE "userId" = $1`,
-        [input.userId],
-      );
-      const courier = courierQuery.rows[0];
-      if (courier === undefined || order.assignedCourierId !== courier.id) {
+      if (order === undefined || order.assignedCourierId !== courier.id) {
         await client.query("ROLLBACK");
         return "missing";
       }
@@ -130,6 +131,17 @@ export class JourneyRepository {
     const client = await this.database.pool.connect();
     try {
       await client.query("BEGIN");
+      // Orden único de cerrojos (ORDEN 076): couriers (FOR SHARE) -> orders (FOR UPDATE)
+      const courierQuery = await client.query<{ id: string; status?: string }>(
+        `SELECT id, status::text AS status FROM couriers WHERE "userId" = $1 FOR SHARE`,
+        [input.userId],
+      );
+      const courier = courierQuery.rows[0];
+      if (courier === undefined) {
+        await client.query("ROLLBACK");
+        return { kind: "missing" };
+      }
+
       const orderQuery = await client.query<{
         id: string;
         restaurantId: string;
@@ -150,17 +162,7 @@ export class JourneyRepository {
         [input.orderId],
       );
       const order = orderQuery.rows[0];
-      if (order === undefined) {
-        await client.query("ROLLBACK");
-        return { kind: "missing" };
-      }
-
-      const courierQuery = await client.query<{ id: string; status?: string }>(
-        `SELECT id, status::text AS status FROM couriers WHERE "userId" = $1`,
-        [input.userId],
-      );
-      const courier = courierQuery.rows[0];
-      if (courier === undefined || order.assignedCourierId !== courier.id) {
+      if (order === undefined || order.assignedCourierId !== courier.id) {
         await client.query("ROLLBACK");
         return { kind: "missing" };
       }

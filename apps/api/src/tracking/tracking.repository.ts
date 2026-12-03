@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { APP_ENV, defaultPinEnv, type AppEnv } from "../config/env.js";
 import { Database } from "../database.js";
+import { mapPublicCancelReasonCode, type PublicCancelReasonCode } from "../orders/cancel-reason.js";
 import { decryptPin } from "../orders/pin-crypto.js";
 
 const DELIVERY_PIN_TRACKING_STATUSES = new Set(["PICKED_UP", "AT_DROPOFF"]);
@@ -24,6 +25,8 @@ export type PublicTrackingView = {
   status: string;
   restaurantName: string;
   courierFirstName: string | null;
+  /** ORDEN 076: código seguro de cancelación ("COURIER_UNAVAILABLE" o null; sin datos internos ni del domiciliario). */
+  cancelReasonCode: PublicCancelReasonCode | null;
   deliveryPin?: string;
   events: PublicTrackingEvent[];
 };
@@ -182,11 +185,13 @@ export class TrackingRepository {
       restaurantName: string;
       courierFirstName: string | null;
       deliveryPinCiphertext: string | null;
+      cancelReason?: string | null;
     }>(
       `SELECT o.id, o."referenceCode", o.status::text AS status,
               r."tradeName" AS "restaurantName",
               c."firstName" AS "courierFirstName",
-              o."deliveryPinCiphertext"
+              o."deliveryPinCiphertext",
+              o."cancelReason"
        FROM orders o
        JOIN restaurants r ON r.id = o."restaurantId"
        LEFT JOIN couriers c ON c.id = o."assignedCourierId"
@@ -220,11 +225,15 @@ export class TrackingRepository {
           )
         : undefined;
 
+    const cancelReasonCode = mapPublicCancelReasonCode(order.cancelReason);
+
     return {
       referenceCode: order.referenceCode,
       status: order.status,
       restaurantName: order.restaurantName,
-      courierFirstName: order.courierFirstName,
+      // ORDEN 076: sin datos del domiciliario en seguimiento público si se canceló por COURIER_UNAVAILABLE.
+      courierFirstName: cancelReasonCode === "COURIER_UNAVAILABLE" ? null : order.courierFirstName,
+      cancelReasonCode,
       ...(deliveryPin !== undefined ? { deliveryPin } : {}),
       events: eventsQuery.rows.map((ev) => ({
         fromStatus: ev.fromStatus,

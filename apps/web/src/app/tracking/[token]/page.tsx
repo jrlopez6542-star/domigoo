@@ -29,6 +29,7 @@ type TrackingPayload = {
   status: string;
   restaurantName: string;
   courierFirstName: string | null;
+  cancelReasonCode?: string | null;
   deliveryPin?: string;
   events?: Array<{ fromStatus: string | null; toStatus: string; createdAt: string }>;
 };
@@ -215,6 +216,8 @@ export default async function TrackingPage({ params }: { params: Promise<{ token
   }
 
   const statusLabel = orderStatusLabel(tracking.status);
+  const isCourierUnavailable =
+    tracking.status === "CANCELLED_ADMIN" && tracking.cancelReasonCode === "COURIER_UNAVAILABLE";
 
   return (
     <main
@@ -257,11 +260,29 @@ export default async function TrackingPage({ params }: { params: Promise<{ token
         </div>
       </div>
 
+      {isCourierUnavailable ? (
+        <div
+          data-testid="tracking-cancelled-notice"
+          role="status"
+          style={{
+            marginTop: "1rem",
+            padding: "1rem",
+            borderRadius: "8px",
+            border: "1px solid #0f766e",
+            backgroundColor: "#f0fdfa",
+            color: "#134e4a",
+            fontWeight: 600,
+          }}
+        >
+          Pedido cancelado. El restaurante te contactará.
+        </div>
+      ) : null}
+
       <p style={{ marginTop: "1rem", color: "#334155" }}>
         <strong>Restaurante:</strong> {tracking.restaurantName} · <strong>Referencia:</strong>{" "}
         <code>{tracking.referenceCode}</code>
       </p>
-      {tracking.courierFirstName ? (
+      {!isCourierUnavailable && tracking.courierFirstName ? (
         <p style={{ marginTop: "0.5rem", color: "#334155" }}>
           <strong>Domiciliario:</strong> {tracking.courierFirstName}
         </p>

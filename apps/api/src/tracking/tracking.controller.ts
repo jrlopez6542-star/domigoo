@@ -59,7 +59,11 @@ export class TrackingController {
   }
 
   @Get("tracking/:token")
-  @ApiOperation({ summary: "Consulta pública de seguimiento sin sesión" })
+  @ApiOperation({
+    summary: "Consulta pública de seguimiento sin sesión",
+    description:
+      "Incluye cancelReasonCode ('COURIER_UNAVAILABLE' o null). Cuando cancelReasonCode es 'COURIER_UNAVAILABLE', courierFirstName se devuelve null y no se expone ningún dato interno ni del domiciliario.",
+  })
   async getPublic(
     @Param("token") token: string,
     @Req() request: Request,

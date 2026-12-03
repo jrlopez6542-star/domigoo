@@ -180,7 +180,7 @@ export class OrdersController {
   @ApiOperation({
     summary: "Lista los pedidos del restaurante o domiciliario en sesión",
     description:
-      "Para el restaurante, cuando el pedido está en SEEKING_COURIER incluye search: { wave, maxWaves, currentRadiusMeters, nextWaveAt, expiresAt, offersPending } (sin identidades de domiciliarios). Para el domiciliario asignado incluye restaurantName, branchName y pickupAddress; restaurantPhone y pickupLongitude/pickupLatitude solo en ACCEPTED, ARRIVING_PICKUP o AT_PICKUP; customerPhone y dropoffLongitude/dropoffLatitude solo en estados no terminales desde ACCEPTED; ninguno en estados terminales.",
+      "Para el restaurante incluye cancelReasonCode ('COURIER_UNAVAILABLE' o null, sin motivos internos) y, cuando el pedido está en SEEKING_COURIER, search: { wave, maxWaves, currentRadiusMeters, nextWaveAt, expiresAt, offersPending } (sin identidades de domiciliarios). Para el domiciliario asignado incluye restaurantName, branchName y pickupAddress; restaurantPhone y pickupLongitude/pickupLatitude solo en ACCEPTED, ARRIVING_PICKUP o AT_PICKUP; customerPhone y dropoffLongitude/dropoffLatitude solo en estados no terminales desde ACCEPTED; ninguno en estados terminales.",
   })
   async mine(
     @Req() request: AuthenticatedRequest,
@@ -202,7 +202,7 @@ export class OrdersController {
     summary:
       "Lee el pedido con proyección diferenciada para restaurante, domiciliario asignado u operaciones",
     description:
-      "Para el restaurante, cuando el pedido está en SEEKING_COURIER incluye search: { wave, maxWaves, currentRadiusMeters, nextWaveAt, expiresAt, offersPending } (sin identidades de domiciliarios). Solo el domiciliario asignado recibe restaurantName, branchName y pickupAddress; restaurantPhone y pickupLongitude/pickupLatitude únicamente en ACCEPTED, ARRIVING_PICKUP o AT_PICKUP; customerPhone y dropoffLongitude/dropoffLatitude únicamente en estados no terminales desde ACCEPTED; sin teléfonos ni coordenadas en estados terminales. Cualquier otro domiciliario recibe 404.",
+      "Para el restaurante incluye cancelReasonCode ('COURIER_UNAVAILABLE' o null, sin motivos internos) y, cuando el pedido está en SEEKING_COURIER, search: { wave, maxWaves, currentRadiusMeters, nextWaveAt, expiresAt, offersPending } (sin identidades de domiciliarios). Solo el domiciliario asignado recibe restaurantName, branchName y pickupAddress; restaurantPhone y pickupLongitude/pickupLatitude únicamente en ACCEPTED, ARRIVING_PICKUP o AT_PICKUP; customerPhone y dropoffLongitude/dropoffLatitude únicamente en estados no terminales desde ACCEPTED; sin teléfonos ni coordenadas en estados terminales. Cualquier otro domiciliario recibe 404.",
   })
   async getOne(
     @Param("id") id: string,

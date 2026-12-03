@@ -8,8 +8,27 @@ export const PUBLISH_OPEN_HELP_TEXT =
 
 export const EXPIRED_ORDER_NOTICE = "Nadie aceptó este pedido.";
 
+export const COURIER_UNAVAILABLE_REASON_CODE = "COURIER_UNAVAILABLE" as const;
+
+export const COURIER_UNAVAILABLE_CANCEL_NOTICE =
+  "El domiciliario asignado ya no está disponible y cancelamos este pedido antes de la recogida. Puedes publicarlo de nuevo.";
+
+export const PUBLIC_TRACKING_COURIER_UNAVAILABLE_NOTICE =
+  "Pedido cancelado. El restaurante te contactará.";
+
 export const REPUBLISH_PREFILL_NOTICE =
-  "Precargamos los datos del pedido vencido. Revisa los campos, crea el borrador y vuelve a confirmar la declaración antes de publicar.";
+  "Precargamos los datos del pedido anterior. Revisa los campos, crea el borrador y vuelve a confirmar la declaración antes de publicar.";
+
+export function isCourierUnavailableCancellation(
+  order: { status: string; cancelReasonCode?: string | null | undefined } | null | undefined,
+): boolean {
+  return (
+    order !== null &&
+    order !== undefined &&
+    order.status === "CANCELLED_ADMIN" &&
+    order.cancelReasonCode === COURIER_UNAVAILABLE_REASON_CODE
+  );
+}
 
 export type OrderSearchStatus = {
   wave: number;

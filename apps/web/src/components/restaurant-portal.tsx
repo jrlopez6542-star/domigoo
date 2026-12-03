@@ -73,9 +73,11 @@ import {
   buildOrderWaveMap,
   buildRepublishPrefill,
   buildWaveSearchDisplay,
+  COURIER_UNAVAILABLE_CANCEL_NOTICE,
   detectOrderWaveChanges,
   EXPIRED_ORDER_NOTICE,
   hasActiveWaveCountdown,
+  isCourierUnavailableCancellation,
   PUBLISH_OPEN_HELP_TEXT,
   readOrderSearchStatus,
   REPUBLISH_PREFILL_NOTICE,
@@ -115,6 +117,8 @@ type OrderView = {
   deliveryFeeSetAt?: string | null;
   minimumDeliveryFeeCop?: number | null;
   pickupPin?: string;
+  /** ORDEN 076: código seguro de cancelación ("COURIER_UNAVAILABLE" o null; sin datos internos). */
+  cancelReasonCode?: "COURIER_UNAVAILABLE" | null;
   /** ORDEN 058/059: progreso de búsqueda por oleadas cuando status === "SEEKING_COURIER". */
   search?: OrderSearchStatus;
 };
@@ -155,6 +159,8 @@ export type RestaurantOrderSummary = {
   customerName: string | null;
   dropoffAddress: string | null;
   pickupPin?: string;
+  /** ORDEN 076: código seguro de cancelación ("COURIER_UNAVAILABLE" o null; sin datos internos). */
+  cancelReasonCode?: "COURIER_UNAVAILABLE" | null;
   /** ORDEN 058/059: progreso de búsqueda por oleadas cuando status === "SEEKING_COURIER". */
   search?: OrderSearchStatus;
   createdAt: string;
@@ -2932,6 +2938,8 @@ export function RestaurantPedidosScreen() {
               const isCancellable = RESTAURANT_CANCELLABLE_STATUSES.has(item.status);
               const isConfirmingCancel = confirmCancelOrderId === item.id;
               const isExpired = item.status === "EXPIRED";
+              const isCourierUnavailable = isCourierUnavailableCancellation(item);
+              const canRepublish = isExpired || isCourierUnavailable;
               const itemSearch =
                 item.status === "SEEKING_COURIER"
                   ? (readOrderSearchStatus(item.search) ??
@@ -3034,8 +3042,17 @@ export function RestaurantPedidosScreen() {
                       {EXPIRED_ORDER_NOTICE}
                     </div>
                   ) : null}
+                  {isCourierUnavailable ? (
+                    <div
+                      data-testid={`order-courier-unavailable-notice-${item.id}`}
+                      className="dg-alert dg-alert--info"
+                      style={{ margin: "0 0 10px", fontWeight: 600, overflowWrap: "anywhere" }}
+                    >
+                      {COURIER_UNAVAILABLE_CANCEL_NOTICE}
+                    </div>
+                  ) : null}
                   <div className="dg-btn-row">
-                    {isExpired ? (
+                    {canRepublish ? (
                       <button
                         type="button"
                         data-testid={`republish-order-btn-${item.id}`}
@@ -3060,7 +3077,7 @@ export function RestaurantPedidosScreen() {
                     >
                       Consultar estado y eventos
                     </button>
-                    {!isExpired ? (
+                    {!canRepublish ? (
                       <button
                         type="button"
                         className="dg-btn"
@@ -3192,6 +3209,43 @@ export function RestaurantPedidosScreen() {
             ) : null}
             {orderView.status === "EXPIRED" ? (
               <p style={{ margin: "6px 0 0", fontWeight: 600 }}>{EXPIRED_ORDER_NOTICE}</p>
+            ) : null}
+            {isCourierUnavailableCancellation(orderView) ? (
+              <div style={{ marginTop: "8px", display: "grid", gap: "8px" }}>
+                <p
+                  data-testid="order-detail-courier-unavailable-notice"
+                  style={{ margin: 0, fontWeight: 600, overflowWrap: "anywhere" }}
+                >
+                  {COURIER_UNAVAILABLE_CANCEL_NOTICE}
+                </p>
+                <div>
+                  <button
+                    type="button"
+                    data-testid="order-detail-republish-btn"
+                    className="dg-btn"
+                    style={{ minHeight: "44px", minWidth: "44px" }}
+                    disabled={!sessionUser || busyAction === "republish"}
+                    onClick={() => {
+                      const summaryMatch = myOrders.find((item) => item.id === orderView.id);
+                      const fallbackSummary: RestaurantOrderSummary = summaryMatch ?? {
+                        id: orderView.id,
+                        referenceCode: orderView.referenceCode ?? activeOrderReferenceCode ?? "",
+                        status: orderView.status,
+                        branchName: "",
+                        foodAmountCop: orderView.foodAmountCop ?? 0,
+                        deliveryFeeCop: orderView.deliveryFeeCop ?? 0,
+                        paymentMethod: orderView.paymentMethod ?? null,
+                        customerName: orderView.customerName ?? null,
+                        dropoffAddress: orderView.dropoffAddress ?? null,
+                        createdAt: "",
+                      };
+                      void handleRepublishOrder(fallbackSummary);
+                    }}
+                  >
+                    {busyAction === "republish" ? "Cargando datos..." : "Publicar de nuevo"}
+                  </button>
+                </div>
+              </div>
             ) : null}
           </div>
         ) : null}

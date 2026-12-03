@@ -40,6 +40,7 @@ import { RolePanelShell, type RoleNavItem } from "./role-panel-shell";
 
 type PublicTrackingSummary = {
   status: string;
+  cancelReasonCode?: string | null;
   pickupLabel?: string;
   dropoffLabel?: string;
   deliveryPin?: string;
@@ -633,6 +634,12 @@ export function ClientSeguirScreen() {
         {trackingPreview ? (
           <div className="dg-alert dg-alert--success" style={{ marginTop: "12px" }}>
             Estado actual: <strong>{orderStatusLabel(trackingPreview.status)}</strong>
+            {trackingPreview.status === "CANCELLED_ADMIN" &&
+            trackingPreview.cancelReasonCode === "COURIER_UNAVAILABLE" ? (
+              <p data-testid="client-tracking-cancelled-notice" style={{ margin: "6px 0 0" }}>
+                Pedido cancelado. El restaurante te contactará.
+              </p>
+            ) : null}
             {trackingPreview.deliveryPin ? ` · PIN de entrega: ${trackingPreview.deliveryPin}` : ""}
           </div>
         ) : null}

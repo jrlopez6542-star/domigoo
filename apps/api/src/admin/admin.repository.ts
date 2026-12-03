@@ -1,6 +1,12 @@
 import { Injectable } from "@nestjs/common";
 import { redactDiff } from "../audit/redact-diff.js";
 import { Database } from "../database.js";
+import {
+  COURIER_SUSPENDED_CANCEL_REASON,
+  COURIER_UNAVAILABLE_REASON_CODE,
+} from "../orders/cancel-reason.js";
+
+export { COURIER_SUSPENDED_CANCEL_REASON };
 
 export type AdminStats = {
   ordersByStatus: Record<string, number>;
@@ -8,8 +14,6 @@ export type AdminStats = {
   medianAcceptSeconds: number | null;
   openIncidents: number;
 };
-
-export const COURIER_SUSPENDED_CANCEL_REASON = "courier_suspended";
 
 @Injectable()
 export class AdminRepository {
@@ -30,8 +34,9 @@ export class AdminRepository {
     const client = await this.database.pool.connect();
     try {
       await client.query("BEGIN");
-      const curQ = await client.query<{ status: string }>(
-        `SELECT status::text AS status FROM couriers WHERE id = $1 FOR UPDATE`,
+      // Orden único de cerrojos (ORDEN 076): couriers -> courier_availabilities -> orders -> dispatch_offers
+      const curQ = await client.query<{ status: string; userId?: string }>(
+        `SELECT status::text AS status, "userId" FROM couriers WHERE id = $1 FOR UPDATE`,
         [input.courierId],
       );
       const cur = curQ.rows[0];
@@ -50,24 +55,22 @@ export class AdminRepository {
       );
       let offersCancelled = 0;
       let ordersCancelled = 0;
+      let notificationsQueued = 0;
       if (input.suspend) {
         await client.query(
           `UPDATE courier_availabilities SET state = 'OFFLINE', "updatedAt" = now()
            WHERE "courierId" = $1`,
           [input.courierId],
         );
-        const cancelledOffers = await client.query(
-          `UPDATE dispatch_offers
-           SET status = 'CANCELLED', "respondedAt" = now()
-           WHERE "courierId" = $1 AND status = 'PENDING'`,
-          [input.courierId],
-        );
-        offersCancelled = cancelledOffers.rowCount ?? 0;
 
         // D01c: cancelar pedidos asignados aún no recogidos (ACCEPTED, ARRIVING_PICKUP, AT_PICKUP).
         // Los pedidos ya PICKED_UP o posteriores no se tocan para que el domiciliario los termine.
-        const prePickupOrders = await client.query<{ id: string; status: string }>(
-          `SELECT id, status::text AS status
+        const prePickupOrders = await client.query<{
+          id: string;
+          status: string;
+          restaurantId?: string;
+        }>(
+          `SELECT id, status::text AS status, "restaurantId"
            FROM orders
            WHERE "assignedCourierId" = $1
              AND status IN ('ACCEPTED', 'ARRIVING_PICKUP', 'AT_PICKUP')
@@ -80,6 +83,7 @@ export class AdminRepository {
           await client.query(
             `UPDATE orders
              SET status = 'CANCELLED_ADMIN'::"OrderStatus",
+                 "nextWaveAt" = NULL,
                  "pickupPinCiphertext" = NULL,
                  "deliveryPinCiphertext" = NULL,
                  "cancelledAt" = now(),
@@ -119,8 +123,51 @@ export class AdminRepository {
              VALUES (gen_random_uuid(), $1, 'ADMIN', 'order.cancelled', 'order', $2, $3, $4::jsonb, now())`,
             [input.userId, order.id, COURIER_SUSPENDED_CANCEL_REASON, JSON.stringify(orderDiff)],
           );
+
+          // ORDEN 076: aviso ORDER_CANCELLED en la misma transacción (sin datos del domiciliario, cliente ni PIN).
+          const notificationPayload = JSON.stringify({
+            orderId: order.id,
+            status: "CANCELLED_ADMIN",
+            reason: COURIER_UNAVAILABLE_REASON_CODE,
+          });
+          const recipientIds = new Set<string>();
+          if (order.restaurantId !== undefined) {
+            const members = await client.query<{ userId: string }>(
+              `SELECT DISTINCT "userId"
+               FROM restaurant_memberships
+               WHERE "restaurantId" = $1 AND status = 'ACTIVE'
+               ORDER BY "userId" ASC`,
+              [order.restaurantId],
+            );
+            for (const member of members.rows) {
+              recipientIds.add(member.userId);
+            }
+          }
+          if (cur.userId !== undefined) {
+            recipientIds.add(cur.userId);
+          }
+          for (const recipientUserId of recipientIds) {
+            await client.query(
+              `INSERT INTO notification_outbox (
+                 id, "userId", template, payload, status, "attemptCount", "availableAt", "createdAt"
+               ) VALUES (
+                 gen_random_uuid(), $1, 'ORDER_CANCELLED', $2::jsonb, 'PENDING', 0, now(), now()
+               )`,
+              [recipientUserId, notificationPayload],
+            );
+            notificationsQueued += 1;
+          }
+
           ordersCancelled += 1;
         }
+
+        const cancelledOffers = await client.query(
+          `UPDATE dispatch_offers
+           SET status = 'CANCELLED', "respondedAt" = now()
+           WHERE "courierId" = $1 AND status = 'PENDING'`,
+          [input.courierId],
+        );
+        offersCancelled += cancelledOffers.rowCount ?? 0;
       }
 
       const diff = redactDiff(
@@ -131,6 +178,7 @@ export class AdminRepository {
               reason: input.reason,
               offersCancelled,
               ordersCancelled,
+              notificationsQueued,
             }
           : { from: cur.status, to: target, reason: input.reason },
       );

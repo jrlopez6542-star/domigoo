@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { APP_ENV, defaultPinEnv, type AppEnv } from "../config/env.js";
 import { Database } from "../database.js";
+import { mapPublicCancelReasonCode, type PublicCancelReasonCode } from "./cancel-reason.js";
 import { decryptPin } from "./pin-crypto.js";
 import { buildOrderSearchStatus, type OrderSearchStatus } from "./wave-search.js";
 
@@ -49,6 +50,8 @@ export type RestaurantOrderView = {
   customerPhone: string | null;
   dropoffAddress: string | null;
   pickupPin?: string;
+  /** ORDEN 076: código seguro de cancelación ("COURIER_UNAVAILABLE" o null; sin datos internos). */
+  cancelReasonCode: PublicCancelReasonCode | null;
   /** ORDEN 058: estado de búsqueda por oleadas, solo presente cuando status === "SEEKING_COURIER". */
   search?: OrderSearchStatus;
   events: OrderEventItem[];
@@ -93,6 +96,8 @@ export type MyOrderSummary = {
   dropoffLongitude?: number;
   dropoffLatitude?: number;
   pickupPin?: string;
+  /** ORDEN 076: código seguro de cancelación ("COURIER_UNAVAILABLE" o null), solo en vista de restaurante. */
+  cancelReasonCode?: PublicCancelReasonCode | null;
   /** ORDEN 058: estado de búsqueda por oleadas, solo en vista de restaurante y status === "SEEKING_COURIER". */
   search?: OrderSearchStatus;
   createdAt: string;
@@ -288,6 +293,7 @@ export class OrderRepository {
       deliveryFeeSetById: string | null;
       deliveryFeeSetAt: Date | string | null;
       minimumDeliveryFeeCop: number | null;
+      cancelReason?: string | null;
       searchWave?: number | null;
       nextWaveAt?: Date | string | null;
       seekingExpiresAt?: Date | string | null;
@@ -312,6 +318,7 @@ export class OrderRepository {
               o."assignedCourierId", o."customerName", o."customerPhoneE164", o."dropoffAddress",
               o."pickupPinCiphertext", o."deliveryFeeSetById", o."deliveryFeeSetAt",
               (SELECT q."deliveryFeeCop" FROM tariff_quotes q WHERE q."orderId" = o.id) AS "minimumDeliveryFeeCop",
+              o."cancelReason",
               o."searchWave", o."nextWaveAt", o."seekingExpiresAt",
               p."offerRadiusMeters", p."radiusGrowthMeters", p."maxRadiusMeters",
               p."waveIntervalSeconds", p."seekingTtlSeconds",
@@ -380,6 +387,7 @@ export class OrderRepository {
           customerPhone: order.customerPhoneE164,
           dropoffAddress: order.dropoffAddress,
           ...(pickupPin !== undefined ? { pickupPin } : {}),
+          cancelReasonCode: mapPublicCancelReasonCode(order.cancelReason),
           ...(search !== undefined ? { search } : {}),
           events,
         },
@@ -430,6 +438,7 @@ export class OrderRepository {
         customerPhone: order.customerPhoneE164,
         dropoffAddress: order.dropoffAddress,
         assignedCourierId: order.assignedCourierId,
+        cancelReasonCode: mapPublicCancelReasonCode(order.cancelReason),
         events,
       };
       return { kind: "ok", order: adminView };
@@ -457,12 +466,14 @@ export class OrderRepository {
         deliveryFeeSetById: string | null;
         deliveryFeeSetAt: Date | string | null;
         minimumDeliveryFeeCop: number | null;
+        cancelReason?: string | null;
       }>(
         `SELECT o.id, o."referenceCode", o.status::text AS status,
                 o."foodAmountCop", o."deliveryFeeCop", o."paymentMethod"::text AS "paymentMethod",
                 o."customerName", o."customerPhoneE164", o."dropoffAddress", o."assignedCourierId",
                 o."deliveryFeeSetById", o."deliveryFeeSetAt",
-                (SELECT q."deliveryFeeCop" FROM tariff_quotes q WHERE q."orderId" = o.id) AS "minimumDeliveryFeeCop"
+                (SELECT q."deliveryFeeCop" FROM tariff_quotes q WHERE q."orderId" = o.id) AS "minimumDeliveryFeeCop",
+                o."cancelReason"
          FROM orders o
          WHERE o.id = $1`,
         [id],
@@ -495,6 +506,7 @@ export class OrderRepository {
         customerPhone: order.customerPhoneE164,
         dropoffAddress: order.dropoffAddress,
         assignedCourierId: order.assignedCourierId,
+        cancelReasonCode: mapPublicCancelReasonCode(order.cancelReason),
         events,
       },
     };
@@ -544,6 +556,7 @@ export class OrderRepository {
         customerName: string | null;
         dropoffAddress: string | null;
         pickupPinCiphertext: string | null;
+        cancelReason?: string | null;
         searchWave?: number | null;
         nextWaveAt?: Date | string | null;
         seekingExpiresAt?: Date | string | null;
@@ -567,6 +580,7 @@ export class OrderRepository {
            o."customerName",
            o."dropoffAddress",
            o."pickupPinCiphertext",
+           o."cancelReason",
            o."searchWave",
            o."nextWaveAt",
            o."seekingExpiresAt",
@@ -620,6 +634,7 @@ export class OrderRepository {
             customerName: row.customerName,
             dropoffAddress: row.dropoffAddress,
             ...(pickupPin !== undefined ? { pickupPin } : {}),
+            cancelReasonCode: mapPublicCancelReasonCode(row.cancelReason),
             ...(search !== undefined ? { search } : {}),
             createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
           };
