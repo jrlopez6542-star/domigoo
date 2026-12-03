@@ -133,6 +133,14 @@ Prefijo `/v1`. Los cuerpos y los códigos exactos los fija el OpenAPI de cada mi
 
 `GET /health` y `GET /ready` no llevan prefijo de versión. `ready` falla si la base no responde.
 
+### Proyección del restaurante en `SEEKING_COURIER` y búsqueda por oleadas (`ORDEN 058`)
+
+- En `POST /v1/orders/:id/publish` con modo `OPEN`, si no hay domiciliarios elegibles en la oleada 1 el pedido igual pasa a `SEEKING_COURIER` (HTTP `201`) con `offers: []`, `searchWave = 1`, `nextWaveAt = now + waveIntervalSeconds` (o `null` si caería en/tras `seekingExpiresAt`) y el objeto `search`. El modo `DIRECT` conserva el rechazo `422` («El domiciliario elegido no está disponible ahora») cuando el domiciliario escogido no es elegible.
+- En `GET /v1/orders/mine` y `GET /v1/orders/:id` para miembros del restaurante, cuando `status === "SEEKING_COURIER"` se incluye:
+  `search: { wave, maxWaves, currentRadiusMeters, nextWaveAt, expiresAt, offersPending }`.
+  `offersPending` es únicamente un entero (sin identidades ni datos personales de domiciliarios). `search` nunca se incluye en las vistas del domiciliario ni en el seguimiento público `GET /v1/tracking/:token`.
+- El avance de oleadas (`ExpirationRepository.advanceWaves`) corre cada 60 s en `OrderClock` y de forma perezosa en `GET /v1/offers/available`, `GET /v1/orders/mine` y `GET /v1/orders/:id`. Bloquea cada pedido con `FOR UPDATE SKIP LOCKED`, vence ofertas expiradas, calcula `radio = min(offerRadiusMeters + radiusGrowthMeters * (oleada - 1), maxRadiusMeters)`, excluye domiciliarios que ya rechazaron (`DECLINED`) o tienen oferta `PENDING` vigente en ese pedido, respeta `maxOffersPerWave` y `UNIQUE(orderId, courierId, wave)`, y programa la siguiente oleada hasta `seekingExpiresAt`.
+
 ### Proyección del domiciliario asignado (`GET /v1/orders/:id` y `GET /v1/orders/mine`)
 
 Solo el domiciliario asignado al pedido accede a su vista (cualquier otro domiciliario recibe `404`; `GET /v1/offers/available` no expone teléfonos ni coordenadas exactas antes de aceptar):
@@ -179,10 +187,10 @@ Cada flecha inserta `order_events` y una auditoría. No hay otras flechas. `DELI
 
 | Transición | Quién | Guardas | Efectos además del estado |
 | --- | --- | --- | --- |
-| `DRAFT` → `SEEKING_COURIER` | Membresía `OWNER`, `MANAGER` u `OPERATOR` | `canPublish`. Cotización presente e igual a `deliveryFeeCop`. `paymentMethod`, nombre, teléfono, dirección y punto de entrega presentes. Política y tarifa publicadas copiadas al pedido. Si el modo es `DIRECT`, el domiciliario es elegible y está en el radio. | Copiar el punto de la sucursal a `pickupLocation`. Fijar `seekingExpiresAt`. Crear la oferta o la ola. Encolar push sin datos del cliente. |
-| `SEEKING_COURIER` → `ACCEPTED` | Domiciliario de la oferta | Pedido bloqueado y aún en búsqueda. Oferta `PENDING` y no vencida. Sigue siendo elegible. | Oferta `ACCEPTED`. Hermanas `PENDING` a `SUPERSEDED`. `assignedCourierId`. Disponibilidad `ON_SERVICE`. Generar PIN de recogida. `acceptedAt`. |
-| `SEEKING_COURIER` → `EXPIRED` | Sistema | `now >= seekingExpiresAt` | Ofertas `PENDING` a `EXPIRED` |
-| Hacia `CANCELLED_RESTAURANT` | Membresía del pedido | Estado en `SEEKING_COURIER`, `ACCEPTED`, `ARRIVING_PICKUP` o `AT_PICKUP` | Ofertas `PENDING` a `CANCELLED`. Si había asignado, su disponibilidad vuelve a `AVAILABLE`. |
+| `DRAFT` → `SEEKING_COURIER` | Membresía `OWNER`, `MANAGER` u `OPERATOR` | `canPublish`. Cotización presente y `deliveryFeeCop >= mínimo`. `paymentMethod`, nombre, teléfono, dirección y punto de entrega presentes. Política y tarifa publicadas copiadas al pedido. Si el modo es `DIRECT`, el domiciliario es elegible y está en el radio; si el modo es `OPEN`, entra a búsqueda incluso sin candidatos en la oleada 1. | Copiar el punto de la sucursal a `pickupLocation`. Fijar `seekingExpiresAt`, `searchWave = 1` y (en `OPEN`) `nextWaveAt`. Crear las ofertas elegibles y encolar push sin datos del cliente. |
+| `SEEKING_COURIER` → `ACCEPTED` | Domiciliario de la oferta | Pedido bloqueado y aún en búsqueda. Oferta `PENDING` y no vencida. Sigue siendo elegible. | Oferta `ACCEPTED`. Hermanas `PENDING` a `SUPERSEDED`. `assignedCourierId`. `nextWaveAt = NULL`. Disponibilidad `ON_SERVICE`. Generar PIN de recogida. `acceptedAt`. |
+| `SEEKING_COURIER` → `EXPIRED` | Sistema | `now >= seekingExpiresAt` | `nextWaveAt = NULL`. Ofertas `PENDING` a `EXPIRED`. |
+| Hacia `CANCELLED_RESTAURANT` | Membresía del pedido | Estado en `SEEKING_COURIER`, `ACCEPTED`, `ARRIVING_PICKUP` o `AT_PICKUP` | `nextWaveAt = NULL`. Ofertas `PENDING` a `CANCELLED` y notificación `OFFER_WITHDRAWN` en `notification_outbox`. Si había asignado, su disponibilidad vuelve a `AVAILABLE`. |
 | Hacia `CANCELLED_COURIER` | Domiciliario asignado | Estado en `ACCEPTED`, `ARRIVING_PICKUP` o `AT_PICKUP` | Igual que la fila anterior. Motivo obligatorio. |
 | Hacia `CANCELLED_ADMIN` o `FAILED` | `OPERATIONS`, `SECURITY` o `SUPERADMIN`. `FAILED` también puede dispararlo un incidente crítico | Motivo obligatorio. `FAILED` exige un incidente abierto ligado al pedido. | Liberar disponibilidad si el domiciliario no queda en otro servicio. Anular cifrados de PIN. |
 | `ACCEPTED` → `ARRIVING_PICKUP` → `AT_PICKUP` | Domiciliario asignado | Es el asignado | Solo el evento |
@@ -190,7 +198,7 @@ Cada flecha inserta `order_events` y una auditoría. No hay otras flechas. `DELI
 | `PICKED_UP` → `AT_DROPOFF` | Domiciliario asignado | Es el asignado | Solo el evento |
 | `AT_DROPOFF` → `DELIVERED` | Domiciliario asignado | PIN de entrega correcto, con el mismo tope de intentos | `deliveredAt`. Disponibilidad `AVAILABLE`. Anular cifrados de PIN. Fijar vencimiento del tracking según la política. |
 
-Mientras el pedido sigue en `SEEKING_COURIER` se puede crear otra ola directa o pasar el modo a `OPEN`. Eso no es un cambio de estado. Las ofertas `PENDING` anteriores de esa acción se cancelan.
+Mientras el pedido sigue en `SEEKING_COURIER` se puede avanzar oleadas en modo `OPEN` o crear otra ola directa. Eso no es un cambio de estado.
 
 Después de `PICKED_UP` el restaurante y el domiciliario ya no cancelan. La comida salió del local. El cierre lo hace el admin (`CANCELLED_ADMIN` o `FAILED`).
 

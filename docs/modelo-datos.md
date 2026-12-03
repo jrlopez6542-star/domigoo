@@ -95,13 +95,15 @@ Desde la ORDEN 044 (L4-B) el registro guarda una fila por finalidad, con casilla
 
 `tariff_zones.area` es `geography(MultiPolygon,4326)`. `priority` desempata solapes. `tariff_rules.zoneId` nulo es la regla por defecto.
 
-`operations_policies` fija radio, TTL de oferta directa, TTL de oferta abierta, TTL de búsqueda, tamaño de la ola, longitud del PIN, intentos máximos, horas de vida del tracking tras el cierre y frescura de la posición. El pedido guarda `operationsPolicyId` al publicarse.
+`operations_policies` fija radio base (`offerRadiusMeters`), TTL de oferta directa (`directOfferTtlSeconds`, 180 s de fábrica), TTL de oferta abierta (`openOfferTtlSeconds`, 180 s de fábrica), TTL de búsqueda (`seekingTtlSeconds`, 900 s de fábrica), tamaño de la ola (`maxOffersPerWave`), parámetros de expansión por oleadas (`waveIntervalSeconds` 180 s, `radiusGrowthMeters` 1500 m, `maxRadiusMeters` 8000 m, con restricción `maxRadiusMeters >= offerRadiusMeters`), longitud del PIN, intentos máximos, horas de vida del tracking tras el cierre y frescura de la posición (`locationFreshnessSeconds`, 120 s). El pedido guarda `operationsPolicyId` al publicarse.
 
 ### Pedido
 
 `orders.referenceCode` es un código corto para mostrarlo en el local. No es secreto.
 
 `foodAmountCop` y `deliveryFeeCop` viven separados desde el borrador. `paymentMethod` es el medio con el que el cliente pagará el domicilio al domiciliario.
+
+`orders.searchWave` (entero, 0 en borrador) y `orders.nextWaveAt` (`timestamptz` opcional, indexado junto con `status`) controlan el avance de oleadas en modo `OPEN` sin duplicados (`FOR UPDATE SKIP LOCKED`). Al aceptarse, vencerse o cancelarse el pedido, `nextWaveAt` vuelve a `NULL`.
 
 `tariff_quotes` es inmutable y uno a uno con el pedido. `order_events` es la bitácora de estados. `dispatch_offers` es cada oferta, con `wave` para un segundo intento directo o una segunda ola. La terna `(orderId, courierId, wave)` es única.
 
