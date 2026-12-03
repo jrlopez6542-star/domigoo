@@ -1,11 +1,12 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 const SHOTS_DIR =
-  process.env["ORDEN_076_SHOTS_DIR"] ??
-  "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/c1526502-fd9a-444a-8116-357470842a52";
-const STUB_PORT = Number(process.env["ORDEN_076_STUB_API_PORT"] ?? "0");
+  process.env["ORDEN_076_SHOTS_DIR"] ?? path.join(process.cwd(), "test-results", "orden-076");
 
 const CANCELLED_ORDER_ID = "ord-076-cancelled";
 const TRACKING_TOKEN = "trk_076_cancelado_ficticio";
@@ -14,6 +15,54 @@ const VIEWPORTS = [
   { width: 390, height: 844 },
   { width: 360, height: 780 },
 ];
+
+async function reserveEphemeralPort(): Promise<number> {
+  return new Promise<number>((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const addr = probe.address();
+      if (addr === null || typeof addr === "string") {
+        probe.close(() => {
+          reject(new Error("No se pudo asignar un puerto libre en 127.0.0.1"));
+        });
+        return;
+      }
+      const { port } = addr;
+      probe.close((err) => {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(port);
+        }
+      });
+    });
+  });
+}
+
+async function waitForHttpReady(url: string, timeoutMs = 20_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.status < 500) {
+        return;
+      }
+    } catch {
+      // Servidor aún arrancando
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error(`El servidor web de seguimiento no respondió a tiempo en ${url}`);
+}
+
+async function saveShot(page: Page, filename: string): Promise<void> {
+  mkdirSync(SHOTS_DIR, { recursive: true });
+  await page.screenshot({
+    path: path.join(SHOTS_DIR, filename),
+    fullPage: true,
+  });
+}
 
 async function assertNoHorizontalOverflow(page: Page, maxWidth: number) {
   const overflow = await page.evaluate(() => ({
@@ -140,7 +189,7 @@ async function setupRestaurantCancelMocks(
 
 test.describe("ORDEN 076 — Restaurante: aviso de cancelación por domiciliario no disponible y republicar", () => {
   for (const viewport of VIEWPORTS) {
-    test(`a ${String(viewport.width)}px: muestra aviso exacto en tarjeta y detalle, oculta palabra suspendido y republica con declaraciones sin marcar`, async ({
+    test(`a ${String(viewport.width)}px: muestra un solo aviso coherente en tarjeta y detalle (sin «Cancelado por operaciones»), oculta palabra suspendido y republica sin declaraciones marcadas`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport);
@@ -152,6 +201,11 @@ test.describe("ORDEN 076 — Restaurante: aviso de cancelación por domiciliario
       });
 
       await page.goto("/restaurante/pedidos", { waitUntil: "domcontentloaded" });
+
+      const card = page.getByTestId(`restaurant-order-card-${CANCELLED_ORDER_ID}`);
+      await expect(card).toBeVisible();
+      // ORDEN 076b: no mostrar el rótulo redundante «Cancelado por operaciones» encima del aviso
+      await expect(card).not.toContainText("Cancelado por operaciones");
 
       const notice = page.getByTestId(`order-courier-unavailable-notice-${CANCELLED_ORDER_ID}`);
       await expect(notice).toBeVisible();
@@ -172,16 +226,14 @@ test.describe("ORDEN 076 — Restaurante: aviso de cancelación por domiciliario
       expect(btnBox?.width ?? 0).toBeGreaterThanOrEqual(44);
 
       await assertNoHorizontalOverflow(page, viewport.width);
-      await page.screenshot({
-        path: path.join(
-          SHOTS_DIR,
-          `orden-076-restaurante-cancelado-${String(viewport.width)}px.png`,
-        ),
-        fullPage: true,
-      });
+      await saveShot(page, `orden-076-restaurante-cancelado-${String(viewport.width)}px.png`);
 
-      // Consultar detalle: también aparece el aviso y el botón «Publicar de nuevo»
+      // Consultar detalle: muestra un solo mensaje coherente + botón «Publicar de nuevo»
       await page.getByRole("button", { name: "Consultar estado y eventos" }).click();
+      const detailBanner = page.getByTestId("order-detail-banner");
+      await expect(detailBanner).toBeVisible();
+      await expect(detailBanner).not.toContainText("Cancelado por operaciones");
+
       const detailNotice = page.getByTestId("order-detail-courier-unavailable-notice");
       await expect(detailNotice).toBeVisible();
       await expect(detailNotice).toContainText(
@@ -229,23 +281,92 @@ test.describe("ORDEN 076 — Restaurante: aviso de cancelación por domiciliario
   });
 });
 
-test.describe("ORDEN 076 — Seguimiento público: pedido cancelado sin datos del domiciliario", () => {
-  test.describe.configure({ mode: "serial" });
-  test.skip(
-    STUB_PORT === 0,
-    "Requiere ORDEN_076_STUB_API_PORT y el servidor web apuntando a esa API",
-  );
+test.describe("ORDEN 076b — Portal cliente (/cliente/seguir): aviso de pedido cancelado", () => {
+  for (const viewport of VIEWPORTS) {
+    test(`a ${String(viewport.width)}px: al consultar un token cancelado muestra «Pedido cancelado. El restaurante te contactará.» sin datos del domiciliario ni desbordamiento`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.addInitScript(() => {
+        window.localStorage.setItem("domigoo.activeRole", "CLIENT");
+      });
 
-  let server: http.Server | undefined;
+      await page.route("**/api/proxy/**", async (route) => {
+        const reqUrl = new URL(route.request().url());
+        const method = route.request().method();
+        const pathname = reqUrl.pathname;
+        const json = (body: unknown, status = 200) =>
+          route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+
+        if (pathname.endsWith("/auth/me") && method === "GET") {
+          return json({
+            id: "user-client-076",
+            email: "cliente-076@example.invalid",
+            phoneE164: null,
+            status: "ACTIVE",
+            mustChangePassword: false,
+          });
+        }
+        if (pathname.endsWith(`/tracking/${TRACKING_TOKEN}`) && method === "GET") {
+          return json({
+            referenceCode: "076TRK",
+            status: "CANCELLED_ADMIN",
+            cancelReasonCode: "COURIER_UNAVAILABLE",
+            restaurantName: "Arepas Tocancipá",
+            courierFirstName: null,
+            events: [],
+          });
+        }
+        return json({});
+      });
+
+      await page.goto("/cliente/seguir", { waitUntil: "domcontentloaded" });
+      await page.locator("#client-tracking-input").fill(TRACKING_TOKEN);
+      await page.getByRole("button", { name: "Consultar estado" }).click();
+
+      const notice = page.getByTestId("client-tracking-cancelled-notice");
+      await expect(notice).toBeVisible();
+      await expect(notice).toHaveText("Pedido cancelado. El restaurante te contactará.");
+
+      const bodyText = ((await page.locator("body").textContent()) ?? "").toLowerCase();
+      expect(bodyText).not.toContain("domiciliario:");
+      expect(bodyText).not.toContain("repartidor:");
+      expect(bodyText).not.toContain("suspend");
+
+      await assertNoHorizontalOverflow(page, viewport.width);
+      await saveShot(page, `orden-076b-cliente-seguir-cancelado-${String(viewport.width)}px.png`);
+    });
+  }
+});
+
+test.describe("ORDEN 076 — Seguimiento público (/tracking/[token]): pedido cancelado sin datos del domiciliario", () => {
+  test.describe.configure({ mode: "serial" });
+
+  let stubServer: http.Server | undefined;
+  let webProcess: ChildProcess | undefined;
+  let trackingBaseUrl = "";
+  let stubRequests = 0;
 
   test.beforeAll(async () => {
-    server = http.createServer((req, res) => {
+    const explicitPortRaw = process.env["ORDEN_076_STUB_API_PORT"]?.trim();
+    let requestedPort = 0;
+    if (explicitPortRaw) {
+      requestedPort = Number(explicitPortRaw);
+      if (!Number.isInteger(requestedPort) || requestedPort <= 0 || requestedPort > 65535) {
+        throw new Error(
+          `ORDEN_076_STUB_API_PORT inválido (${explicitPortRaw}). Usa un puerto TCP válido (1-65535).`,
+        );
+      }
+    }
+
+    stubServer = http.createServer((req, res) => {
       const url = req.url ?? "";
       const send = (status: number, body: unknown) => {
         res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(body));
       };
       if (url === `/v1/tracking/${TRACKING_TOKEN}`) {
+        stubRequests += 1;
         send(200, {
           referenceCode: "076TRK",
           status: "CANCELLED_ADMIN",
@@ -273,20 +394,67 @@ test.describe("ORDEN 076 — Seguimiento público: pedido cancelado sin datos de
       }
       send(404, { message: "No encontrado" });
     });
-    await new Promise<void>((resolve) => {
-      server?.listen(STUB_PORT, "127.0.0.1", () => {
-        resolve();
+
+    const boundStubPort = await new Promise<number>((resolve, reject) => {
+      stubServer?.once("error", (err) => {
+        reject(
+          new Error(
+            `No se pudo iniciar el stub de seguimiento de ORDEN 076 en 127.0.0.1:${String(requestedPort)} (${err.message}).`,
+          ),
+        );
+      });
+      stubServer?.listen(requestedPort, "127.0.0.1", () => {
+        const addr = stubServer?.address();
+        if (addr === null || addr === undefined || typeof addr === "string") {
+          reject(new Error("No se pudo obtener el puerto del stub de seguimiento de ORDEN 076."));
+          return;
+        }
+        resolve(addr.port);
       });
     });
+
+    if (explicitPortRaw) {
+      // El llamador ya apuntó el servidor web a ORDEN_076_STUB_API_PORT.
+      trackingBaseUrl = "";
+      return;
+    }
+
+    // Sin ORDEN_076_STUB_API_PORT: arrancamos una instancia autocontenida de `next start`
+    // en un puerto libre apuntando al stub efímero (sin skip silencioso y sin chocar con CI).
+    const webPort = await reserveEphemeralPort();
+    const nextBin = path.join(process.cwd(), "node_modules", ".bin", "next");
+    webProcess = spawn(nextBin, ["start", "-H", "127.0.0.1", "-p", String(webPort)], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        API_BASE_URL: `http://127.0.0.1:${String(boundStubPort)}`,
+      },
+      stdio: "ignore",
+    });
+    trackingBaseUrl = `http://127.0.0.1:${String(webPort)}`;
+    await waitForHttpReady(`${trackingBaseUrl}/tracking/${TRACKING_TOKEN}`);
   });
 
   test.afterAll(async () => {
+    if (webProcess && webProcess.exitCode === null) {
+      webProcess.kill("SIGTERM");
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          webProcess?.kill("SIGKILL");
+          resolve();
+        }, 3000);
+        webProcess?.once("exit", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
     await new Promise<void>((resolve) => {
-      if (!server) {
+      if (!stubServer) {
         resolve();
         return;
       }
-      server.close(() => {
+      stubServer.close(() => {
         resolve();
       });
     });
@@ -296,8 +464,16 @@ test.describe("ORDEN 076 — Seguimiento público: pedido cancelado sin datos de
     test(`a ${String(viewport.width)}px: muestra «Pedido cancelado. El restaurante te contactará.» sin datos del domiciliario ni desbordamiento`, async ({
       page,
     }) => {
+      const beforeCount = stubRequests;
       await page.setViewportSize(viewport);
-      await page.goto(`/tracking/${TRACKING_TOKEN}`, { waitUntil: "domcontentloaded" });
+      await page.goto(`${trackingBaseUrl}/tracking/${TRACKING_TOKEN}`, {
+        waitUntil: "domcontentloaded",
+      });
+
+      expect(
+        stubRequests,
+        "El servidor web no consultó el stub de seguimiento de ORDEN 076.",
+      ).toBeGreaterThan(beforeCount);
 
       const notice = page.getByTestId("tracking-cancelled-notice");
       await expect(notice).toBeVisible();
@@ -309,10 +485,7 @@ test.describe("ORDEN 076 — Seguimiento público: pedido cancelado sin datos de
       expect(bodyText).not.toContain("suspend");
 
       await assertNoHorizontalOverflow(page, viewport.width);
-      await page.screenshot({
-        path: path.join(SHOTS_DIR, `orden-076-tracking-cancelado-${String(viewport.width)}px.png`),
-        fullPage: true,
-      });
+      await saveShot(page, `orden-076-tracking-cancelado-${String(viewport.width)}px.png`);
     });
   }
 });

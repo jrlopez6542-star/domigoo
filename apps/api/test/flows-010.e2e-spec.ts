@@ -493,6 +493,7 @@ describe("ORDEN 010 - flujos E2E completos e aislamiento", () => {
       expect(cacheControl).toContain("private");
       const trackBody = record(trackRes.body);
       expect(Object.keys(trackBody).sort()).toEqual([
+        "cancelReasonCode",
         "courierFirstName",
         "deliveryPin",
         "events",
@@ -501,6 +502,7 @@ describe("ORDEN 010 - flujos E2E completos e aislamiento", () => {
         "status",
       ]);
       expect(trackBody["status"]).toBe("PICKED_UP");
+      expect(trackBody["cancelReasonCode"]).toBeNull();
       const serializedTrack = JSON.stringify(trackBody);
       expect(serializedTrack).not.toContain("Cliente Directo 010");
       expect(serializedTrack).not.toContain("+573001110190");

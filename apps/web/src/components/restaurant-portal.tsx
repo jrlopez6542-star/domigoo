@@ -2991,7 +2991,9 @@ export function RestaurantPedidosScreen() {
                           Nuevo estado
                         </span>
                       ) : null}
-                      <span className="dg-pill">{orderStatusLabel(item.status)}</span>
+                      {!isCourierUnavailable ? (
+                        <span className="dg-pill">{orderStatusLabel(item.status)}</span>
+                      ) : null}
                     </div>
                   </div>
                   <p className="dg-muted" style={{ margin: "0 0 8px", overflowWrap: "anywhere" }}>
@@ -3177,15 +3179,29 @@ export function RestaurantPedidosScreen() {
         )}
 
         {orderView ? (
-          <div className="dg-alert dg-alert--success" data-testid="order-detail-banner">
+          <div
+            className={
+              isCourierUnavailableCancellation(orderView)
+                ? "dg-alert dg-alert--info"
+                : "dg-alert dg-alert--success"
+            }
+            data-testid="order-detail-banner"
+          >
             {activeOrderReferenceCode ? (
               <>
-                Pedido <strong>#{activeOrderReferenceCode}</strong> ·{" "}
+                Pedido <strong>#{activeOrderReferenceCode}</strong>
+                {!isCourierUnavailableCancellation(orderView) ? " · " : ""}
               </>
-            ) : (
+            ) : !isCourierUnavailableCancellation(orderView) ? (
               "Pedido · "
+            ) : (
+              "Pedido"
             )}
-            Estado: <strong>{orderStatusLabel(orderView.status)}</strong>
+            {!isCourierUnavailableCancellation(orderView) ? (
+              <>
+                Estado: <strong>{orderStatusLabel(orderView.status)}</strong>
+              </>
+            ) : null}
             {orderView.pickupPin ? ` · PIN recogida: ${orderView.pickupPin}` : ""}
             {typeof orderView.deliveryFeeCop === "number" &&
             typeof orderView.minimumDeliveryFeeCop === "number" ? (
