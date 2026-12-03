@@ -225,8 +225,15 @@ test.describe("L4-B — consentimientos separados (044), declaración por pedido
       const body = captured[0]?.body as Record<string, unknown>;
       expect(body["customerDataDeclaration"]).toBe(true);
       expect(body["customerName"]).toBe("Cliente Ficticio");
-      // Por pedido: tras publicar vuelve a quedar sin marcar.
-      await expect(declaration).not.toBeChecked();
+      // ORDEN 059: tras publicar lleva a Pedidos; al volver a Nuevo domicilio la casilla sigue sin marcar.
+      await expect(page).toHaveURL(/\/restaurante\/pedidos$/);
+      await page
+        .getByRole("navigation", { name: "Barra inferior de Restaurante" })
+        .getByRole("link", { name: "Nuevo" })
+        .click();
+      await expect(page).toHaveURL(/\/restaurante\/nuevo-domicilio$/);
+      await page.getByTestId("wizard-step-3").click();
+      await expect(page.getByTestId("customer-data-declaration-checkbox")).not.toBeChecked();
     });
 
     test(`042 WhatsApp público a ${w}px: número heredado oculto hasta autorizar, autorización expresa y retiro`, async ({

@@ -70,6 +70,18 @@ import {
   type RestaurantOrderPoller,
 } from "@/lib/restaurant-orders-polling";
 import {
+  buildOrderWaveMap,
+  buildRepublishPrefill,
+  buildWaveSearchDisplay,
+  detectOrderWaveChanges,
+  EXPIRED_ORDER_NOTICE,
+  hasActiveWaveCountdown,
+  PUBLISH_OPEN_HELP_TEXT,
+  readOrderSearchStatus,
+  REPUBLISH_PREFILL_NOTICE,
+  type OrderSearchStatus,
+} from "@/lib/restaurant-wave-search";
+import {
   CUSTOMER_DATA_DECLARATION_LABEL,
   CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE,
   withCustomerDataDeclaration,
@@ -93,13 +105,18 @@ type OrderView = {
   id: string;
   referenceCode?: string;
   status: string;
+  customerName?: string | null;
   customerPhone?: string | null;
+  dropoffAddress?: string | null;
+  paymentMethod?: string | null;
   foodAmountCop?: number;
   deliveryFeeCop?: number;
   /** ORDEN 040: constancia del valor acordado (fecha) y tarifa mínima congelada al publicar. */
   deliveryFeeSetAt?: string | null;
   minimumDeliveryFeeCop?: number | null;
   pickupPin?: string;
+  /** ORDEN 058/059: progreso de búsqueda por oleadas cuando status === "SEEKING_COURIER". */
+  search?: OrderSearchStatus;
 };
 
 type OrderEvent = {
@@ -138,6 +155,8 @@ export type RestaurantOrderSummary = {
   customerName: string | null;
   dropoffAddress: string | null;
   pickupPin?: string;
+  /** ORDEN 058/059: progreso de búsqueda por oleadas cuando status === "SEEKING_COURIER". */
+  search?: OrderSearchStatus;
   createdAt: string;
 };
 
@@ -256,6 +275,8 @@ type RestaurantContextValue = {
   cancelError: string;
   setCancelError: (v: string) => void;
   handleCancelOrder: (targetOrderId: string) => Promise<void>;
+  republishNotice: string;
+  handleRepublishOrder: (targetOrder: RestaurantOrderSummary) => Promise<void>;
 };
 
 export const RESTAURANT_CANCELLABLE_STATUSES = new Set([
@@ -397,10 +418,12 @@ export function RestaurantPortalShell({
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState<string>("");
   const [cancelError, setCancelError] = useState<string>("");
+  const [republishNotice, setRepublishNotice] = useState<string>("");
 
   const myOrdersRef = useRef<RestaurantOrderSummary[]>([]);
   const orderViewRef = useRef<OrderView | null>(null);
   const previousOrderStatusesRef = useRef<Map<string, string> | null>(null);
+  const previousOrderWavesRef = useRef<Map<string, number> | null>(null);
   const ordersRequestInFlightRef = useRef(false);
   const pollerRef = useRef<RestaurantOrderPoller | null>(null);
 
@@ -487,15 +510,36 @@ export function RestaurantPortalShell({
       }
       try {
         const data = await callProxy<{ orders?: RestaurantOrderSummary[] }>("orders/mine", "GET");
-        const list = Array.isArray(data.orders) ? data.orders : [];
+        const rawList = Array.isArray(data.orders) ? data.orders : [];
+        const list: RestaurantOrderSummary[] = rawList.map((item) => {
+          const parsedSearch =
+            item.status === "SEEKING_COURIER" ? readOrderSearchStatus(item.search) : null;
+          if (parsedSearch !== null) {
+            return { ...item, search: parsedSearch };
+          }
+          const copy = { ...item };
+          delete copy.search;
+          return copy;
+        });
+        const announcements: string[] = [];
         if (previousOrderStatusesRef.current !== null) {
           const changes = detectOrderStatusChanges(previousOrderStatusesRef.current, list);
           if (changes.length > 0) {
             setChangedOrderIds(new Set(changes.map((change) => change.id)));
-            setOrderStatusAnnouncement(changes.map((change) => change.announcement).join(". "));
+            announcements.push(...changes.map((change) => change.announcement));
           }
         }
+        if (previousOrderWavesRef.current !== null) {
+          const waveChanges = detectOrderWaveChanges(previousOrderWavesRef.current, list);
+          if (waveChanges.length > 0) {
+            announcements.push(...waveChanges.map((change) => change.announcement));
+          }
+        }
+        if (announcements.length > 0) {
+          setOrderStatusAnnouncement(announcements.join(". "));
+        }
         previousOrderStatusesRef.current = buildOrderStatusMap(list);
+        previousOrderWavesRef.current = buildOrderWaveMap(list);
         myOrdersRef.current = list;
         setMyOrders(list);
         setLastOrdersUpdatedAt(Date.now());
@@ -512,7 +556,15 @@ export function RestaurantPortalShell({
               ),
             ]);
             if (orderViewRef.current?.id === openDetail.id) {
-              setOrderView(view);
+              const parsedDetailSearch =
+                view.status === "SEEKING_COURIER" ? readOrderSearchStatus(view.search) : null;
+              if (parsedDetailSearch !== null) {
+                setOrderView({ ...view, search: parsedDetailSearch });
+              } else {
+                const cleanDetail = { ...view };
+                delete cleanDetail.search;
+                setOrderView(cleanDetail);
+              }
               if (Array.isArray(evs.events)) {
                 setEvents(evs.events);
               }
@@ -600,6 +652,7 @@ export function RestaurantPortalShell({
     pollerRef.current?.stop();
     pollerRef.current = null;
     previousOrderStatusesRef.current = null;
+    previousOrderWavesRef.current = null;
     myOrdersRef.current = [];
     orderViewRef.current = null;
     clearStoredActiveRole();
@@ -612,6 +665,7 @@ export function RestaurantPortalShell({
     setPollingHasError(false);
     setChangedOrderIds(new Set());
     setOrderStatusAnnouncement("");
+    setRepublishNotice("");
     setOrderView(null);
     setEvents([]);
     setTrackingOrderId("");
@@ -1021,21 +1075,74 @@ export function RestaurantPortalShell({
         throw new Error(CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE);
       }
       try {
-        const data = await callProxy<{ status: string }>(
-          `orders/${encodeURIComponent(orderId)}/publish`,
-          "POST",
-          payload,
-        );
+        const data = await callProxy<{
+          id?: string;
+          status: string;
+          deliveryFeeCop?: number;
+          search?: OrderSearchStatus;
+        }>(`orders/${encodeURIComponent(orderId)}/publish`, "POST", payload);
+        const publishedId = typeof data.id === "string" && data.id.length > 0 ? data.id : orderId;
+        const parsedSearch =
+          data.status === "SEEKING_COURIER" ? readOrderSearchStatus(data.search) : null;
         setCustomerDataDeclared(false);
-        setOrderView({ id: orderId, status: data.status });
-        setStatusMessage(`Pedido publicado: ${orderStatusLabel(data.status)}`);
+        setRepublishNotice("");
+        setOrderId(publishedId);
+        setOrderView({
+          id: publishedId,
+          status: data.status,
+          ...(typeof data.deliveryFeeCop === "number"
+            ? { deliveryFeeCop: data.deliveryFeeCop }
+            : {}),
+          ...(parsedSearch !== null ? { search: parsedSearch } : {}),
+        });
+        setStatusMessage(
+          data.status === "SEEKING_COURIER"
+            ? "Pedido publicado. Estamos buscando domiciliario."
+            : `Pedido publicado: ${orderStatusLabel(data.status)}`,
+        );
         await loadMyOrders();
+        router.push("/restaurante/pedidos");
       } catch (err) {
         throw new Error(
           resolveRestaurantOrderActionError(err, "No se pudo publicar el pedido.", selectedBranch),
           { cause: err },
         );
       }
+    });
+  }
+
+  async function handleRepublishOrder(targetOrder: RestaurantOrderSummary) {
+    await runAction("republish", async () => {
+      let detail: OrderView | null = null;
+      try {
+        detail = await callProxy<OrderView>(`orders/${encodeURIComponent(targetOrder.id)}`, "GET");
+      } catch {
+        // Si no se pudo leer el detalle, precargamos con los campos del resumen y dejamos vacíos los faltantes.
+      }
+      const prefill = buildRepublishPrefill(detail, targetOrder);
+      const matchedBranch = branches.find((b) => b.name === targetOrder.branchName);
+      if (matchedBranch) {
+        setBranchId(matchedBranch.id);
+      }
+      setFoodAmountCop(prefill.foodAmountCop);
+      setDeliveryFeeCop(prefill.deliveryFeeCop);
+      setPaymentMethod(prefill.paymentMethod);
+      setCustomerName(prefill.customerName);
+      setCustomerPhone(prefill.customerPhone);
+      setDropoffAddress(prefill.dropoffAddress);
+      setPublishMode(prefill.publishMode);
+      setCourierId("");
+      // ORDEN 041: las declaraciones/consentimientos por pedido SIEMPRE quedan sin marcar.
+      setCustomerDataDeclared(prefill.customerDataDeclared);
+      setGeoConsentChecked(prefill.geoConsentChecked);
+      setShowGeoConsent(false);
+      setOrderId("");
+      setOrderView(null);
+      setEvents([]);
+      setMinimumFeeCop(null);
+      setQuoteSummary("");
+      setRepublishNotice(REPUBLISH_PREFILL_NOTICE);
+      router.push("/restaurante/nuevo-domicilio");
     });
   }
 
@@ -1048,7 +1155,15 @@ export function RestaurantPortalShell({
         callProxy<OrderView>(`orders/${encodeURIComponent(id)}`, "GET"),
         callProxy<{ events: OrderEvent[] }>(`orders/${encodeURIComponent(id)}/events`, "GET"),
       ]);
-      setOrderView(view);
+      const parsedSearch =
+        view.status === "SEEKING_COURIER" ? readOrderSearchStatus(view.search) : null;
+      if (parsedSearch !== null) {
+        setOrderView({ ...view, search: parsedSearch });
+      } else {
+        const cleanView = { ...view };
+        delete cleanView.search;
+        setOrderView(cleanView);
+      }
       setEvents(evs.events);
     });
   }
@@ -1115,7 +1230,9 @@ export function RestaurantPortalShell({
           if (orderView.status === "DRAFT" && orderId === targetOrderId) {
             setOrderId("");
           }
-          setOrderView({ ...orderView, status: res.status });
+          const nextOrderView: OrderView = { ...orderView, status: res.status };
+          delete nextOrderView.search;
+          setOrderView(nextOrderView);
         }
         setStatusMessage(`Pedido cancelado: ${orderStatusLabel(res.status)}`);
         await loadMyOrders();
@@ -1340,6 +1457,8 @@ export function RestaurantPortalShell({
         cancelError,
         setCancelError,
         handleCancelOrder,
+        republishNotice,
+        handleRepublishOrder,
       }}
     >
       <RolePanelShell
@@ -2029,6 +2148,7 @@ export function RestaurantNuevoDomicilioScreen() {
     cancelError,
     setCancelError,
     handleCancelOrder,
+    republishNotice,
   } = useRestaurantPortal();
 
   const selectedBranch = branches.find((b) => b.id === branchId) ?? branches[0];
@@ -2041,6 +2161,17 @@ export function RestaurantNuevoDomicilioScreen() {
     <div className="dg-stack" data-testid="restaurante-nuevo-domicilio-screen">
       <div className="dg-card">
         <h1 style={{ marginBottom: "10px" }}>Nuevo domicilio</h1>
+
+        {republishNotice ? (
+          <div
+            role="status"
+            className="dg-alert dg-alert--info"
+            data-testid="republish-prefill-banner"
+            style={{ marginBottom: "16px" }}
+          >
+            {republishNotice}
+          </div>
+        ) : null}
 
         {hasNoBranches ? (
           <div
@@ -2583,10 +2714,21 @@ export function RestaurantNuevoDomicilioScreen() {
                 </label>
               </div>
 
+              {publishMode === "OPEN" ? (
+                <p
+                  className="dg-muted"
+                  data-testid="open-publish-help"
+                  style={{ margin: 0, overflowWrap: "anywhere" }}
+                >
+                  {PUBLISH_OPEN_HELP_TEXT}
+                </p>
+              ) : null}
+
               <div className="dg-btn-row">
                 <button
                   type="submit"
                   className="dg-btn"
+                  style={{ minHeight: "44px", minWidth: "44px" }}
                   disabled={
                     !sessionUser || !orderId || busyAction === "publish" || restaurantNotActive
                   }
@@ -2631,12 +2773,14 @@ export function RestaurantPedidosScreen() {
     cancelError,
     setCancelError,
     handleCancelOrder,
+    handleRepublishOrder,
   } = useRestaurantPortal();
 
   const trackingLinkRef = useRef<HTMLAnchorElement | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string>("");
   const [confirmRevokeTracking, setConfirmRevokeTracking] = useState<boolean>(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const hasWaveTimer = hasActiveWaveCountdown(myOrders, orderView);
 
   useEffect(() => {
     setCopyFeedback("");
@@ -2644,7 +2788,7 @@ export function RestaurantPedidosScreen() {
   }, [trackingUrl]);
 
   useEffect(() => {
-    if (lastOrdersUpdatedAt === null && trackingExpiresAt === null) {
+    if (lastOrdersUpdatedAt === null && trackingExpiresAt === null && !hasWaveTimer) {
       return;
     }
     setNowMs(Date.now());
@@ -2654,10 +2798,13 @@ export function RestaurantPedidosScreen() {
     return () => {
       clearInterval(interval);
     };
-  }, [lastOrdersUpdatedAt, trackingExpiresAt]);
+  }, [lastOrdersUpdatedAt, trackingExpiresAt, hasWaveTimer]);
 
   const updatedAgoLabel = formatUpdatedAgoLabel(lastOrdersUpdatedAt, nowMs);
   const trackingExpiration = formatTrackingExpiration(trackingExpiresAt, nowMs);
+  const detailSearch =
+    orderView?.status === "SEEKING_COURIER" ? readOrderSearchStatus(orderView.search) : null;
+  const detailWaveDisplay = detailSearch ? buildWaveSearchDisplay(detailSearch, nowMs) : null;
 
   async function handleCopyTrackingUrl() {
     if (!trackingUrl) return;
@@ -2784,6 +2931,13 @@ export function RestaurantPedidosScreen() {
               const hasNewStatus = changedOrderIds.has(item.id);
               const isCancellable = RESTAURANT_CANCELLABLE_STATUSES.has(item.status);
               const isConfirmingCancel = confirmCancelOrderId === item.id;
+              const isExpired = item.status === "EXPIRED";
+              const itemSearch =
+                item.status === "SEEKING_COURIER"
+                  ? (readOrderSearchStatus(item.search) ??
+                    (orderView?.id === item.id ? readOrderSearchStatus(orderView.search) : null))
+                  : null;
+              const waveDisplay = itemSearch ? buildWaveSearchDisplay(itemSearch, nowMs) : null;
               return (
                 <article
                   key={item.id}
@@ -2810,7 +2964,7 @@ export function RestaurantPedidosScreen() {
                       marginBottom: "6px",
                     }}
                   >
-                    <strong>
+                    <strong style={{ overflowWrap: "anywhere" }}>
                       Pedido #{item.referenceCode} · {item.branchName}
                     </strong>
                     <div
@@ -2832,16 +2986,73 @@ export function RestaurantPedidosScreen() {
                       <span className="dg-pill">{orderStatusLabel(item.status)}</span>
                     </div>
                   </div>
-                  <p className="dg-muted" style={{ margin: "0 0 8px" }}>
+                  <p className="dg-muted" style={{ margin: "0 0 8px", overflowWrap: "anywhere" }}>
                     {item.customerName ? `Cliente: ${item.customerName} · ` : ""}
                     {item.dropoffAddress ? `Destino: ${item.dropoffAddress} · ` : ""}
                     Domicilio: ${item.deliveryFeeCop.toLocaleString("es-CO")} COP
                     {item.pickupPin ? ` · PIN recogida: ${item.pickupPin}` : ""}
                   </p>
+                  {waveDisplay ? (
+                    <div
+                      data-testid={`order-search-panel-${item.id}`}
+                      style={{
+                        margin: "0 0 10px",
+                        padding: "10px 12px",
+                        borderRadius: "var(--dg-radius-sm)",
+                        border: "1px solid var(--domigoo-turquoise, #0f766e)",
+                        background: "var(--dg-surface-muted)",
+                        display: "grid",
+                        gap: "6px",
+                        minWidth: 0,
+                      }}
+                    >
+                      <p
+                        data-testid={`order-search-summary-${item.id}`}
+                        style={{
+                          margin: 0,
+                          fontWeight: 600,
+                          overflowWrap: "anywhere",
+                        }}
+                      >
+                        {waveDisplay.headline}
+                      </p>
+                      <p
+                        data-testid={`order-search-offers-${item.id}`}
+                        className="dg-muted"
+                        style={{ margin: 0, overflowWrap: "anywhere" }}
+                      >
+                        {waveDisplay.offersLine}
+                      </p>
+                    </div>
+                  ) : null}
+                  {isExpired ? (
+                    <div
+                      data-testid={`order-expired-notice-${item.id}`}
+                      className="dg-alert dg-alert--info"
+                      style={{ margin: "0 0 10px", fontWeight: 600 }}
+                    >
+                      {EXPIRED_ORDER_NOTICE}
+                    </div>
+                  ) : null}
                   <div className="dg-btn-row">
+                    {isExpired ? (
+                      <button
+                        type="button"
+                        data-testid={`republish-order-btn-${item.id}`}
+                        className="dg-btn"
+                        style={{ minHeight: "44px", minWidth: "44px" }}
+                        disabled={!sessionUser || busyAction === "republish"}
+                        onClick={() => {
+                          void handleRepublishOrder(item);
+                        }}
+                      >
+                        {busyAction === "republish" ? "Cargando datos..." : "Publicar de nuevo"}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="dg-btn dg-btn--secondary"
+                      style={{ minHeight: "44px", minWidth: "44px" }}
                       disabled={!sessionUser || busyAction === "refresh"}
                       onClick={() => {
                         void handleRefreshOrder(item.id);
@@ -2849,16 +3060,19 @@ export function RestaurantPedidosScreen() {
                     >
                       Consultar estado y eventos
                     </button>
-                    <button
-                      type="button"
-                      className="dg-btn"
-                      disabled={!sessionUser || busyAction === "tracking"}
-                      onClick={() => {
-                        void handleCreateTrackingLink(item.id);
-                      }}
-                    >
-                      Generar enlace público
-                    </button>
+                    {!isExpired ? (
+                      <button
+                        type="button"
+                        className="dg-btn"
+                        style={{ minHeight: "44px", minWidth: "44px" }}
+                        disabled={!sessionUser || busyAction === "tracking"}
+                        onClick={() => {
+                          void handleCreateTrackingLink(item.id);
+                        }}
+                      >
+                        Generar enlace público
+                      </button>
+                    ) : null}
                     {isCancellable && !isConfirmingCancel ? (
                       <button
                         type="button"
@@ -2946,7 +3160,7 @@ export function RestaurantPedidosScreen() {
         )}
 
         {orderView ? (
-          <div className="dg-alert dg-alert--success">
+          <div className="dg-alert dg-alert--success" data-testid="order-detail-banner">
             {activeOrderReferenceCode ? (
               <>
                 Pedido <strong>#{activeOrderReferenceCode}</strong> ·{" "}
@@ -2967,6 +3181,17 @@ export function RestaurantPedidosScreen() {
                   : ""}
                 )
               </span>
+            ) : null}
+            {detailWaveDisplay ? (
+              <p
+                data-testid="order-detail-search-summary"
+                style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}
+              >
+                {detailWaveDisplay.headline} — {detailWaveDisplay.offersLine}
+              </p>
+            ) : null}
+            {orderView.status === "EXPIRED" ? (
+              <p style={{ margin: "6px 0 0", fontWeight: 600 }}>{EXPIRED_ORDER_NOTICE}</p>
             ) : null}
           </div>
         ) : null}
