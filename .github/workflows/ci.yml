@@ -214,14 +214,17 @@ jobs:
       - name: Node 24 para instalar Chromium
         uses: actions/setup-node@v7
         with:
-          node-version: '24.22.1'
+          node-version: "24.22.1"
 
       - name: Instalar Chromium para Playwright
         timeout-minutes: 10
+        working-directory: apps/web
         run: |
+          # Resolver el paquete instalado sin pnpm: el monorepo exige Node 26.
+          PLAYWRIGHT_CLI="$(node -p 'require.resolve("@playwright/test/cli")')" || exit 1
           for attempt in 1 2 3; do
             echo "Intento $attempt de 3: playwright install --with-deps chromium"
-            if timeout 180 pnpm --filter @domigoo/web exec playwright install --with-deps chromium; then
+            if timeout 180 node "$PLAYWRIGHT_CLI" install --with-deps chromium; then
               exit 0
             fi
             echo "Falló el intento $attempt" >&2
