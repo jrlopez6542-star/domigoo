@@ -45,6 +45,7 @@ if (!isSafeTarget) {
 
 const baseUrl = rawBaseUrl;
 const adminEmail = (process.env["STAGING_ADMIN_EMAIL"] ?? "reviewer-staging@example.com").trim();
+const operationsEmail = process.env["STAGING_OPERATIONS_EMAIL"]?.trim() || adminEmail;
 const seedPassword = process.env["STAGING_SEED_PASSWORD"] ?? "";
 if (seedPassword.length < 12 || seedPassword.length > 72) {
   process.stderr.write(
@@ -155,7 +156,13 @@ async function runStep(number, name, fn) {
   const startedAt = Date.now();
   try {
     const detail = await fn();
-    steps.push({ step: number, name, status: "PASS", durationMs: Date.now() - startedAt, detail });
+    steps.push({
+      step: number,
+      name,
+      status: "PASS",
+      durationMs: Date.now() - startedAt,
+      detail,
+    });
   } catch (error) {
     steps.push({
       step: number,
@@ -194,6 +201,24 @@ async function main() {
   );
   const adminCookie = extractSessionCookie(adminLogin.response);
 
+  const operationsCookie =
+    operationsEmail === adminEmail
+      ? adminCookie
+      : extractSessionCookie(
+          (
+            await jsonRequest(
+              "POST",
+              "/v1/auth/login",
+              {
+                email: operationsEmail,
+                password: seedPassword,
+                client: "ADMIN",
+              },
+              { expectedStatus: 200 },
+            )
+          ).response,
+        );
+
   let ownerCookie = "";
   let restaurantId = "";
   let branchId = "";
@@ -214,7 +239,11 @@ async function main() {
         password: seedPassword,
         client: "WEB",
         role: "RESTAURANT",
-        consents: { termsAccepted: true, privacyAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+        },
       },
       { expectedStatus: 201 },
     );
@@ -257,12 +286,12 @@ async function main() {
     return { restaurantId, branchId };
   });
 
-  await runStep(2, "Admin (REVIEWER) verifica restaurante y abre suscripción TRIAL", async () => {
+  await runStep(2, "Operaciones verifica restaurante y abre suscripción TRIAL", async () => {
     const activated = await jsonRequest(
       "POST",
       `/v1/admin/restaurants/${restaurantId}/activate`,
       undefined,
-      { cookie: adminCookie, expectedStatus: 201 },
+      { cookie: operationsCookie, expectedStatus: 201 },
     );
     assert(activated.json.status === "ACTIVE", "El restaurante no quedó ACTIVE");
 
@@ -278,37 +307,25 @@ async function main() {
         maxBranches: 2,
         maxConcurrentOrders: 10,
       },
-      { cookie: adminCookie, expectedStatus: 201 },
+      { cookie: operationsCookie, expectedStatus: 201 },
     );
     const sub = await jsonRequest(
       "POST",
       "/v1/admin/subscriptions",
       { restaurantId, planId: plan.json.id, status: "TRIAL" },
-      { cookie: adminCookie, expectedStatus: 201 },
+      { cookie: operationsCookie, expectedStatus: 201 },
     );
-    return { restaurantStatus: activated.json.status, subscriptionId: sub.json.id };
+    return {
+      restaurantStatus: activated.json.status,
+      subscriptionId: sub.json.id,
+    };
   });
 
-  const docLegal = await jsonRequest(
-    "POST",
-    "/v1/legal-documents",
-    {
-      kind: "DOCUMENT_PROCESSING",
-      version: `smk-doc-${shortTag}`,
-      content: "Doc smoke staging",
-    },
-    { cookie: adminCookie, expectedStatus: 201 },
-  );
-  const gpsLegal = await jsonRequest(
-    "POST",
-    "/v1/legal-documents",
-    {
-      kind: "GEOLOCATION_CONSENT",
-      version: `smk-gps-${shortTag}`,
-      content: "GPS smoke staging",
-    },
-    { cookie: adminCookie, expectedStatus: 201 },
-  );
+  const legal = await jsonRequest("GET", "/v1/legal-documents/current", undefined, {
+    expectedStatus: 200,
+  });
+  const gpsLegalId = legal.json.documents.find((doc) => doc.kind === "GEOLOCATION_CONSENT")?.id;
+  assert(typeof gpsLegalId === "string", "Falta consentimiento GPS vigente en staging");
 
   await runStep(3, "Domiciliario se registra y radica caso de verificación", async () => {
     const courierEmail = `courier-smoke-${runTag}@example.com`;
@@ -320,18 +337,17 @@ async function main() {
         password: seedPassword,
         client: "MOBILE",
         role: "COURIER",
-        consents: { termsAccepted: true, privacyAccepted: true, sensitiveDataAccepted: true },
+        consents: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          internationalTransmissionAccepted: true,
+          sensitiveDataAccepted: true,
+        },
       },
       { expectedStatus: 201 },
     );
     courierToken = String(reg.json.token);
 
-    await jsonRequest(
-      "POST",
-      "/v1/consents",
-      { legalDocumentId: docLegal.json.id, purpose: "DOCUMENT_STORAGE", channel: "MOBILE" },
-      { token: courierToken, expectedStatus: 201 },
-    );
     await jsonRequest(
       "POST",
       "/v1/couriers",
@@ -381,7 +397,11 @@ async function main() {
     const decision = await jsonRequest(
       "POST",
       `/v1/admin/verification-cases/${verificationCaseId}/decision`,
-      { outcome: "APPROVED", reasonCode: "DOCS_VERIFIED", comment: "Smoke staging" },
+      {
+        outcome: "APPROVED",
+        reasonCode: "DOCS_VERIFIED",
+        comment: "Smoke staging",
+      },
       { cookie: adminCookie, expectedStatus: 201 },
     );
     assert(decision.json.decided === true, "La decisión no confirmó decided=true");
@@ -395,7 +415,11 @@ async function main() {
       await jsonRequest(
         "POST",
         "/v1/consents",
-        { legalDocumentId: gpsLegal.json.id, purpose: "GEOLOCATION", channel: "MOBILE" },
+        {
+          legalDocumentId: gpsLegalId,
+          purpose: "GEOLOCATION",
+          channel: "MOBILE",
+        },
         { token: courierToken, expectedStatus: 201 },
       );
       await jsonRequest(
@@ -426,7 +450,12 @@ async function main() {
     const draft = await jsonRequest(
       "POST",
       "/v1/orders",
-      { branchId, foodAmountCop: 45000, deliveryFeeCop: 5500, paymentMethod: "CASH" },
+      {
+        branchId,
+        foodAmountCop: 45000,
+        deliveryFeeCop: 5500,
+        paymentMethod: "CASH",
+      },
       { cookie: ownerCookie, expectedStatus: 201 },
     );
     orderId = String(draft.json.id);
@@ -439,6 +468,7 @@ async function main() {
         customerName: "Cliente Smoke",
         customerPhone: "+573000000299",
         dropoffAddress: "Carrera 4 # 8-12",
+        customerDataDeclaration: true,
         longitude: -73.92,
         latitude: 4.97,
       },
@@ -467,7 +497,9 @@ async function main() {
         { ack: true },
         {
           token: courierToken,
-          headers: { "idempotency-key": `smoke-accept-${runTag}-${candidateId}` },
+          headers: {
+            "idempotency-key": `smoke-accept-${runTag}-${candidateId}`,
+          },
         },
       );
       if (res.response.status === 201) {
@@ -571,7 +603,10 @@ async function main() {
       { state: "OFFLINE" },
       { token: courierToken, expectedStatus: 201 },
     );
-    return { eventsCount: actual.length, trackingStatus: trackFinal.json.status };
+    return {
+      eventsCount: actual.length,
+      trackingStatus: trackFinal.json.status,
+    };
   });
 
   const report = {

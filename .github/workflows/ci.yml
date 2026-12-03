@@ -292,6 +292,7 @@ jobs:
           pnpm --filter @domigoo/admin test:e2e
 
           STAGING_PASS="stg-$(openssl rand -hex 12)"
+          echo "::add-mask::$STAGING_PASS"
           echo "=== Seed Staging (Ejecución 1) ==="
           DOMIGOO_ENV=staging \
           STAGING_SEED_CONFIRM=yes \
@@ -308,7 +309,15 @@ jobs:
           STAGING_SEED_PASSWORD="$STAGING_PASS" \
           pnpm --filter @domigoo/api seed:staging
 
+          echo "=== Preparar operador sintético de CI ==="
+          POSTGIS_SERVICE_ID=${{ job.services.postgis.id }}
+          test -n "$POSTGIS_SERVICE_ID"
+          docker exec -i -e PGOPTIONS='-c domigoo.fixture_scope=github-actions-playwright' \
+            "$POSTGIS_SERVICE_ID" psql --set ON_ERROR_STOP=1 --username domigoo --dbname domigoo \
+            < apps/api/test/fixtures/ci-smoke-operations.sql
+
           echo "=== Smoke Staging (12 pasos HTTP) ==="
+          STAGING_OPERATIONS_EMAIL=operations-ci@example.com \
           STAGING_API_URL=http://127.0.0.1:3001 \
           STAGING_ALLOWED_HOSTS=127.0.0.1 \
           STAGING_SEED_PASSWORD="$STAGING_PASS" \
@@ -363,5 +372,6 @@ jobs:
           STAGING_ALLOWED_HOSTS: ${{ steps.wait_preview.outputs.preview_host }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           STAGING_SEED_PASSWORD: ${{ secrets.STAGING_SEED_PASSWORD }}
+          STAGING_OPERATIONS_EMAIL: ${{ vars.STAGING_OPERATIONS_EMAIL }}
           SMOKE_REPORT_PATH: /tmp/smoke-vercel-preview-report.json
         run: pnpm smoke:staging

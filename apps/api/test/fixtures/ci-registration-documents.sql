@@ -12,7 +12,8 @@ WITH fixture(kind, content) AS (
   VALUES
     ('TERMS', 'Términos sintéticos: solo prueba automatizada de registro.'),
     ('PRIVACY_NOTICE', 'Aviso sintético: solo prueba automatizada de registro.'),
-    ('DOCUMENT_PROCESSING', 'Autorización sintética: solo prueba automatizada de registro.')
+    ('DOCUMENT_PROCESSING', 'Autorización sintética: solo prueba automatizada de registro.'),
+    ('GEOLOCATION_CONSENT', 'Autorización GPS sintética: solo prueba automatizada de entrega.')
 )
 INSERT INTO legal_documents (id, kind, version, content, "contentHash", status, "publishedAt", "effectiveFrom")
 SELECT gen_random_uuid(), kind::"LegalDocumentKind", 'ci-registration-v1', content,

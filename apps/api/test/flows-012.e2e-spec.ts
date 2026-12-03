@@ -238,13 +238,20 @@ async function submitCourierCase(params: {
       .post("/v1/couriers/me/documents")
       .set("Authorization", `Bearer ${token}`)
       .field("type", type)
-      .attach("file", pdf, { filename: "sintetico.pdf", contentType: "application/pdf" })
+      .attach("file", pdf, {
+        filename: "sintetico.pdf",
+        contentType: "application/pdf",
+      })
       .expect(201);
   }
   await request(server())
     .post("/v1/couriers/me/vehicle")
     .set("Authorization", `Bearer ${token}`)
-    .send({ plate: params.plate, soatExpiresOn: "2028-04-01", techExpiresOn: "2028-08-01" })
+    .send({
+      plate: params.plate,
+      soatExpiresOn: "2028-04-01",
+      techExpiresOn: "2028-08-01",
+    })
     .expect(201);
 
   const vCase = await request(server())
@@ -279,7 +286,11 @@ async function registerAndVerifyCourier(params: {
   await request(server())
     .post(`/v1/admin/verification-cases/${caseId}/decision`)
     .set("Cookie", params.adminCookie)
-    .send({ outcome: "APPROVED", reasonCode: "DOCS_VERIFIED", comment: "Aprobado 012" })
+    .send({
+      outcome: "APPROVED",
+      reasonCode: "DOCS_VERIFIED",
+      comment: "Aprobado 012",
+    })
     .expect(201);
 
   await request(server())
@@ -304,7 +315,11 @@ async function registerAndVerifyCourier(params: {
   await request(server())
     .post("/v1/couriers/me/location")
     .set("Authorization", `Bearer ${token}`)
-    .send({ longitude: params.longitude, latitude: params.latitude, accuracyM: 10 })
+    .send({
+      longitude: params.longitude,
+      latitude: params.latitude,
+      accuracyM: 10,
+    })
     .expect(201);
 
   return { token, courierId };
@@ -326,8 +341,10 @@ async function assertPublicTrackingStep(
     ? [
         "cancelReasonCode",
         "courierFirstName",
+        "courierLocation",
         "deliveryPin",
         "events",
+        "locationState",
         "referenceCode",
         "restaurantName",
         "status",
@@ -335,13 +352,17 @@ async function assertPublicTrackingStep(
     : [
         "cancelReasonCode",
         "courierFirstName",
+        "courierLocation",
         "events",
+        "locationState",
         "referenceCode",
         "restaurantName",
         "status",
       ];
   expect(Object.keys(body).sort()).toEqual(expectedKeys);
   expect(body["cancelReasonCode"]).toBeNull();
+  expect(body["courierLocation"]).toBeNull();
+  expect(body["locationState"]).toBe(expectsDeliveryPin ? "UNAVAILABLE" : "NOT_STARTED");
 
   const serialized = JSON.stringify(body);
   expect(serialized).not.toContain("+573001110129");
