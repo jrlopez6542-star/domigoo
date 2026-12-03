@@ -5,6 +5,12 @@ DECLARE
   accepted_unique boolean;
   hardening_cols integer;
   hardening_indexes integer;
+  consent_evidence_cols integer;
+  consent_evidence_indexes integer;
+  order_decl_unique boolean;
+  migration_cols integer;
+  migration_indexes integer;
+  migration_checks integer;
   dentro boolean;
   metros double precision;
 BEGIN
@@ -14,8 +20,8 @@ BEGIN
     AND table_type = 'BASE TABLE'
     AND table_name <> 'spatial_ref_sys'
     AND table_name <> '_prisma_migrations';
-  IF table_count <> 44 THEN
-    RAISE EXCEPTION 'Se esperaban 44 tablas y hay %', table_count;
+  IF table_count <> 46 THEN
+    RAISE EXCEPTION 'Se esperaban 46 tablas y hay %', table_count;
   END IF;
 
   SELECT count(*) INTO hardening_cols
@@ -40,6 +46,86 @@ BEGIN
   );
   IF hardening_indexes <> 4 THEN
     RAISE EXCEPTION 'Faltan índices esperados en stored_objects o rate_limit_buckets (hallados=%)', hardening_indexes;
+  END IF;
+
+  -- L4-B (ORDEN 041, 042 y 044): tablas de evidencia de consentimiento y sus índices exactos.
+  SELECT count(*) INTO consent_evidence_cols
+  FROM information_schema.columns
+  WHERE table_schema = 'public'
+    AND (
+      (table_name = 'order_customer_data_declarations' AND column_name IN (
+        'id', 'orderId', 'branchId', 'declaredById', 'noticeLegalDocumentId',
+        'statementVersion', 'channel', 'declaredAt', 'ip', 'userAgent'
+      ))
+      OR (table_name = 'branch_public_phone_authorizations' AND column_name IN (
+        'id', 'branchId', 'phoneE164', 'statementVersion', 'grantedById',
+        'grantedAt', 'revokedAt', 'revokedById', 'ip', 'userAgent'
+      ))
+    );
+  IF consent_evidence_cols <> 20 THEN
+    RAISE EXCEPTION 'Faltan columnas esperadas en order_customer_data_declarations o branch_public_phone_authorizations (halladas=%)', consent_evidence_cols;
+  END IF;
+
+  SELECT count(*) INTO consent_evidence_indexes
+  FROM pg_class index_rel
+  JOIN pg_index index_def ON index_def.indexrelid = index_rel.oid
+  WHERE index_rel.relname IN (
+    'order_customer_data_declarations_pkey',
+    'order_customer_data_declarations_orderId_key',
+    'order_customer_data_declarations_declaredById_idx',
+    'branch_public_phone_authorizations_pkey',
+    'branch_public_phone_authorizations_branchId_revokedAt_idx'
+  );
+  IF consent_evidence_indexes <> 5 THEN
+    RAISE EXCEPTION 'Faltan índices esperados en order_customer_data_declarations o branch_public_phone_authorizations (hallados=%)', consent_evidence_indexes;
+  END IF;
+
+  SELECT index_def.indisunique INTO order_decl_unique
+  FROM pg_class index_rel
+  JOIN pg_index index_def ON index_def.indexrelid = index_rel.oid
+  WHERE index_rel.relname = 'order_customer_data_declarations_orderId_key';
+  IF order_decl_unique IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'El índice order_customer_data_declarations_orderId_key falta o no es UNIQUE';
+  END IF;
+
+  -- Columnas, índices y restricciones clave de migraciones 027, 028, 036, 040, 054, 055 y 058.
+  SELECT count(*) INTO migration_cols
+  FROM information_schema.columns
+  WHERE table_schema = 'public'
+    AND (
+      (table_name = 'branches' AND column_name IN ('publicPhone'))
+      OR (table_name = 'legal_documents' AND column_name IN ('status', 'effectiveFrom'))
+      OR (table_name = 'orders' AND column_name IN ('deliveryFeeSetById', 'deliveryFeeSetAt', 'searchWave', 'nextWaveAt'))
+      OR (table_name = 'restaurants' AND column_name IN ('reviewNote'))
+      OR (table_name = 'users' AND column_name IN ('mustChangePassword'))
+      OR (table_name = 'operations_policies' AND column_name IN ('waveIntervalSeconds', 'radiusGrowthMeters', 'maxRadiusMeters'))
+    );
+  IF migration_cols <> 12 THEN
+    RAISE EXCEPTION 'Faltan columnas esperadas de migraciones 028/036/040/054/055/058 (halladas=%)', migration_cols;
+  END IF;
+
+  SELECT count(*) INTO migration_indexes
+  FROM pg_class index_rel
+  JOIN pg_index index_def ON index_def.indexrelid = index_rel.oid
+  WHERE index_rel.relname IN (
+    'legal_documents_kind_status_effectiveFrom_idx',
+    'orders_status_nextWaveAt_idx'
+  );
+  IF migration_indexes <> 2 THEN
+    RAISE EXCEPTION 'Faltan índices esperados de migraciones 036/058 (hallados=%)', migration_indexes;
+  END IF;
+
+  SELECT count(*) INTO migration_checks
+  FROM pg_constraint con
+  JOIN pg_namespace ns ON ns.oid = con.connamespace
+  WHERE ns.nspname = 'public'
+    AND con.contype = 'c'
+    AND con.conname IN (
+      'restaurants_nit_digits_check',
+      'operations_policies_wave_params_check'
+    );
+  IF migration_checks <> 2 THEN
+    RAISE EXCEPTION 'Faltan restricciones CHECK esperadas de migraciones 027/058 (halladas=%)', migration_checks;
   END IF;
 
   SELECT count(*) INTO gist_count
