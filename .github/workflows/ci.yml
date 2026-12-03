@@ -210,6 +210,12 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ms-playwright-${{ runner.os }}-${{ steps.playwright_version.outputs.version }}-chromium
 
+      # Playwright 1.55.1 se cuelga al extraer Chromium con Node 26.
+      - name: Node 24 para instalar Chromium
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.1'
+
       - name: Instalar Chromium para Playwright
         timeout-minutes: 10
         run: |
@@ -223,6 +229,11 @@ jobs:
           done
           echo "No se pudo instalar Chromium tras 3 intentos" >&2
           exit 1
+
+      - name: Restaurar Node 26 para build y pruebas
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
 
       - name: Migrar base de pruebas
         run: pnpm --filter @domigoo/api exec prisma migrate deploy
