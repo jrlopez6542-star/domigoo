@@ -1,7 +1,7 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import { addProtocol, Map as MapLibreMap, Marker } from "maplibre-gl";
+import { addProtocol, Map as MapLibreMap, Marker, setWorkerUrl } from "maplibre-gl";
 import { PMTiles, Protocol } from "pmtiles";
 import { createArchiveSource } from "@/lib/maps/pmtiles-source";
 import { useEffect, useRef } from "react";
@@ -15,6 +15,7 @@ let pmtilesProtocol: Protocol | undefined;
 
 function registerPmtiles(source: TileSource): void {
   if (pmtilesProtocol === undefined) {
+    setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString());
     const protocol = new Protocol();
     addProtocol("pmtiles", protocol.tile);
     pmtilesProtocol = protocol;

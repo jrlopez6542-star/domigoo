@@ -26,3 +26,13 @@ export function makeTileSource(raw: string | undefined): TileSource | null {
 export function isTileRequestAllowed(requestUrl: string, source: TileSource): boolean {
   return requestUrl === source.protocolUrl || requestUrl.startsWith(`${source.protocolUrl}/`);
 }
+
+export const MAP_ARCHIVE_PROXY_PATH = "/api/mapa/tocancipa.pmtiles";
+
+export function isVercelBlobMap(source: TileSource): boolean {
+  const url = new URL(source.url);
+  return (
+    /^[a-z0-9-]+\.public\.blob\.vercel-storage\.com$/.test(url.host) &&
+    url.pathname === "/tocancipa.pmtiles"
+  );
+}

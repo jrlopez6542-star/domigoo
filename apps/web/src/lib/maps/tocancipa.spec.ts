@@ -58,3 +58,29 @@ describe("archivo de mapas propio", () => {
     expect(Array.from(new Uint8Array(range.data))).toEqual([1, 2, 3]);
   });
 });
+
+it("usa el origen propio para validar los rangos de Blob sin enviar credenciales al almacén", async () => {
+  const source = makeTileSource(
+    "https://store-example.public.blob.vercel-storage.com/tocancipa.pmtiles",
+  );
+  if (!source) throw new Error("fixture de teselas inválida");
+  let requested: RequestInfo | URL | undefined;
+  let options: RequestInit | undefined;
+  const archive = createArchiveSource(source, (target, init) => {
+    requested = target;
+    options = init;
+    return Promise.resolve(
+      new Response(new Uint8Array([1, 2]), {
+        status: 206,
+        headers: { "Content-Range": "bytes 1-2/9" },
+      }),
+    );
+  });
+  await archive.getBytes(1, 2);
+  expect(requested).toBe("/api/mapa/tocancipa.pmtiles");
+  expect(options).toEqual({
+    credentials: "same-origin",
+    redirect: "error",
+    headers: { Range: "bytes=1-2" },
+  });
+});

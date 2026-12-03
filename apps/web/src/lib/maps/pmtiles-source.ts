@@ -1,7 +1,8 @@
 import type { RangeResponse, Source } from "pmtiles";
-import type { TileSource } from "./tile-source";
+import { isVercelBlobMap, MAP_ARCHIVE_PROXY_PATH, type TileSource } from "./tile-source";
 
 export function createArchiveSource(source: TileSource, fetchRange: typeof fetch = fetch): Source {
+  const useProxy = isVercelBlobMap(source);
   return {
     getKey: () => source.url,
     async getBytes(offset, length, signal, previousEtag): Promise<RangeResponse> {
@@ -14,8 +15,8 @@ export function createArchiveSource(source: TileSource, fetchRange: typeof fetch
         throw new Error("El rango solicitado del mapa no es válido.");
       }
       async function read(end: number): Promise<Response> {
-        return fetchRange(source.url, {
-          credentials: "omit",
+        return fetchRange(useProxy ? MAP_ARCHIVE_PROXY_PATH : source.url, {
+          credentials: useProxy ? "same-origin" : "omit",
           redirect: "error",
           ...(signal ? { signal } : {}),
           headers: { Range: `bytes=${String(offset)}-${String(end)}` },
