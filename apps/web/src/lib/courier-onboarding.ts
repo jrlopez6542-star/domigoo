@@ -33,6 +33,7 @@ export type CourierDocumentSpec = {
   helper: string;
   usesDeclaredExpiry: boolean;
   expiryLabel?: string;
+  /** Solo en fotos: con `capture` el móvil abre la cámara y no deja elegir un PDF guardado. */
   capture?: "user" | "environment";
 };
 
@@ -84,7 +85,6 @@ const MOTORCYCLE_DOCUMENT_SPECS: readonly CourierDocumentSpec[] = [
     label: "Cédula de ciudadanía o documento de identidad",
     helper: "Foto nítida o PDF legible de tu documento.",
     usesDeclaredExpiry: false,
-    capture: "environment",
   },
   {
     type: "DRIVER_LICENSE",
@@ -92,7 +92,6 @@ const MOTORCYCLE_DOCUMENT_SPECS: readonly CourierDocumentSpec[] = [
     helper: "Licencia vigente para motocicleta.",
     usesDeclaredExpiry: true,
     expiryLabel: "Vencimiento de la licencia (opcional)",
-    capture: "environment",
   },
   {
     type: "SOAT",
@@ -100,7 +99,6 @@ const MOTORCYCLE_DOCUMENT_SPECS: readonly CourierDocumentSpec[] = [
     helper: "Póliza SOAT vigente de la motocicleta.",
     usesDeclaredExpiry: true,
     expiryLabel: "Vencimiento del SOAT",
-    capture: "environment",
   },
   {
     type: "TECH_INSPECTION",
@@ -108,7 +106,6 @@ const MOTORCYCLE_DOCUMENT_SPECS: readonly CourierDocumentSpec[] = [
     helper: "Certificado vigente de revisión técnico-mecánica.",
     usesDeclaredExpiry: true,
     expiryLabel: "Vencimiento de la técnico-mecánica",
-    capture: "environment",
   },
   {
     type: "VEHICLE_PHOTO",
@@ -132,7 +129,6 @@ const NON_MOTOR_DOCUMENT_SPECS: readonly CourierDocumentSpec[] = [
     label: "Cédula de ciudadanía o documento de identidad",
     helper: "Foto nítida o PDF legible de tu documento.",
     usesDeclaredExpiry: false,
-    capture: "environment",
   },
   {
     type: "PROFILE_PHOTO",

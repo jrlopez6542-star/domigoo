@@ -57,6 +57,20 @@ describe("ORDEN 062 — lógica de vehículo, documentos y envío a verificació
     }
   });
 
+  it("solo las fotos usan capture; los documentos permiten elegir un PDF o imagen guardados", () => {
+    for (const vehicleType of ["MOTORCYCLE", "BICYCLE", "ELECTRIC"] as const) {
+      for (const spec of requiredDocumentsForVehicle(vehicleType)) {
+        if (spec.type === "PROFILE_PHOTO") {
+          expect(spec.capture).toBe("user");
+        } else if (spec.type === "VEHICLE_PHOTO") {
+          expect(spec.capture).toBe("environment");
+        } else {
+          expect(spec.capture).toBeUndefined();
+        }
+      }
+    }
+  });
+
   it("valida y normaliza el formulario de vehículo para moto y omite campos de moto en bici/eléctrico", () => {
     expect(normalizeMotorcyclePlate("abc-12d")).toBe("ABC12D");
     expect(normalizeMotorcyclePlate("AB 12")).toBeNull();

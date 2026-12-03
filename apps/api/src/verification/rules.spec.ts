@@ -109,6 +109,16 @@ describe("reglas automáticas", () => {
     expect(decideCase(mime)).toBe("NEEDS_CHANGES");
   });
 
+  it("acepta en FILE_BOUNDS los mismos tipos que admite la carga (PDF, JPEG y PNG)", () => {
+    for (const mimeType of ["application/pdf", "image/jpeg", "image/png"]) {
+      const checks = evaluateRules(facts({ documents: documents(mimeType) }));
+      expect(checks.find((item) => item.code === "FILE_BOUNDS")?.outcome).toBe("PASS");
+      expect(decideCase(checks)).toBe("PENDING_HUMAN");
+    }
+    const gif = evaluateRules(facts({ documents: documents("image/gif") }));
+    expect(gif.find((item) => item.code === "FILE_BOUNDS")?.outcome).toBe("FAIL");
+  });
+
   it("ORDEN 061: requiredDocuments exige 6 para MOTORCYCLE y 3 para BICYCLE/ELECTRIC", () => {
     expect(requiredDocuments("MOTORCYCLE")).toEqual(types);
     expect(requiredDocuments("BICYCLE")).toEqual(nonMotorTypes);

@@ -1,4 +1,4 @@
-import { MAX_DOCUMENT_BYTES } from "../storage/object-storage.js";
+import { ALLOWED_DOCUMENT_MIMES, MAX_DOCUMENT_BYTES } from "../storage/object-storage.js";
 
 export const VEHICLE_TYPES = ["MOTORCYCLE", "BICYCLE", "ELECTRIC"] as const;
 
@@ -83,7 +83,8 @@ export function requiredDocuments(vehicleType: string | null | undefined): reado
   return MOTORCYCLE_REQUIRED_DOCUMENTS;
 }
 
-const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg"]);
+// Los mismos tipos que acepta la carga (detectDocumentMime): PDF, JPEG y PNG.
+const ALLOWED_MIME: ReadonlySet<string> = new Set<string>(ALLOWED_DOCUMENT_MIMES);
 
 export function evaluateRules(facts: RuleFacts): RuleCheck[] {
   const present = facts.documents.filter(

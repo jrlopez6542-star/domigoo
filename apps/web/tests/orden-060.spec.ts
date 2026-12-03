@@ -447,11 +447,12 @@ test.describe("ORDEN 060 — Domiciliario web: avisos sonoros/vibración y ubica
       await page.goto("/domiciliario/ubicacion", { waitUntil: "networkidle" });
       await page.getByTestId("courier-go-available-btn").click();
       await expect(page.getByTestId("courier-availability-pill")).toContainText("Disponible");
-      expect(locationPosts).toBe(1);
+      // El primer envío depende del callback asíncrono de geolocalización: se espera, no se lee al instante.
+      await expect.poll(() => locationPosts).toBe(1);
 
       // A los 30 s el servidor responde 422 AVAILABILITY_NOT_ACTIVE -> pasa a Desconectado y detiene reintentos
       await page.clock.runFor(30_200);
-      expect(locationPosts).toBe(2);
+      await expect.poll(() => locationPosts).toBe(2);
       await expect(page.getByTestId("courier-availability-pill")).toContainText("Desconectado");
       await expect(page.getByRole("status").first()).toContainText(
         "Tu disponibilidad pasó a Desconectado en el servidor",
