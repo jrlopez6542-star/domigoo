@@ -12,6 +12,9 @@ export type AssignmentPolicy =
       seekingTtlSeconds: number;
       maxOffersPerWave: number;
       locationFreshnessSeconds: number;
+      waveIntervalSeconds?: number;
+      radiusGrowthMeters?: number;
+      maxRadiusMeters?: number;
     };
 
 export function formatDuration(seconds: number): string {
@@ -55,6 +58,12 @@ export function readAssignmentPolicy(raw: unknown): AssignmentPolicy {
   if (r["published"] !== true || keys.some((k) => typeof r[k] !== "number")) {
     return { published: false };
   }
+  const waveIntervalSeconds =
+    typeof r["waveIntervalSeconds"] === "number" ? r["waveIntervalSeconds"] : undefined;
+  const radiusGrowthMeters =
+    typeof r["radiusGrowthMeters"] === "number" ? r["radiusGrowthMeters"] : undefined;
+  const maxRadiusMeters =
+    typeof r["maxRadiusMeters"] === "number" ? r["maxRadiusMeters"] : undefined;
   return {
     published: true,
     offerRadiusMeters: r["offerRadiusMeters"] as number,
@@ -63,6 +72,9 @@ export function readAssignmentPolicy(raw: unknown): AssignmentPolicy {
     seekingTtlSeconds: r["seekingTtlSeconds"] as number,
     maxOffersPerWave: r["maxOffersPerWave"] as number,
     locationFreshnessSeconds: r["locationFreshnessSeconds"] as number,
+    ...(waveIntervalSeconds !== undefined ? { waveIntervalSeconds } : {}),
+    ...(radiusGrowthMeters !== undefined ? { radiusGrowthMeters } : {}),
+    ...(maxRadiusMeters !== undefined ? { maxRadiusMeters } : {}),
   };
 }
 
@@ -74,6 +86,13 @@ export function assignmentExplanation(policy: AssignmentPolicy): AssignmentSecti
   const freshness = p
     ? `en los últimos ${formatDuration(p.locationFreshnessSeconds)}`
     : "recientemente";
+  const waveSummary =
+    p &&
+    p.waveIntervalSeconds !== undefined &&
+    p.radiusGrowthMeters !== undefined &&
+    p.maxRadiusMeters !== undefined
+      ? `Si nadie acepta o no hay domiciliarios disponibles al publicar, el sistema intenta nuevas oleadas cada ${formatDuration(p.waveIntervalSeconds)} ampliando el radio en ${formatDistance(p.radiusGrowthMeters)} hasta un máximo de ${formatDistance(p.maxRadiusMeters)}.`
+      : "Si nadie acepta o no hay domiciliarios disponibles al publicar, el sistema puede intentar nuevas oleadas ampliando el radio de búsqueda.";
   return [
     {
       title: "Quién puede recibir una oferta",
@@ -95,6 +114,7 @@ export function assignmentExplanation(policy: AssignmentPolicy): AssignmentSecti
         p
           ? `Cada oferta vence en ${formatDuration(p.openOfferTtlSeconds)}.`
           : "Cada oferta vence a los pocos minutos.",
+        waveSummary,
         "El primero que acepta se queda con el pedido y las demás ofertas se cierran.",
       ],
     },

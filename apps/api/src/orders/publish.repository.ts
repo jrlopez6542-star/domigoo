@@ -9,6 +9,14 @@ import {
   type CustomerDataDeclarationMeta,
 } from "./customer-data-declaration.js";
 import { canTransition } from "./order-machine.js";
+import {
+  buildOrderSearchStatus,
+  computeNextWaveAt,
+  DEFAULT_MAX_RADIUS_METERS,
+  DEFAULT_RADIUS_GROWTH_METERS,
+  DEFAULT_WAVE_INTERVAL_SECONDS,
+  type OrderSearchStatus,
+} from "./wave-search.js";
 
 export type PublishedOrder = {
   id: string;
@@ -33,6 +41,7 @@ export type OpenWave = {
   status: "SEEKING_COURIER";
   deliveryFeeCop: number;
   offers: { id: string; status: "PENDING"; wave: number }[];
+  search: OrderSearchStatus;
 };
 
 @Injectable()
@@ -163,6 +172,8 @@ export class PublishRepository {
            "pickupLocation" = (SELECT location FROM branches WHERE id = orders."branchId"),
            "operationsPolicyId" = $7,
            "seekingExpiresAt" = now() + ($8::int * interval '1 second'),
+           "searchWave" = 1,
+           "nextWaveAt" = NULL,
            "updatedAt" = now()
          WHERE id = $1`,
         [
@@ -276,7 +287,7 @@ export class PublishRepository {
     at: Date;
     /** ORDEN 041: el controlador solo llama aquí si el restaurante marcó la declaración. */
     customerDataDeclaration: CustomerDataDeclarationMeta;
-  }): Promise<OpenWave | "missing" | "blocked" | BelowMinimumFee | "ineligible" | "unpriced"> {
+  }): Promise<OpenWave | "missing" | "blocked" | BelowMinimumFee | "unpriced"> {
     if (!canTransition("DRAFT", "SEEKING_COURIER")) {
       return "missing";
     }
@@ -321,9 +332,15 @@ export class PublishRepository {
         seeking: number;
         openTtl: number;
         waveCap: number;
+        waveInterval?: number;
+        radiusGrowth?: number;
+        maxRadius?: number;
       }>(
         `SELECT id, "offerRadiusMeters" AS radius, "seekingTtlSeconds" AS seeking,
-                "openOfferTtlSeconds" AS "openTtl", "maxOffersPerWave" AS "waveCap"
+                "openOfferTtlSeconds" AS "openTtl", "maxOffersPerWave" AS "waveCap",
+                "waveIntervalSeconds" AS "waveInterval",
+                "radiusGrowthMeters" AS "radiusGrowth",
+                "maxRadiusMeters" AS "maxRadius"
          FROM operations_policies WHERE status = 'PUBLISHED' LIMIT 1`,
       );
       const published = policy.rows[0];
@@ -331,6 +348,12 @@ export class PublishRepository {
         await client.query("ROLLBACK");
         return "unpriced";
       }
+      const waveInterval = published.waveInterval ?? DEFAULT_WAVE_INTERVAL_SECONDS;
+      const radiusGrowth = published.radiusGrowth ?? DEFAULT_RADIUS_GROWTH_METERS;
+      const maxRadius = Math.max(
+        published.maxRadius ?? DEFAULT_MAX_RADIUS_METERS,
+        published.radius,
+      );
       const quote = await this.tariffs.quote(
         {
           origin: { longitude: current.longitude, latitude: current.latitude },
@@ -351,17 +374,18 @@ export class PublishRepository {
           agreedFeeCop: current.deliveryFeeCop,
         };
       }
+      // ORDEN 058: si no hay candidatos en la oleada 1, el pedido igual pasa a SEEKING_COURIER
+      // con searchWave = 1 y nextWaveAt programada; el avance de oleadas ampliará la búsqueda.
       const courierIds = await this.geo.listEligible(
         current.branchId,
         published.radius,
         published.waveCap,
         client,
       );
-      if (courierIds.length === 0) {
-        await client.query("ROLLBACK");
-        return "ineligible";
-      }
-      await client.query(
+      const updatedOrder = await client.query<{
+        seekingExpiresAt: Date | string;
+        nextWaveAt: Date | string | null;
+      }>(
         `UPDATE orders SET
            status = 'SEEKING_COURIER',
            "dispatchMode" = 'OPEN',
@@ -372,8 +396,14 @@ export class PublishRepository {
            "pickupLocation" = (SELECT location FROM branches WHERE id = orders."branchId"),
            "operationsPolicyId" = $7,
            "seekingExpiresAt" = now() + ($8::int * interval '1 second'),
+           "searchWave" = 1,
+           "nextWaveAt" = CASE
+             WHEN $9::int < $8::int THEN now() + ($9::int * interval '1 second')
+             ELSE NULL
+           END,
            "updatedAt" = now()
-         WHERE id = $1`,
+         WHERE id = $1
+         RETURNING "seekingExpiresAt", "nextWaveAt"`,
         [
           input.orderId,
           input.customerName,
@@ -383,6 +413,7 @@ export class PublishRepository {
           input.latitude,
           published.id,
           published.seeking,
+          waveInterval,
         ],
       );
       await client.query(
@@ -435,10 +466,6 @@ export class PublishRepository {
           [courierUserId, JSON.stringify({ offerId, orderId: input.orderId, wave: 1 })],
         );
       }
-      if (offers.length === 0) {
-        await client.query("ROLLBACK");
-        return "ineligible";
-      }
       await client.query(
         `INSERT INTO order_events (
            id, "orderId", "fromStatus", "toStatus", "actorKind", "actorId", "createdAt"
@@ -449,6 +476,7 @@ export class PublishRepository {
         from: "DRAFT",
         to: "SEEKING_COURIER",
         offers: offers.length,
+        searchWave: 1,
         minimumFeeCop: quote.deliveryFeeCop,
         agreedFeeCop: current.deliveryFeeCop,
       });
@@ -465,11 +493,29 @@ export class PublishRepository {
         meta: input.customerDataDeclaration,
       });
       await client.query("COMMIT");
+
+      const fallbackExpiresAt = new Date(input.at.getTime() + published.seeking * 1000);
+      const fallbackNextWaveAt = computeNextWaveAt(input.at, fallbackExpiresAt, waveInterval);
+      const dbTiming = updatedOrder.rows[0];
+      const search = buildOrderSearchStatus({
+        dispatchMode: "OPEN",
+        searchWave: 1,
+        nextWaveAt: dbTiming !== undefined ? dbTiming.nextWaveAt : fallbackNextWaveAt,
+        seekingExpiresAt: dbTiming !== undefined ? dbTiming.seekingExpiresAt : fallbackExpiresAt,
+        offerRadiusMeters: published.radius,
+        radiusGrowthMeters: radiusGrowth,
+        maxRadiusMeters: maxRadius,
+        waveIntervalSeconds: waveInterval,
+        seekingTtlSeconds: published.seeking,
+        offersPending: offers.length,
+      });
+
       return {
         id: input.orderId,
         status: "SEEKING_COURIER",
         deliveryFeeCop: current.deliveryFeeCop,
         offers,
+        search,
       };
     } catch (error) {
       await client.query("ROLLBACK");

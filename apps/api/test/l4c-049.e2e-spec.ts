@@ -153,6 +153,9 @@ describe("ORDEN 049: parámetros de asignación visibles para el domiciliario", 
       seekingTtlSeconds: draft.seekingTtlSeconds,
       maxOffersPerWave: draft.maxOffersPerWave,
       locationFreshnessSeconds: draft.locationFreshnessSeconds,
+      waveIntervalSeconds: 180,
+      radiusGrowthMeters: 1500,
+      maxRadiusMeters: 8000,
     });
   });
 });

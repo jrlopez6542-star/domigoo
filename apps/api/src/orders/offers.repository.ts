@@ -196,6 +196,7 @@ export class OffersRepository {
         `UPDATE orders
          SET status = 'ACCEPTED',
              "assignedCourierId" = $2,
+             "nextWaveAt" = NULL,
              "pickupPinHash" = $3,
              "pickupPinCiphertext" = $4,
              "deliveryPinHash" = $5,

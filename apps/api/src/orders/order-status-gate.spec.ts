@@ -284,6 +284,14 @@ describe("Compuerta de estado ACTIVE en restaurante y sucursal (ORDEN 017)", () 
             status: "SEEKING_COURIER",
             deliveryFeeCop: 5500,
             offers: [{ id: "offer-1", status: "PENDING", wave: 1 }],
+            search: {
+              wave: 1,
+              maxWaves: 4,
+              currentRadiusMeters: 3000,
+              nextWaveAt: "2026-11-24T15:03:00.000Z",
+              expiresAt: "2026-11-24T15:10:00.000Z",
+              offersPending: 1,
+            },
           });
           expect(clientQueries.filter((q) => q.includes("UPDATE orders"))).toHaveLength(1);
           expect(clientQueries[clientQueries.length - 1]).toBe("COMMIT");

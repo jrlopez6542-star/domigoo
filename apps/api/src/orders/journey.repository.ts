@@ -451,6 +451,7 @@ export class JourneyRepository {
       await client.query(
         `UPDATE orders
          SET status = $2::"OrderStatus",
+             "nextWaveAt" = NULL,
              "pickupPinCiphertext" = NULL,
              "deliveryPinCiphertext" = NULL,
              "cancelledAt" = now(),
@@ -460,12 +461,36 @@ export class JourneyRepository {
         [order.id, targetStatus, input.reason],
       );
 
-      await client.query(
-        `UPDATE dispatch_offers
-         SET status = 'CANCELLED', "respondedAt" = now()
-         WHERE "orderId" = $1 AND status = 'PENDING'`,
+      const cancelledOffers = await client.query<{ offerId: string; userId: string }>(
+        `WITH cancelled AS (
+           UPDATE dispatch_offers
+           SET status = 'CANCELLED', "respondedAt" = now()
+           WHERE "orderId" = $1 AND status = 'PENDING'
+           RETURNING id, "courierId"
+         )
+         SELECT cancelled.id AS "offerId", c."userId"
+         FROM cancelled
+         JOIN couriers c ON c.id = cancelled."courierId"`,
         [order.id],
       );
+
+      for (const cancelledOffer of cancelledOffers.rows) {
+        await client.query(
+          `INSERT INTO notification_outbox (
+             id, "userId", template, payload, status, "attemptCount", "availableAt", "createdAt"
+           ) VALUES (
+             gen_random_uuid(), $1, 'OFFER_WITHDRAWN', $2::jsonb, 'PENDING', 0, now(), now()
+           )`,
+          [
+            cancelledOffer.userId,
+            JSON.stringify({
+              offerId: cancelledOffer.offerId,
+              orderId: order.id,
+              reason: input.reason,
+            }),
+          ],
+        );
+      }
 
       if (order.assignedCourierId !== null) {
         await client.query(

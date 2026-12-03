@@ -37,6 +37,9 @@ export type AssignmentPolicyView =
       seekingTtlSeconds: number;
       maxOffersPerWave: number;
       locationFreshnessSeconds: number;
+      waveIntervalSeconds: number;
+      radiusGrowthMeters: number;
+      maxRadiusMeters: number;
     };
 
 @Injectable()
@@ -51,9 +54,13 @@ export class CourierRepository {
       seekingTtlSeconds: number;
       maxOffersPerWave: number;
       locationFreshnessSeconds: number;
+      waveIntervalSeconds: number;
+      radiusGrowthMeters: number;
+      maxRadiusMeters: number;
     }>(
       `SELECT "offerRadiusMeters", "directOfferTtlSeconds", "openOfferTtlSeconds",
-              "seekingTtlSeconds", "maxOffersPerWave", "locationFreshnessSeconds"
+              "seekingTtlSeconds", "maxOffersPerWave", "locationFreshnessSeconds",
+              "waveIntervalSeconds", "radiusGrowthMeters", "maxRadiusMeters"
        FROM operations_policies WHERE status = 'PUBLISHED' LIMIT 1`,
     );
     const row = result.rows[0];

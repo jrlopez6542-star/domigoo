@@ -188,9 +188,10 @@ async function main(): Promise<void> {
       await client.query(
         `INSERT INTO operations_policies (
            id, name, status, "offerRadiusMeters", "directOfferTtlSeconds", "openOfferTtlSeconds",
-           "seekingTtlSeconds", "maxOffersPerWave", "locationFreshnessSeconds", "publishedAt", "createdAt"
+           "seekingTtlSeconds", "maxOffersPerWave", "locationFreshnessSeconds",
+           "waveIntervalSeconds", "radiusGrowthMeters", "maxRadiusMeters", "publishedAt", "createdAt"
          ) VALUES (
-           gen_random_uuid(), 'Politica Staging', 'PUBLISHED', 3000, 120, 120, 600, 4, 120, now(), now()
+           gen_random_uuid(), 'Politica Staging', 'PUBLISHED', 3000, 180, 180, 900, 4, 120, 180, 1500, 8000, now(), now()
          )`,
       );
     } else {

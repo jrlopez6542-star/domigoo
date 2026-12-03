@@ -85,5 +85,34 @@ function readDraft(body: unknown): PolicyDraft | null {
     }
     numbers[key] = value;
   }
-  return { name: record["name"].trim(), ...numbers };
+  const optionalPositive = (key: string): number | undefined | "invalid" => {
+    const value = record[key];
+    if (value === undefined) {
+      return undefined;
+    }
+    if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+      return "invalid";
+    }
+    return value;
+  };
+  const waveIntervalSeconds = optionalPositive("waveIntervalSeconds");
+  const radiusGrowthMeters = optionalPositive("radiusGrowthMeters");
+  const maxRadiusMeters = optionalPositive("maxRadiusMeters");
+  if (
+    waveIntervalSeconds === "invalid" ||
+    radiusGrowthMeters === "invalid" ||
+    maxRadiusMeters === "invalid"
+  ) {
+    return null;
+  }
+  if (maxRadiusMeters !== undefined && maxRadiusMeters < numbers.offerRadiusMeters) {
+    return null;
+  }
+  return {
+    name: record["name"].trim(),
+    ...numbers,
+    ...(waveIntervalSeconds !== undefined ? { waveIntervalSeconds } : {}),
+    ...(radiusGrowthMeters !== undefined ? { radiusGrowthMeters } : {}),
+    ...(maxRadiusMeters !== undefined ? { maxRadiusMeters } : {}),
+  };
 }

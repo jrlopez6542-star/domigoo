@@ -56,11 +56,20 @@ export class OrdersController {
 
   private async expireStaleSafely(): Promise<void> {
     if (!this.expiration) return;
+    const now = new Date();
     try {
-      await this.expiration.expireStale(new Date());
+      await this.expiration.expireStale(now);
     } catch (error) {
       const name = error instanceof Error ? error.name : "UnknownError";
       this.logger.warn(`Expiración perezosa omitida (${name})`);
+    }
+    if (typeof this.expiration.advanceWaves === "function") {
+      try {
+        await this.expiration.advanceWaves(now);
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "UnknownError";
+        this.logger.warn(`Avance perezoso de oleadas omitido (${name})`);
+      }
     }
   }
 
@@ -83,7 +92,12 @@ export class OrdersController {
   }
 
   @Post(":id/publish")
-  @ApiOperation({ summary: "Publica en directo a un domiciliario elegible del radio" })
+  @ApiOperation({
+    summary:
+      "Publica en directo a un domiciliario elegible o en modo abierto con búsqueda por oleadas",
+    description:
+      "En modo OPEN, si no hay domiciliarios elegibles en la oleada 1, el pedido igual pasa a SEEKING_COURIER con offers: [] y el objeto search para seguimiento de oleadas. En modo DIRECT, si el domiciliario elegido no es elegible responde 422.",
+  })
   async publish(
     @Param("id") id: string,
     @Body() body: unknown,
@@ -154,7 +168,7 @@ export class OrdersController {
       );
     }
     if (published === "ineligible") {
-      throw new HttpException({ message: "El domiciliario no está disponible en el radio" }, 422);
+      throw new HttpException({ message: "El domiciliario elegido no está disponible ahora" }, 422);
     }
     if (published === "unpriced") {
       throw new HttpException({ message: "No hay tarifa o política publicada" }, 422);
@@ -166,7 +180,7 @@ export class OrdersController {
   @ApiOperation({
     summary: "Lista los pedidos del restaurante o domiciliario en sesión",
     description:
-      "Para el domiciliario asignado incluye restaurantName, branchName y pickupAddress; restaurantPhone y pickupLongitude/pickupLatitude solo en ACCEPTED, ARRIVING_PICKUP o AT_PICKUP; customerPhone y dropoffLongitude/dropoffLatitude solo en estados no terminales desde ACCEPTED; ninguno en estados terminales.",
+      "Para el restaurante, cuando el pedido está en SEEKING_COURIER incluye search: { wave, maxWaves, currentRadiusMeters, nextWaveAt, expiresAt, offersPending } (sin identidades de domiciliarios). Para el domiciliario asignado incluye restaurantName, branchName y pickupAddress; restaurantPhone y pickupLongitude/pickupLatitude solo en ACCEPTED, ARRIVING_PICKUP o AT_PICKUP; customerPhone y dropoffLongitude/dropoffLatitude solo en estados no terminales desde ACCEPTED; ninguno en estados terminales.",
   })
   async mine(
     @Req() request: AuthenticatedRequest,
@@ -188,7 +202,7 @@ export class OrdersController {
     summary:
       "Lee el pedido con proyección diferenciada para restaurante, domiciliario asignado u operaciones",
     description:
-      "Solo el domiciliario asignado recibe restaurantName, branchName y pickupAddress; restaurantPhone y pickupLongitude/pickupLatitude únicamente en ACCEPTED, ARRIVING_PICKUP o AT_PICKUP; customerPhone y dropoffLongitude/dropoffLatitude únicamente en estados no terminales desde ACCEPTED; sin teléfonos ni coordenadas en estados terminales. Cualquier otro domiciliario recibe 404.",
+      "Para el restaurante, cuando el pedido está en SEEKING_COURIER incluye search: { wave, maxWaves, currentRadiusMeters, nextWaveAt, expiresAt, offersPending } (sin identidades de domiciliarios). Solo el domiciliario asignado recibe restaurantName, branchName y pickupAddress; restaurantPhone y pickupLongitude/pickupLatitude únicamente en ACCEPTED, ARRIVING_PICKUP o AT_PICKUP; customerPhone y dropoffLongitude/dropoffLatitude únicamente en estados no terminales desde ACCEPTED; sin teléfonos ni coordenadas en estados terminales. Cualquier otro domiciliario recibe 404.",
   })
   async getOne(
     @Param("id") id: string,

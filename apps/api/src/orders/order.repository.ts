@@ -3,6 +3,7 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { APP_ENV, defaultPinEnv, type AppEnv } from "../config/env.js";
 import { Database } from "../database.js";
 import { decryptPin } from "./pin-crypto.js";
+import { buildOrderSearchStatus, type OrderSearchStatus } from "./wave-search.js";
 
 const METHODS = new Set(["CASH", "NEQUI", "DAVIPLATA", "TRANSFER"]);
 const RESTAURANT_PICKUP_PIN_STATUSES = new Set(["ACCEPTED", "ARRIVING_PICKUP", "AT_PICKUP"]);
@@ -48,6 +49,8 @@ export type RestaurantOrderView = {
   customerPhone: string | null;
   dropoffAddress: string | null;
   pickupPin?: string;
+  /** ORDEN 058: estado de búsqueda por oleadas, solo presente cuando status === "SEEKING_COURIER". */
+  search?: OrderSearchStatus;
   events: OrderEventItem[];
 };
 
@@ -90,6 +93,8 @@ export type MyOrderSummary = {
   dropoffLongitude?: number;
   dropoffLatitude?: number;
   pickupPin?: string;
+  /** ORDEN 058: estado de búsqueda por oleadas, solo en vista de restaurante y status === "SEEKING_COURIER". */
+  search?: OrderSearchStatus;
   createdAt: string;
 };
 
@@ -271,6 +276,7 @@ export class OrderRepository {
       referenceCode: string;
       restaurantId: string;
       status: string;
+      dispatchMode?: string | null;
       foodAmountCop: number;
       deliveryFeeCop: number;
       paymentMethod: string | null;
@@ -282,6 +288,15 @@ export class OrderRepository {
       deliveryFeeSetById: string | null;
       deliveryFeeSetAt: Date | string | null;
       minimumDeliveryFeeCop: number | null;
+      searchWave?: number | null;
+      nextWaveAt?: Date | string | null;
+      seekingExpiresAt?: Date | string | null;
+      offerRadiusMeters?: number | null;
+      radiusGrowthMeters?: number | null;
+      maxRadiusMeters?: number | null;
+      waveIntervalSeconds?: number | null;
+      seekingTtlSeconds?: number | null;
+      offersPending?: number | string | null;
       restaurantName?: string | null;
       branchName?: string | null;
       pickupAddress?: string | null;
@@ -292,10 +307,16 @@ export class OrderRepository {
       dropoffLatitude?: number | null;
     }>(
       `SELECT o.id, o."referenceCode", o."restaurantId", o.status::text AS status,
+              o."dispatchMode"::text AS "dispatchMode",
               o."foodAmountCop", o."deliveryFeeCop", o."paymentMethod"::text AS "paymentMethod",
               o."assignedCourierId", o."customerName", o."customerPhoneE164", o."dropoffAddress",
               o."pickupPinCiphertext", o."deliveryFeeSetById", o."deliveryFeeSetAt",
               (SELECT q."deliveryFeeCop" FROM tariff_quotes q WHERE q."orderId" = o.id) AS "minimumDeliveryFeeCop",
+              o."searchWave", o."nextWaveAt", o."seekingExpiresAt",
+              p."offerRadiusMeters", p."radiusGrowthMeters", p."maxRadiusMeters",
+              p."waveIntervalSeconds", p."seekingTtlSeconds",
+              (SELECT count(*)::int FROM dispatch_offers d
+               WHERE d."orderId" = o.id AND d.status = 'PENDING' AND d."expiresAt" > now()) AS "offersPending",
               r."tradeName" AS "restaurantName",
               b.name AS "branchName",
               b."addressLine" AS "pickupAddress",
@@ -307,6 +328,7 @@ export class OrderRepository {
        FROM orders o
        LEFT JOIN branches b ON b.id = o."branchId"
        LEFT JOIN restaurants r ON r.id = o."restaurantId"
+       LEFT JOIN operations_policies p ON p.id = o."operationsPolicyId"
        WHERE o.id = $1`,
       [id],
     );
@@ -328,6 +350,21 @@ export class OrderRepository {
         RESTAURANT_PICKUP_PIN_STATUSES.has(order.status) && order.pickupPinCiphertext !== null
           ? decryptPin(order.pickupPinCiphertext, order.id, "PICKUP", this.pinEnv.appEncryptionKey)
           : undefined;
+      const search =
+        order.status === "SEEKING_COURIER"
+          ? buildOrderSearchStatus({
+              dispatchMode: order.dispatchMode,
+              searchWave: order.searchWave,
+              nextWaveAt: order.nextWaveAt,
+              seekingExpiresAt: order.seekingExpiresAt,
+              offerRadiusMeters: order.offerRadiusMeters,
+              radiusGrowthMeters: order.radiusGrowthMeters,
+              maxRadiusMeters: order.maxRadiusMeters,
+              waveIntervalSeconds: order.waveIntervalSeconds,
+              seekingTtlSeconds: order.seekingTtlSeconds,
+              offersPending: order.offersPending,
+            })
+          : undefined;
       return {
         kind: "ok",
         order: {
@@ -343,6 +380,7 @@ export class OrderRepository {
           customerPhone: order.customerPhoneE164,
           dropoffAddress: order.dropoffAddress,
           ...(pickupPin !== undefined ? { pickupPin } : {}),
+          ...(search !== undefined ? { search } : {}),
           events,
         },
       };
@@ -498,6 +536,7 @@ export class OrderRepository {
         id: string;
         referenceCode: string;
         status: string;
+        dispatchMode?: string | null;
         branchName: string;
         foodAmountCop: number;
         deliveryFeeCop: number;
@@ -505,12 +544,22 @@ export class OrderRepository {
         customerName: string | null;
         dropoffAddress: string | null;
         pickupPinCiphertext: string | null;
+        searchWave?: number | null;
+        nextWaveAt?: Date | string | null;
+        seekingExpiresAt?: Date | string | null;
+        offerRadiusMeters?: number | null;
+        radiusGrowthMeters?: number | null;
+        maxRadiusMeters?: number | null;
+        waveIntervalSeconds?: number | null;
+        seekingTtlSeconds?: number | null;
+        offersPending?: number | string | null;
         createdAt: Date | string;
       }>(
         `SELECT DISTINCT ON (o."createdAt", o.id)
            o.id,
            o."referenceCode",
            o.status::text AS status,
+           o."dispatchMode"::text AS "dispatchMode",
            b.name AS "branchName",
            o."foodAmountCop",
            o."deliveryFeeCop",
@@ -518,10 +567,21 @@ export class OrderRepository {
            o."customerName",
            o."dropoffAddress",
            o."pickupPinCiphertext",
+           o."searchWave",
+           o."nextWaveAt",
+           o."seekingExpiresAt",
+           p."offerRadiusMeters",
+           p."radiusGrowthMeters",
+           p."maxRadiusMeters",
+           p."waveIntervalSeconds",
+           p."seekingTtlSeconds",
+           (SELECT count(*)::int FROM dispatch_offers d
+            WHERE d."orderId" = o.id AND d.status = 'PENDING' AND d."expiresAt" > now()) AS "offersPending",
            o."createdAt"
          FROM orders o
          JOIN branches b ON b.id = o."branchId"
          JOIN restaurant_memberships m ON m."restaurantId" = o."restaurantId"
+         LEFT JOIN operations_policies p ON p.id = o."operationsPolicyId"
          WHERE m."userId" = $1 AND m.status = 'ACTIVE'
          ORDER BY o."createdAt" DESC, o.id DESC
          LIMIT 30`,
@@ -534,6 +594,21 @@ export class OrderRepository {
             RESTAURANT_PICKUP_PIN_STATUSES.has(row.status) && row.pickupPinCiphertext !== null
               ? decryptPin(row.pickupPinCiphertext, row.id, "PICKUP", this.pinEnv.appEncryptionKey)
               : undefined;
+          const search =
+            row.status === "SEEKING_COURIER"
+              ? buildOrderSearchStatus({
+                  dispatchMode: row.dispatchMode,
+                  searchWave: row.searchWave,
+                  nextWaveAt: row.nextWaveAt,
+                  seekingExpiresAt: row.seekingExpiresAt,
+                  offerRadiusMeters: row.offerRadiusMeters,
+                  radiusGrowthMeters: row.radiusGrowthMeters,
+                  maxRadiusMeters: row.maxRadiusMeters,
+                  waveIntervalSeconds: row.waveIntervalSeconds,
+                  seekingTtlSeconds: row.seekingTtlSeconds,
+                  offersPending: row.offersPending,
+                })
+              : undefined;
           return {
             id: row.id,
             referenceCode: row.referenceCode,
@@ -545,6 +620,7 @@ export class OrderRepository {
             customerName: row.customerName,
             dropoffAddress: row.dropoffAddress,
             ...(pickupPin !== undefined ? { pickupPin } : {}),
+            ...(search !== undefined ? { search } : {}),
             createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
           };
         }),

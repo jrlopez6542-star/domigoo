@@ -819,6 +819,12 @@ model OperationsPolicy {
   maxOffersPerWave               Int
   /// Una posición más vieja que esto no cuenta como disponibilidad.
   locationFreshnessSeconds       Int               @default(120)
+  /// ORDEN 058: intervalo entre oleadas de búsqueda abierta (segundos).
+  waveIntervalSeconds            Int               @default(180)
+  /// ORDEN 058: incremento de radio por oleada de búsqueda abierta (metros).
+  radiusGrowthMeters             Int               @default(1500)
+  /// ORDEN 058: radio máximo al que se expande la búsqueda abierta (metros, >= offerRadiusMeters).
+  maxRadiusMeters                Int               @default(8000)
   pinLength                      Int               @default(6)
   maxPinAttempts                 Int               @default(5)
   trackingHoursAfterTerminal     Int               @default(24)
@@ -913,6 +919,10 @@ model Order {
   pickupPinAttempts     Int           @default(0)
   deliveryPinAttempts   Int           @default(0)
   seekingExpiresAt     DateTime?     @db.Timestamptz(6)
+  /// ORDEN 058: número de oleada activa en búsqueda abierta (0 antes de publicar).
+  searchWave           Int           @default(0)
+  /// ORDEN 058: instante programado para lanzar la siguiente oleada abierta (null si ya no hay más).
+  nextWaveAt           DateTime?     @db.Timestamptz(6)
   acceptedAt           DateTime?     @db.Timestamptz(6)
   pickedUpAt           DateTime?     @db.Timestamptz(6)
   deliveredAt          DateTime?     @db.Timestamptz(6)
@@ -939,6 +949,7 @@ model Order {
   @@index([restaurantId, status, createdAt])
   @@index([assignedCourierId, status])
   @@index([status, seekingExpiresAt])
+  @@index([status, nextWaveAt])
   @@index([pickupLocation], type: Gist, map: "orders_pickup_location_gist")
   @@index([dropoffLocation], type: Gist, map: "orders_dropoff_location_gist")
   @@map("orders")

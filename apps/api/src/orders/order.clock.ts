@@ -14,9 +14,14 @@ export class OrderClock implements OnModuleInit, OnModuleDestroy {
       return;
     }
     this.timer = setInterval(() => {
-      void this.expirations.expireStale(new Date()).catch(() => undefined);
+      void this.runTick().catch(() => undefined);
     }, MINUTE_MS);
     this.timer.unref();
+  }
+
+  async runTick(now = new Date()): Promise<void> {
+    await this.expirations.expireStale(now);
+    await this.expirations.advanceWaves(now);
   }
 
   onModuleDestroy(): void {

@@ -146,16 +146,42 @@ export class GeoRepository {
     return ids.slice(0, limit);
   }
 
+  async listEligibleForPolicy(
+    branchId: string,
+    radiusMeters: number,
+    limit: number,
+    options: {
+      freshnessSeconds?: number;
+      excludeCourierIds?: readonly string[];
+    } = {},
+    db: Pick<PoolClient, "query"> = this.database.pool,
+  ): Promise<string[]> {
+    if (limit <= 0) {
+      return [];
+    }
+    const ids = await this.idsInRadius(branchId, radiusMeters, db, options.freshnessSeconds);
+    const excluded =
+      options.excludeCourierIds !== undefined && options.excludeCourierIds.length > 0
+        ? new Set(options.excludeCourierIds)
+        : null;
+    const filtered = excluded === null ? ids : ids.filter((id) => !excluded.has(id));
+    return filtered.slice(0, limit);
+  }
+
   private async idsInRadius(
     branchId: string,
     radiusMeters: number,
     db: Pick<PoolClient, "query"> = this.database.pool,
+    freshnessOverride?: number,
   ): Promise<string[]> {
-    const policy = await db.query<{ seconds: number }>(
-      `SELECT "locationFreshnessSeconds" AS seconds
-       FROM operations_policies WHERE status = 'PUBLISHED' LIMIT 1`,
-    );
-    const freshness = policy.rows[0]?.seconds ?? 120;
+    let freshness = freshnessOverride;
+    if (freshness === undefined) {
+      const policy = await db.query<{ seconds: number }>(
+        `SELECT "locationFreshnessSeconds" AS seconds
+         FROM operations_policies WHERE status = 'PUBLISHED' LIMIT 1`,
+      );
+      freshness = policy.rows[0]?.seconds ?? 120;
+    }
     const result = await db.query<{ id: string }>(CANDIDATE_SQL, [
       branchId,
       freshness,

@@ -28,6 +28,10 @@ export class MaintenanceService {
       ? await this.expiration.expireStale(now)
       : { expiredOrders: 0, expiredOffers: 0 };
 
+    if (this.expiration && typeof this.expiration.advanceWaves === "function") {
+      await this.expiration.advanceWaves(now);
+    }
+
     const remainingExpiredOffers = await this.execCount(
       `UPDATE dispatch_offers
        SET status = 'EXPIRED'

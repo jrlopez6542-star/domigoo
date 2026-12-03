@@ -43,11 +43,20 @@ export class OffersController {
       throw new NotFoundException();
     }
     if (this.expiration) {
+      const now = new Date();
       try {
-        await this.expiration.expireStale(new Date());
+        await this.expiration.expireStale(now);
       } catch (error) {
         const name = error instanceof Error ? error.name : "UnknownError";
         this.logger.warn(`Expiración perezosa omitida (${name})`);
+      }
+      if (typeof this.expiration.advanceWaves === "function") {
+        try {
+          await this.expiration.advanceWaves(now);
+        } catch (error) {
+          const name = error instanceof Error ? error.name : "UnknownError";
+          this.logger.warn(`Avance perezoso de oleadas omitido (${name})`);
+        }
       }
     }
     const offers = await this.offers.listAvailableForUser(userId);

@@ -1,5 +1,10 @@
 import { Injectable } from "@nestjs/common";
 import { Database } from "../database.js";
+import {
+  DEFAULT_MAX_RADIUS_METERS,
+  DEFAULT_RADIUS_GROWTH_METERS,
+  DEFAULT_WAVE_INTERVAL_SECONDS,
+} from "../orders/wave-search.js";
 
 export type PolicyDraft = {
   name: string;
@@ -9,6 +14,9 @@ export type PolicyDraft = {
   seekingTtlSeconds: number;
   maxOffersPerWave: number;
   locationFreshnessSeconds: number;
+  waveIntervalSeconds?: number;
+  radiusGrowthMeters?: number;
+  maxRadiusMeters?: number;
 };
 
 @Injectable()
@@ -16,11 +24,16 @@ export class PolicyRepository {
   constructor(private readonly database: Database) {}
 
   async create(input: PolicyDraft): Promise<string> {
+    const waveIntervalSeconds = input.waveIntervalSeconds ?? DEFAULT_WAVE_INTERVAL_SECONDS;
+    const radiusGrowthMeters = input.radiusGrowthMeters ?? DEFAULT_RADIUS_GROWTH_METERS;
+    const maxRadiusMeters =
+      input.maxRadiusMeters ?? Math.max(DEFAULT_MAX_RADIUS_METERS, input.offerRadiusMeters);
     const result = await this.database.pool.query<{ id: string }>(
       `INSERT INTO operations_policies (
          id, name, status, "offerRadiusMeters", "directOfferTtlSeconds", "openOfferTtlSeconds",
-         "seekingTtlSeconds", "maxOffersPerWave", "locationFreshnessSeconds", "createdAt"
-       ) VALUES (gen_random_uuid(), $1, 'DRAFT', $2, $3, $4, $5, $6, $7, now())
+         "seekingTtlSeconds", "maxOffersPerWave", "locationFreshnessSeconds",
+         "waveIntervalSeconds", "radiusGrowthMeters", "maxRadiusMeters", "createdAt"
+       ) VALUES (gen_random_uuid(), $1, 'DRAFT', $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
        RETURNING id`,
       [
         input.name,
@@ -30,6 +43,9 @@ export class PolicyRepository {
         input.seekingTtlSeconds,
         input.maxOffersPerWave,
         input.locationFreshnessSeconds,
+        waveIntervalSeconds,
+        radiusGrowthMeters,
+        maxRadiusMeters,
       ],
     );
     const id = result.rows[0]?.id;

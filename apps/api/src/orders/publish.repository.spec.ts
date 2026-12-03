@@ -156,6 +156,14 @@ describe("PublishRepository transacción sin segunda conexión de pool (ORDEN 01
       status: "SEEKING_COURIER",
       deliveryFeeCop: 5500,
       offers: [{ id: "offer-1", status: "PENDING", wave: 1 }],
+      search: {
+        wave: 1,
+        maxWaves: 4,
+        currentRadiusMeters: 3000,
+        nextWaveAt: "2026-11-24T15:03:00.000Z",
+        expiresAt: "2026-11-24T15:10:00.000Z",
+        offersPending: 1,
+      },
     });
     expect(poolQueries).toEqual([]);
     expect(clientQueries[0]).toBe("BEGIN");
