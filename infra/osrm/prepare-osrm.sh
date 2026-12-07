@@ -29,6 +29,12 @@ for p in $profiles; do
 done
 command -v docker >/dev/null || { echo "Hace falta Docker" >&2; exit 2; }
 
+# Git Bash en Windows: sin esto MSYS reescribe /data y /opt/... y los montajes -v quedan mal.
+if [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]]; then
+  export MSYS_NO_PATHCONV=1
+fi
+host_path() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+
 mkdir -p "$out/source"
 cd "$out/source"
 
@@ -53,7 +59,7 @@ clip="tocancipa-$date.osm.pbf"
 if command -v osmium >/dev/null; then
   osmium extract --overwrite --strategy complete_ways -b "$bbox" -o "$clip" "$pbf"
 else
-  docker run --rm -v "$PWD:/data" -w /data debian:bookworm-slim sh -c \
+  docker run --rm -v "$(host_path "$PWD"):/data" -w /data debian:bookworm-slim sh -c \
     "apt-get update -qq && apt-get install -y -qq osmium-tool >/dev/null && \
      osmium extract --overwrite --strategy complete_ways -b '$bbox' -o '$clip' '$pbf'"
 fi
@@ -63,9 +69,9 @@ for profile in $profiles; do
   rm -rf "$dir.tmp"
   mkdir -p "$dir.tmp"
   cp "$clip" "$dir.tmp/tocancipa.osm.pbf"
-  docker run --rm --user "$(id -u):$(id -g)" -v "$dir.tmp:/data" "$image" osrm-extract -p "/opt/$profile.lua" /data/tocancipa.osm.pbf
-  docker run --rm --user "$(id -u):$(id -g)" -v "$dir.tmp:/data" "$image" osrm-partition /data/tocancipa.osrm
-  docker run --rm --user "$(id -u):$(id -g)" -v "$dir.tmp:/data" "$image" osrm-customize /data/tocancipa.osrm
+  docker run --rm --user "$(id -u):$(id -g)" -v "$(host_path "$dir.tmp"):/data" "$image" osrm-extract -p "/opt/$profile.lua" /data/tocancipa.osm.pbf
+  docker run --rm --user "$(id -u):$(id -g)" -v "$(host_path "$dir.tmp"):/data" "$image" osrm-partition /data/tocancipa.osrm
+  docker run --rm --user "$(id -u):$(id -g)" -v "$(host_path "$dir.tmp"):/data" "$image" osrm-customize /data/tocancipa.osrm
   rm -f "$dir.tmp/tocancipa.osm.pbf"
   printf 'fuente=%s\nfecha=%s\nbbox=%s\nimagen=%s\nperfil=%s\n' "$base/$pbf" "$date" "$bbox" "$image" "$profile" \
     > "$dir.tmp/ORIGEN.txt"

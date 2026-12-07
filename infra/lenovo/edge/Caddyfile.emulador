@@ -1,0 +1,65 @@
+# Laboratorio Lenovo con emulador Android: HTTPS con la CA local de Caddy (tls internal).
+# Solo se publica en 127.0.0.1 del equipo; el emulador llega por 10.0.2.2 (loopback del anfitrión).
+# La APK de laboratorio confía en esta CA solo para 10.0.2.2 (plugin with-private-lab-build).
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+	servers {
+		protocols h1 h2
+		max_header_size 32KiB
+		timeouts {
+			read_header 10s
+			read_body 30s
+			write 60s
+			idle 45s
+		}
+	}
+	log {
+		output stderr
+		level WARN
+		import ./EdgeRuntimeLog.caddy
+	}
+}
+
+import ./EdgeCommon.caddy
+
+# Web pública (portales y seguimiento). "edge" es el nombre interno para pruebas automatizadas.
+https://10.0.2.2:18543, https://127.0.0.1:18543, https://localhost:18543, https://edge:18543 {
+	tls internal
+	import edge_public_web
+}
+
+# API para la app nativa. Rutas internas, de mantenimiento y métricas no se exponen.
+https://10.0.2.2:18544, https://127.0.0.1:18544, https://localhost:18544, https://edge:18544 {
+	tls internal
+	log {
+		output stderr
+		import edge_log_format
+	}
+	@private path_regexp api_private (?i)^/(?:[.](?:git|env)(?:[./]|$)|(?:internal|interno|cron|maintenance|tick|metrics|debug)(?:/|$)|v1/(?:internal|cron|maintenance|tick)(?:/|$))
+	route {
+		header {
+			-X-Powered-By
+			-Server
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+		}
+		respond @private 404
+		request_body {
+			max_size 20MiB
+		}
+		reverse_proxy api:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up -Forwarded
+			header_up -X-Real-IP
+			header_up -X-Domigoo-Client-IP
+			header_up -X-Domigoo-Proxy-Secret
+			transport http {
+				dial_timeout 4s
+				response_header_timeout 30s
+			}
+		}
+	}
+}

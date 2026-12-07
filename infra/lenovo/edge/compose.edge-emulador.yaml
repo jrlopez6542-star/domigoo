@@ -1,0 +1,66 @@
+# Pila de laboratorio separada para el emulador Android (Fase 3). Uso, desde infra/lenovo:
+#   docker compose -p domigoo-g3 -f compose.lab.yaml -f edge/compose.edge-emulador.yaml up -d --build
+# Imágenes, contenedores y volúmenes propios: no toca la pila "domigoo-lab" ni sus imágenes.
+# Puertos solo en 127.0.0.1: 18543 (web) y 18544 (API). Sin túneles ni puertos públicos.
+services:
+  gateway:
+    profiles: [desactivado-en-emulador]
+  migrate:
+    image: domigoo/g3-migrate:local
+  api:
+    image: domigoo/g3-api:local
+    networks: !override [lab, edge-lab]
+    environment:
+      CORS_ORIGINS: "https://10.0.2.2:18543,https://127.0.0.1:18543,https://localhost:18543"
+  web:
+    image: domigoo/g3-web:local
+    networks: !override [lab, edge-lab]
+    environment:
+      ADMIN_APP_URL: "https://127.0.0.1:18543/administracion"
+      # PMTiles local generado con scripts/maps/build-tocancipa-pmtiles-osm.sh (runtime/tocancipa.pmtiles).
+      DOMIGOO_LAB_MAP_SHA256: "${DOMIGOO_LAB_MAP_SHA256:?definir el sha256 del PMTiles local}"
+      DOMIGOO_LAB_MAP_BYTES: "${DOMIGOO_LAB_MAP_BYTES:?definir el tamaño del PMTiles local}"
+  admin:
+    image: domigoo/g3-admin:local
+  worker:
+    container_name: domigoo-g3-lab-worker
+    image: domigoo/g3-api:local
+  edge:
+    image: caddy:2.11.9-alpine@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424
+    platform: linux/amd64
+    command: [caddy, run, --config, /etc/caddy/Caddyfile.emulador, --adapter, caddyfile]
+    restart: unless-stopped
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 96
+    stop_grace_period: 15s
+    depends_on:
+      web: { condition: service_healthy }
+      api: { condition: service_healthy }
+    ports: ["127.0.0.1:18543:18543/tcp", "127.0.0.1:18544:18544/tcp"]
+    networks: [edge-lab, edge-ingress]
+    volumes:
+      - ./edge:/etc/caddy:ro
+      - edge-data:/data
+      - edge-config:/config
+    healthcheck:
+      test: [CMD, wget, -q, --no-check-certificate, -O, /dev/null, "https://edge:18544/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: 2m, max-file: "3" }
+networks:
+  edge-lab:
+    internal: true
+  edge-ingress:
+    driver: bridge
+volumes:
+  edge-data:
+  edge-config:

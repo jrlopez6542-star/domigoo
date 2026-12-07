@@ -4,9 +4,17 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 const fixture = "https://fixture.public.blob.vercel-storage.com/tocancipa.pmtiles";
-const sha256 = "7b1aeb7cbbafc78d177c54bd55e1b66e099a03af180cad7468eda2e724da9daf";
+// Por defecto, el extracto histórico del laboratorio. Otro archivo (p. ej. el generado con
+// scripts/maps/build-tocancipa-pmtiles-osm.sh) exige declarar su sha256 y tamaño exactos.
+const sha256 =
+  process.env["DOMIGOO_LAB_MAP_SHA256"] ??
+  "7b1aeb7cbbafc78d177c54bd55e1b66e099a03af180cad7468eda2e724da9daf";
+const bytes = Number(process.env["DOMIGOO_LAB_MAP_BYTES"] ?? 1_971_106);
+if (!/^[0-9a-f]{64}$/.test(sha256) || !Number.isSafeInteger(bytes) || bytes <= 0) {
+  throw new Error("DOMIGOO: DOMIGOO_LAB_MAP_SHA256 o DOMIGOO_LAB_MAP_BYTES inválidos");
+}
 const body = await readFile(new URL("./tocancipa.pmtiles", import.meta.url));
-if (body.length !== 1_971_106 || createHash("sha256").update(body).digest("hex") !== sha256) {
+if (body.length !== bytes || createHash("sha256").update(body).digest("hex") !== sha256) {
   throw new Error("DOMIGOO: archivo cartográfico de laboratorio ausente o corrupto");
 }
 
