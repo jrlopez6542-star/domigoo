@@ -4,6 +4,7 @@ import { Test } from "@nestjs/testing";
 import { Pool } from "pg";
 import request from "supertest";
 import { AppModule } from "../src/app.module.js";
+import { OSRM_CONFIG, OSRM_FETCH, type FetchLike } from "../src/routing/osrm.client.js";
 import { APP_ENV, readEnv, type AppEnv } from "../src/config/env.js";
 import { applyHttpSecurity } from "../src/http.js";
 import { resetLoginThrottle } from "../src/identity/login-throttle.js";
@@ -48,10 +49,43 @@ function sessionCookie(headers: Record<string, unknown>): string {
   return first;
 }
 
+// Fase 2: OSRM simulado; la integración real está en src/routing/osrm.integration.spec.ts.
+const osrmCalls: string[] = [];
+const fakeOsrm: FetchLike = (url) => {
+  osrmCalls.push(url);
+  return Promise.resolve({
+    ok: true,
+    status: 200,
+    json: () =>
+      Promise.resolve({
+        code: "Ok",
+        waypoints: [{ distance: 4 }, { distance: 6 }],
+        routes: [
+          {
+            distance: 1830.4,
+            duration: 412.2,
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [-73.9131, 4.9651],
+                [-73.9128, 4.9642],
+                [-73.9119, 4.9633],
+              ],
+            },
+          },
+        ],
+      }),
+  });
+};
+
 async function createApp(env: AppEnv): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(APP_ENV)
     .useValue(env)
+    .overrideProvider(OSRM_CONFIG)
+    .useValue({ carUrl: "http://osrm.e2e.invalid", bicycleUrl: null, timeoutMs: 1000 })
+    .overrideProvider(OSRM_FETCH)
+    .useValue(fakeOsrm)
     .compile();
   const app = moduleRef.createNestApplication();
   applyHttpSecurity(app);
@@ -622,6 +656,60 @@ describe("flujo completo de punta a punta, ofertas, tracking y admin (ORDEN 012)
       );
       const deliveryPin = String(trackDropoff["deliveryPin"]);
       expect(deliveryPin).toMatch(/^\d{6}$/);
+
+      // Fase 2 (OSRM): sin ubicación fresca no hay ruta; nunca se dibuja una línea recta.
+      const noLocation = await request(server())
+        .get(`/v1/orders/${orderId}/route`)
+        .set("Authorization", `Bearer ${courier1.token}`)
+        .expect(200);
+      expect(noLocation.body).toEqual({
+        state: "UNAVAILABLE",
+        leg: "DROPOFF",
+        reason: "NO_LOCATION",
+      });
+      expect(osrmCalls).toHaveLength(0);
+      await request(server())
+        .post("/v1/couriers/me/location")
+        .set("Authorization", `Bearer ${courier1.token}`)
+        .send({ longitude: -73.9131, latitude: 4.9651, accuracyM: 8 })
+        .expect(201);
+      const courierRoute = await request(server())
+        .get(`/v1/orders/${orderId}/route`)
+        .set("Authorization", `Bearer ${courier1.token}`)
+        .expect(200);
+      expect(courierRoute.body).toEqual({
+        state: "AVAILABLE",
+        leg: "DROPOFF",
+        distanceMeters: 1830,
+        durationSeconds: 412,
+        etaMinutes: 7,
+        geometry: [
+          [-73.9131, 4.9651],
+          [-73.9128, 4.9642],
+          [-73.9119, 4.9633],
+        ],
+      });
+      expect(osrmCalls[0]).toMatch(
+        /^http:\/\/osrm\.e2e\.invalid\/route\/v1\/driving\/-73\.91310,4\.96510;-73\.[0-9]{5},4\.[0-9]{5}\?/,
+      );
+      const restaurantEta = await request(server())
+        .get(`/v1/orders/${orderId}/route`)
+        .set("Cookie", ownerCookie)
+        .expect(200);
+      expect(restaurantEta.body).toEqual({ state: "AVAILABLE", leg: "DROPOFF", etaMinutes: 7 });
+      await request(server())
+        .get(`/v1/orders/${orderId}/route`)
+        .set("Authorization", `Bearer ${courier2.token}`)
+        .expect(404);
+      await request(server()).get(`/v1/orders/${orderId}/route`).expect(401);
+      const publicEta = await request(server())
+        .get(`/v1/tracking/${trackingToken}/eta`)
+        .expect(200);
+      expect(publicEta.body).toEqual({ state: "AVAILABLE", etaMinutesApprox: 10 });
+      expect(publicEta.headers["cache-control"]).toBe("no-store, private");
+      await request(server())
+        .get(`/v1/tracking/${randomBytes(24).toString("base64url")}/eta`)
+        .expect(404);
 
       const delivered = await request(server())
         .post(`/v1/orders/${orderId}/delivery-pin`)

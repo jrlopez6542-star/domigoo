@@ -18,6 +18,7 @@ import { IncidentsModule } from "./incidents/incidents.module.js";
 import { NotificationsModule } from "./notifications/notifications.module.js";
 import { OrdersModule } from "./orders/orders.module.js";
 import { TrackingModule } from "./tracking/tracking.module.js";
+import { RoutingModule } from "./routing/routing.module.js";
 import { VerificationModule } from "./verification/verification.module.js";
 import { RateLimitModule } from "./rate-limit/rate-limit.module.js";
 import { MaintenanceModule } from "./maintenance/maintenance.module.js";
@@ -43,6 +44,7 @@ import { MaintenanceModule } from "./maintenance/maintenance.module.js";
     NotificationsModule,
     OrdersModule,
     TrackingModule,
+    RoutingModule,
     VerificationModule,
   ],
   controllers: [HealthController],
