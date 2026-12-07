@@ -25,9 +25,34 @@ export type EtaView =
   | { state: "AVAILABLE"; leg: RouteLeg; etaMinutes: number }
   | { state: "UNAVAILABLE"; leg: RouteLeg | null; reason: RouteUnavailableReason };
 
-/** Vista pública: tiempo aproximado en bloques de 5 minutos, solo camino a la entrega. */
+/**
+ * Vista pública: tiempo aproximado en bloques de 5 minutos y, por decisión del dueño
+ * (07/12/2026), la ruta por calles hasta la puerta, solo camino a la entrega (PICKED_UP /
+ * AT_DROPOFF). Todas las coordenadas van redondeadas a 4 decimales (~11 m). Fuera de ese tramo
+ * (DELIVERED, CANCELLED…) no hay ruta, y un enlace vencido o revocado responde 404.
+ */
+export type PublicRoute = { geometry: readonly LngLat[]; destination: LngLat };
 export type PublicEtaView =
-  { state: "AVAILABLE"; etaMinutesApprox: number } | { state: "UNAVAILABLE" | "NOT_STARTED" };
+  | { state: "AVAILABLE"; etaMinutesApprox: number; route: PublicRoute }
+  | { state: "UNAVAILABLE" | "NOT_STARTED" };
+
+export const PUBLIC_COORDINATE_DECIMALS = 4;
+const roundCoordinate = (value: number) => Math.round(value * 1e4) / 1e4;
+export const roundPoint = (point: LngLat): LngLat => [
+  roundCoordinate(point[0]),
+  roundCoordinate(point[1]),
+];
+
+/** Redondea a 4 decimales y quita puntos consecutivos repetidos tras el redondeo. */
+export function publicGeometry(geometry: readonly LngLat[]): LngLat[] {
+  const out: LngLat[] = [];
+  for (const point of geometry) {
+    const rounded = roundPoint(point);
+    const last = out.at(-1);
+    if (last === undefined || last[0] !== rounded[0] || last[1] !== rounded[1]) out.push(rounded);
+  }
+  return out;
+}
 
 export function profileForVehicle(vehicleType: string | null): RoutingProfile {
   return vehicleType === "BICYCLE" || vehicleType === "ELECTRIC" ? "bicycle" : "car";
@@ -94,8 +119,13 @@ export class RoutingService {
   async forPublic(context: RouteContext): Promise<PublicEtaView> {
     if (legForStatus(context.status) !== "DROPOFF") return { state: "NOT_STARTED" };
     const result = await this.compute(context);
-    return result.ok
-      ? { state: "AVAILABLE", etaMinutesApprox: approxMinutes(result.route.durationSeconds) }
-      : { state: "UNAVAILABLE" };
+    if (!result.ok || context.dropoff === null) return { state: "UNAVAILABLE" };
+    const geometry = publicGeometry(result.route.geometry);
+    if (geometry.length < 2) return { state: "UNAVAILABLE" };
+    return {
+      state: "AVAILABLE",
+      etaMinutesApprox: approxMinutes(result.route.durationSeconds),
+      route: { geometry, destination: roundPoint(context.dropoff) },
+    };
   }
 }

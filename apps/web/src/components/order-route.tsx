@@ -13,6 +13,8 @@ import {
   ROUTE_ACTIVE_STATUSES,
 } from "@/lib/maps/route-view";
 import { TOCANCIPA_CENTER } from "@/lib/maps/tocancipa";
+import type { LiveTrackingState } from "@/lib/maps/live-tracking";
+import { LiveCourierMap } from "./live-courier-map";
 
 const POLL_MS = 30_000;
 
@@ -116,17 +118,40 @@ export function RestaurantOrderEta({ orderId, status }: { orderId: string; statu
   );
 }
 
-/** Enlace público: minutos aproximados; nunca destino ni geometría. */
-export function PublicTrackingEta({ token, status }: { token: string; status: string }) {
+/**
+ * Enlace público: minutos aproximados y, por decisión del dueño (07/12/2026), la ruta por calles
+ * hasta la puerta sobre el mapa del domiciliario. Sin ruta, el mapa queda como antes.
+ */
+export function PublicTrackingEta({
+  token,
+  status,
+  liveTracking,
+}: {
+  token: string;
+  status: string;
+  liveTracking?: LiveTrackingState | null;
+}) {
   const active = PUBLIC_ETA_STATUSES.has(status);
   const payload = usePolledJson(
     active ? `/api/proxy/tracking/${encodeURIComponent(token)}/eta` : null,
   );
-  if (!active || payload === undefined) return null;
-  const text = publicEtaText(readPublicEta(payload));
-  return text === null ? null : (
-    <p role="status" data-testid="tracking-eta" style={{ margin: "0.75rem 0 0", fontWeight: 600 }}>
-      {text}
-    </p>
+  const eta = active && payload !== undefined ? readPublicEta(payload) : null;
+  const text = eta === null ? null : publicEtaText(eta);
+  const route = eta?.state === "AVAILABLE" ? eta.route : null;
+  return (
+    <>
+      {text === null ? null : (
+        <p
+          role="status"
+          data-testid="tracking-eta"
+          style={{ margin: "0.75rem 0 0", fontWeight: 600 }}
+        >
+          {text}
+        </p>
+      )}
+      {liveTracking ? (
+        <LiveCourierMap key={token} token={token} initial={liveTracking} route={route} />
+      ) : null}
+    </>
   );
 }

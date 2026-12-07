@@ -24,8 +24,11 @@ export type CourierRoute =
 export type RestaurantEta =
   | { state: "AVAILABLE"; leg: RouteLeg; etaMinutes: number }
   | { state: "UNAVAILABLE"; leg: RouteLeg | null };
+/** Ruta pública hasta la puerta (decisión del dueño 07/12/2026), coordenadas a 4 decimales. */
+export type PublicRoute = { path: MapPoint[]; destination: MapPoint };
 export type PublicEta =
-  { state: "AVAILABLE"; minutes: number } | { state: "UNAVAILABLE" | "NOT_STARTED" };
+  | { state: "AVAILABLE"; minutes: number; route: PublicRoute | null }
+  | { state: "UNAVAILABLE" | "NOT_STARTED" };
 
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -87,8 +90,36 @@ export function readPublicEta(payload: unknown): PublicEta {
   if (body?.["state"] === "NOT_STARTED") return { state: "NOT_STARTED" };
   const value = minutes(body?.["etaMinutesApprox"]);
   return body?.["state"] === "AVAILABLE" && value !== null
-    ? { state: "AVAILABLE", minutes: value }
+    ? { state: "AVAILABLE", minutes: value, route: readPublicRoute(body["route"]) }
     : { state: "UNAVAILABLE" };
+}
+
+function readPoint(value: unknown): MapPoint | null {
+  return Array.isArray(value) &&
+    value.length === 2 &&
+    typeof value[0] === "number" &&
+    typeof value[1] === "number" &&
+    Number.isFinite(value[0]) &&
+    Number.isFinite(value[1]) &&
+    Math.abs(value[0]) <= 180 &&
+    Math.abs(value[1]) <= 90
+    ? { lng: value[0], lat: value[1] }
+    : null;
+}
+
+/** Ruta pública; cualquier dato inválido devuelve null y la página sigue sin trazado. */
+export function readPublicRoute(payload: unknown): PublicRoute | null {
+  const body = record(payload);
+  const geometry = body?.["geometry"];
+  const destination = readPoint(body?.["destination"]);
+  if (!Array.isArray(geometry) || geometry.length < 2 || destination === null) return null;
+  const path: MapPoint[] = [];
+  for (const pair of geometry) {
+    const point = readPoint(pair);
+    if (point === null) return null;
+    path.push(point);
+  }
+  return { path, destination };
 }
 
 export function formatDistance(meters: number): string {

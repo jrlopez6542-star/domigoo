@@ -41,9 +41,9 @@ export class RoutingController {
 
   @Get("tracking/:token/eta")
   @ApiOperation({
-    summary: "Tiempo aproximado de entrega para el enlace público",
+    summary: "Tiempo aproximado y ruta hasta la puerta para el enlace público",
     description:
-      "Solo en PICKED_UP/AT_DROPOFF y en bloques de 5 minutos. No devuelve destino, geometría ni coordenadas.",
+      "Solo en PICKED_UP/AT_DROPOFF: minutos en bloques de 5 y ruta por calles hasta la puerta (incluye el destino), con coordenadas redondeadas a 4 decimales. Decisión del dueño del 07/12/2026. Fuera de ese tramo no hay ruta; enlace vencido o revocado: 404.",
   })
   async publicEta(
     @Param("token") token: string,

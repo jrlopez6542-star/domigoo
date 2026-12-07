@@ -1,9 +1,10 @@
-import type { OsrmClient } from "./osrm.client.js";
+import type { OsrmClient, StreetRoute } from "./osrm.client.js";
 import type { RouteContext } from "./routing.repository.js";
 import {
   approxMinutes,
   legForStatus,
   profileForVehicle,
+  publicGeometry,
   RoutingService,
 } from "./routing.service.js";
 
@@ -16,7 +17,7 @@ const route = {
   ] as const,
 };
 
-function service(result: typeof route | null = route, enabled = true) {
+function service(result: StreetRoute | null = route, enabled = true) {
   const calls: unknown[][] = [];
   const osrm = {
     enabled,
@@ -77,19 +78,63 @@ describe("rutas por calles (OSRM) y ETA", () => {
     expect(view).toEqual({ state: "AVAILABLE", leg: "PICKUP", etaMinutes: 7 });
   });
 
-  it("público: solo minutos aproximados en entrega, sin destino ni geometría", async () => {
-    const { routing, calls } = service();
-    const view = await routing.forPublic(context({ viewer: null }));
-    expect(view).toEqual({ state: "AVAILABLE", etaMinutesApprox: 10 });
-    expect(Object.keys(view).sort()).toEqual(["etaMinutesApprox", "state"]);
-    await expect(
-      routing.forPublic(context({ viewer: null, status: "AT_PICKUP" })),
-    ).resolves.toEqual({
-      state: "NOT_STARTED",
+  // Decisión del dueño (07/12/2026, "Muestra la ruta completa en el seguimiento público"):
+  // el enlace público muestra la ruta hasta la puerta, incluido el destino. Sustituye a la regla
+  // anterior ("sin destino ni geometría"). Coordenadas a 4 decimales (~11 m) y solo camino a la
+  // entrega; antes de recoger o al terminar no se expone nada.
+  it("público (decisión 07/12/2026): ruta hasta la puerta con destino, redondeada a 4 decimales", async () => {
+    const { routing, calls } = service({
+      ...route,
+      geometry: [
+        [-73.913049, 4.965012],
+        [-73.913041, 4.965008],
+        [-73.90501, 4.95799],
+      ],
     });
+    const view = await routing.forPublic(
+      context({ viewer: null, dropoff: [-73.9049876, 4.9580123] }),
+    );
+    expect(view).toEqual({
+      state: "AVAILABLE",
+      etaMinutesApprox: 10,
+      route: {
+        geometry: [
+          [-73.913, 4.965],
+          [-73.905, 4.958],
+        ],
+        destination: [-73.905, 4.958],
+      },
+    });
+    expect(Object.keys(view).sort()).toEqual(["etaMinutesApprox", "route", "state"]);
     expect(calls).toHaveLength(1);
     expect(approxMinutes(30)).toBe(5);
     expect(approxMinutes(301)).toBe(10);
+  });
+
+  it("público: sin ruta antes de recoger ni con el pedido terminado o cancelado", async () => {
+    const { routing, calls } = service();
+    for (const status of ["AT_PICKUP", "ACCEPTED", "DELIVERED", "CANCELLED", "SEEKING_COURIER"]) {
+      await expect(routing.forPublic(context({ viewer: null, status }))).resolves.toEqual({
+        state: "NOT_STARTED",
+      });
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("público: ninguna coordenada con más de 4 decimales", () => {
+    const geometry = publicGeometry([
+      [-73.123456789, 4.987654321],
+      [-73.12346, 4.98765],
+      [-73.2, 4.9],
+    ]);
+    expect(geometry).toEqual([
+      [-73.1235, 4.9877],
+      [-73.2, 4.9],
+    ]);
+    for (const [lon, lat] of geometry) {
+      expect(Math.round(lon * 1e4) / 1e4).toBe(lon);
+      expect(Math.round(lat * 1e4) / 1e4).toBe(lat);
+    }
   });
 
   it("sin ruta por vías: Ruta no disponible (UNAVAILABLE), nunca línea recta", async () => {

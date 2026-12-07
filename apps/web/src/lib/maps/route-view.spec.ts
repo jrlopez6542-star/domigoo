@@ -4,6 +4,7 @@ import {
   publicEtaText,
   readCourierRoute,
   readPublicEta,
+  readPublicRoute,
   readRestaurantEta,
   restaurantEtaText,
   ROUTE_UNAVAILABLE_TEXT,
@@ -77,5 +78,44 @@ describe("rutas por calles y ETA en la web (Fase 2)", () => {
     expect(formatDistance(4)).toBe("10 m");
     expect(formatDistance(846)).toBe("850 m");
     expect(formatDistance(12_340)).toBe("12,3 km");
+  });
+
+  // Decisión del dueño (07/12/2026): el enlace público dibuja la ruta hasta la puerta.
+  it("ruta pública: lee geometría y destino; datos inválidos quedan sin trazado", () => {
+    const route = {
+      geometry: [
+        [-73.9131, 4.9651],
+        [-73.9119, 4.9633],
+      ],
+      destination: [-73.9118, 4.9632],
+    };
+    expect(readPublicEta({ state: "AVAILABLE", etaMinutesApprox: 10, route })).toEqual({
+      state: "AVAILABLE",
+      minutes: 10,
+      route: {
+        path: [
+          { lng: -73.9131, lat: 4.9651 },
+          { lng: -73.9119, lat: 4.9633 },
+        ],
+        destination: { lng: -73.9118, lat: 4.9632 },
+      },
+    });
+    expect(readPublicEta({ state: "AVAILABLE", etaMinutesApprox: 10 })).toEqual({
+      state: "AVAILABLE",
+      minutes: 10,
+      route: null,
+    });
+    expect(readPublicRoute({ ...route, geometry: [[-73.9131, 4.9651]] })).toBeNull();
+    expect(readPublicRoute({ ...route, destination: null })).toBeNull();
+    expect(
+      readPublicRoute({
+        ...route,
+        geometry: [
+          [-73.9131, "x"],
+          [-73.9, 4.9],
+        ],
+      }),
+    ).toBeNull();
+    expect(readPublicRoute({ ...route, destination: [500, 4.9] })).toBeNull();
   });
 });

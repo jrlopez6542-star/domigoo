@@ -705,7 +705,27 @@ describe("flujo completo de punta a punta, ofertas, tracking y admin (ORDEN 012)
       const publicEta = await request(server())
         .get(`/v1/tracking/${trackingToken}/eta`)
         .expect(200);
-      expect(publicEta.body).toEqual({ state: "AVAILABLE", etaMinutesApprox: 10 });
+      // Decisión del dueño (07/12/2026): el enlace público incluye la ruta hasta la puerta y el
+      // destino, con coordenadas a 4 decimales.
+      expect(publicEta.body).toEqual({
+        state: "AVAILABLE",
+        etaMinutesApprox: 10,
+        route: {
+          geometry: [
+            [-73.9131, 4.9651],
+            [-73.9128, 4.9642],
+            [-73.9119, 4.9633],
+          ],
+          destination: expect.any(Array) as unknown,
+        },
+      });
+      const publicRoute = record(record(publicEta.body)["route"]);
+      for (const value of [
+        ...(publicRoute["geometry"] as number[][]).flat(),
+        ...(publicRoute["destination"] as number[]),
+      ]) {
+        expect(Math.round(value * 1e4) / 1e4).toBe(value);
+      }
       expect(publicEta.headers["cache-control"]).toBe("no-store, private");
       await request(server())
         .get(`/v1/tracking/${randomBytes(24).toString("base64url")}/eta`)
@@ -717,6 +737,10 @@ describe("flujo completo de punta a punta, ofertas, tracking y admin (ORDEN 012)
         .send({ pin: deliveryPin })
         .expect(201);
       expect(record(delivered.body)["status"]).toBe("DELIVERED");
+      // Terminado el pedido, el enlace público deja de exponer la ruta y el destino.
+      const afterDelivery = await request(server()).get(`/v1/tracking/${trackingToken}/eta`);
+      expect([200, 404]).toContain(afterDelivery.status);
+      expect(afterDelivery.body).not.toHaveProperty("route");
       await assertPublicTrackingStep(
         trackingToken,
         "DELIVERED",
