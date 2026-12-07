@@ -27,8 +27,15 @@ describe("ORDEN 032 - Navegación admin por rol y acceso con /admin/me (D02b)", 
       "privacy",
       "accounts",
       "legal",
+      "system",
     ]);
     expect(canAccessSection("SUPERADMIN", "legal")).toBe(true);
+    // Estado del sistema: solo SUPERADMIN y OPERATIONS, igual que @AdminRoles del controlador API.
+    expect(canAccessSection("SUPERADMIN", "system")).toBe(true);
+    expect(canAccessSection("OPERATIONS", "system")).toBe(true);
+    for (const role of ["SECURITY", "REVIEWER", null] as const) {
+      expect(canAccessSection(role, "system")).toBe(false);
+    }
     for (const role of ["OPERATIONS", "SECURITY", "REVIEWER", null] as const) {
       expect(canAccessSection(role, "legal")).toBe(false);
     }
@@ -39,6 +46,7 @@ describe("ORDEN 032 - Navegación admin por rol y acceso con /admin/me (D02b)", 
       "stats",
       "restaurants",
       "subscriptions",
+      "system",
     ]);
     expect(getInitialSectionForRole("OPERATIONS")).toBe("stats");
     expect(canLoadAdminStats("OPERATIONS")).toBe(true);

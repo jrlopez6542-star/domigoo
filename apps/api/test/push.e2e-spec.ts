@@ -9,6 +9,7 @@ import { resetLoginThrottle } from "../src/identity/login-throttle.js";
 import { OutboxRepository } from "../src/notifications/outbox.repository.js";
 import {
   createPushSenderFromEnv,
+  FcmPushSender,
   PUSH_SENDER,
   RecordingPushSender,
 } from "../src/notifications/push-sender.port.js";
@@ -68,7 +69,18 @@ describe("puerto de push y bandeja de salida (M28)", () => {
   });
 
   it("no instancia FcmPushSender sin credencial, registra token Android, drena sin PII/PIN y marca FAILED tras 5 fallos", async () => {
-    expect(createPushSenderFromEnv({})).toBeInstanceOf(RecordingPushSender);
+    // FCM HTTP v1 (laboratorio Lenovo): sin FCM_ENABLED=true nunca se instancia FcmPushSender;
+    // fuera de pruebas queda un emisor deshabilitado que no marca envíos como entregados.
+    const fallback = createPushSenderFromEnv({});
+    expect(fallback).not.toBeInstanceOf(FcmPushSender);
+    expect(fallback.enabled).toBe(false);
+    const legacyKeyOnly = createPushSenderFromEnv({ FCM_SERVER_KEY: "clave-sintetica" });
+    expect(legacyKeyOnly).not.toBeInstanceOf(FcmPushSender);
+    expect(legacyKeyOnly.enabled).toBe(false);
+    expect(createPushSenderFromEnv({ NODE_ENV: "test" })).toBeInstanceOf(RecordingPushSender);
+    expect(() => createPushSenderFromEnv({ FCM_ENABLED: "true" })).toThrow(
+      "FCM_CONFIGURATION_REQUIRED",
+    );
 
     const courierRes = await request(server())
       .post("/v1/auth/register")
@@ -137,6 +149,19 @@ describe("puerto de push y bandeja de salida (M28)", () => {
       for (let i = 0; i < 4; i += 1) {
         const res = await outbox.drain();
         expect(res.failed).toBe(0);
+        // Reintento con espera exponencial: la fila queda diferida y la prueba adelanta el reloj.
+        const deferred = await db.query<{ deferred: boolean }>(
+          `SELECT "availableAt" > now() AS deferred
+           FROM notification_outbox
+           WHERE "userId" = $1 AND template = 'ORDER_CANCELLED'`,
+          [userId],
+        );
+        expect(deferred.rows[0]?.deferred).toBe(true);
+        await db.query(
+          `UPDATE notification_outbox SET "availableAt" = now()
+           WHERE "userId" = $1 AND template = 'ORDER_CANCELLED'`,
+          [userId],
+        );
       }
       const fifth = await outbox.drain();
       expect(fifth.failed).toBe(1);
