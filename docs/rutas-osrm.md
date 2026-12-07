@@ -34,3 +34,13 @@ El propietario decidió mostrar en el enlace público la ruta por calles hasta l
 - Unitarias con OSRM simulado: `apps/api/src/routing/*.spec.ts`.
 - E2E con PostGIS y OSRM simulado: `apps/api/test/flows-012.e2e-spec.ts` (domiciliario, restaurante, tercero 404, sin sesión 401, ETA pública).
 - Integración real: `OSRM_URL=http://127.0.0.1:5001 OSRM_BICYCLE_URL=http://127.0.0.1:5002 pnpm --filter @domigoo/api exec jest src/routing/osrm.integration.spec.ts` (se omite sin `OSRM_URL`).
+
+## Marcadores distintos en el seguimiento público (7/12/2026)
+
+Corrección pedida por el propietario: el domiciliario y el punto de entrega se veían iguales (dos puntos oscuros).
+
+- **Domiciliario:** círculo índigo (`#29243e`) con aro blanco. Etiqueta accesible: «Ubicación aproximada del domiciliario».
+- **Punto de entrega:** pin en forma de gota turquesa (`#0f766e`) con aro blanco y la punta sobre el punto. Etiqueta accesible: «Punto de entrega».
+- Bajo el mapa hay una leyenda con texto para ambos. Se distinguen por forma y color, no solo por color.
+- Contraste: ambos colores superan 3:1 sobre el fondo claro del mapa, y el aro blanco supera 3:1 sobre un fondo oscuro (prueba `apps/web/src/lib/maps/map-markers.spec.ts`). La web pública no tiene tema oscuro propio; el mapa usa teselas claras.
+- Los demás mapas conservan el marcador anterior (`kind` por defecto).
