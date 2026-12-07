@@ -23,3 +23,24 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  # Rutas por calles (opcional): docker compose --profile routing up -d
+  # Antes: infra/osrm/prepare-osrm.sh (descarga OSM de Geofabrik y procesa car y bicycle).
+  # API local: OSRM_URL=http://127.0.0.1:5001 OSRM_BICYCLE_URL=http://127.0.0.1:5002
+  osrm-car:
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    profiles: ["routing"]
+    command: ["osrm-routed", "--algorithm", "mld", "/data/tocancipa.osrm"]
+    volumes:
+      - ./infra/osrm/data/car:/data:ro
+    ports:
+      - "127.0.0.1:5001:5000"
+
+  osrm-bicycle:
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    profiles: ["routing"]
+    command: ["osrm-routed", "--algorithm", "mld", "/data/tocancipa.osrm"]
+    volumes:
+      - ./infra/osrm/data/bicycle:/data:ro
+    ports:
+      - "127.0.0.1:5002:5000"

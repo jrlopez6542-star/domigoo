@@ -28,6 +28,19 @@ x-api-lab-environment: &api_environment
   RESEND_ENABLED: "false"
   BILLING_ENABLED: "false"
   DOMIGOO_EXTERNAL_CLOCKS: "1"
+  # Rutas por calles (OSRM autoalojado). Sin datos preparados la API responde "Ruta no disponible".
+  OSRM_URL: "http://osrm-car:5000"
+  OSRM_BICYCLE_URL: "http://osrm-bicycle:5000"
+
+# OSRM: datos generados con infra/osrm/prepare-osrm.sh (OSM/Geofabrik, ODbL) en infra/osrm/data.
+x-osrm: &osrm
+  <<: *runtime
+  image: ghcr.io/project-osrm/osrm-backend:v5.27.1@sha256:855614a38f464b0558a2ad6eaa7cb8c139f39887da9b38b485ce453c6e6e6124
+  command: ["osrm-routed", "--algorithm", "mld", "--max-table-size", "100", "/data/tocancipa.osrm"]
+  read_only: true
+  user: "1000:1000"
+  cpus: 0.5
+  mem_limit: 256m
 
 x-probe: &probe
   interval: 12s
@@ -175,6 +188,16 @@ services:
 
   # Docker Desktop does not publish host ports on the internal network.
   # Only this fixed-target unprivileged TCP gateway joins the ingress bridge.
+  osrm-car:
+    <<: *osrm
+    volumes:
+      - ../osrm/data/car:/data:ro
+
+  osrm-bicycle:
+    <<: *osrm
+    volumes:
+      - ../osrm/data/bicycle:/data:ro
+
   gateway:
     <<: *runtime
     image: domigoo/lenovo-lab-api:local
