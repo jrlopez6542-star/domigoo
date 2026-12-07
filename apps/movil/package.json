@@ -15,7 +15,7 @@
     "@domigoo/brand": "workspace:*",
     "expo": "53.0.9",
     "expo-audio": "0.4.5",
-    "expo-file-system": "18.1.11",
+    "expo-file-system": "18.1.10",
     "expo-image-manipulator": "13.1.7",
     "expo-image-picker": "16.1.4",
     "expo-keep-awake": "14.1.4",

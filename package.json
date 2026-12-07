@@ -22,7 +22,11 @@
   "pnpm": {
     "overrides": {
       "postcss": ">=8.5.23",
-      "sharp": ">=0.35.5"
+      "sharp": ">=0.35.5",
+      "expo-asset": "11.1.5",
+      "expo-constants": "17.1.6",
+      "expo-file-system": "18.1.10",
+      "expo-font": "13.3.1"
     }
   }
 }
