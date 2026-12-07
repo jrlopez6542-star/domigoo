@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   AppState,
+  Keyboard,
   Linking,
   Modal,
   Pressable,
@@ -180,6 +181,33 @@ function AppContent() {
   // El teclado de números tapa "Validar PIN": al enfocar el PIN se baja hasta el botón (solo lo
   // necesario, para no saltar al inicio) y la tecla ✓ del teclado valida por el mismo camino.
   const mainScroll = useRef<ScrollView | null>(null);
+  // Con edge-to-edge, adjustResize no encoge la ventana: se reserva abajo el alto del teclado
+  // para poder desplazar "Validar PIN" por encima de él.
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const pinFocused = useRef(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener("keyboardDidShow", (event) => {
+      setKeyboardHeight(event.endCoordinates.height);
+    });
+    const hidden = Keyboard.addListener("keyboardDidHide", () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  useEffect(() => {
+    if (keyboardHeight > 0 && pinFocused.current) {
+      const timer = setTimeout(() => {
+        mainScroll.current?.scrollToEnd({ animated: true });
+      }, 80);
+      return () => {
+        clearTimeout(timer);
+      };
+    }
+    return undefined;
+  }, [keyboardHeight]);
   const offerPollBusy = useRef(false);
   const locationPollBusy = useRef(false);
   const alertState = useRef(new OfferAlerts());
@@ -1242,7 +1270,7 @@ function AppContent() {
           (no solo cerrar el teclado y redimensionar la vista), y arrastrar cierra el teclado. */}
       <ScrollView
         ref={mainScroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: 24 + keyboardHeight }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
@@ -2162,9 +2190,13 @@ function AppContent() {
                   onChangeText={setPinDigits}
                   returnKeyType="done"
                   onFocus={() => {
+                    pinFocused.current = true;
                     setTimeout(() => {
                       mainScroll.current?.scrollToEnd({ animated: true });
-                    }, 250);
+                    }, 450);
+                  }}
+                  onBlur={() => {
+                    pinFocused.current = false;
                   }}
                   onSubmitEditing={() => {
                     if (!actionLocked.current && /^\d{4,12}$/.test(pinDigits)) {
