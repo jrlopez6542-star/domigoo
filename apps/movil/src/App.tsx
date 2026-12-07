@@ -51,7 +51,8 @@ import {
   type CourierMachineState,
 } from "./state/courier-machine";
 
-import { resolveApiBaseUrl, trackingLink } from "./config/endpoints";
+import { resolveApiBaseUrl } from "./config/endpoints";
+import { TrackingAppLinkListener } from "./screens/tracking-app-link";
 import { DesignProvider, Text, TextInput, useDesign } from "./ui/design";
 import { homeLayout, type DesignPalette } from "./ui/layout";
 import { HomeGlyph, NativeHeader } from "./ui/native-header";
@@ -99,6 +100,9 @@ export default function App() {
   return (
     <DesignProvider>
       <AppContent />
+      {API_URL ? (
+        <TrackingAppLinkListener apiOrigin={API_URL} webOrigin={MOBILE_WEB_BASE_URL} />
+      ) : null}
     </DesignProvider>
   );
 }
@@ -117,7 +121,6 @@ function AppContent() {
   const [restaurantArea, setRestaurantArea] = useState(false);
   const [customerMode, setCustomerMode] = useState<"directory" | "tracking" | null>(null);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [homeNotice, setHomeNotice] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -168,8 +171,6 @@ function AppContent() {
   const [offerRefresh, triggerOfferRefresh] = useState(0);
   const [locationMessage, setLocationMessage] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
-  const [trackCode, setTrackCode] = useState("");
-  const [trackInput, setTrackInput] = useState(false);
   const [profileFirst, setProfileFirst] = useState("");
   const [profileLast, setProfileLast] = useState("");
   const [profileDoc, setProfileDoc] = useState("");
@@ -503,17 +504,6 @@ function AppContent() {
         onPress: () => void openExternal(`${MOBILE_WEB_BASE_URL}${path}`),
       },
     ]);
-  }
-
-  function openTracking() {
-    if (!MOBILE_WEB_BASE_URL) return;
-    const target = trackingLink(trackCode, MOBILE_WEB_BASE_URL);
-    if (!target) {
-      setHomeNotice("Ese enlace no es de DOMIGOO o el código no es válido.");
-      return;
-    }
-    setHomeNotice("");
-    void openExternal(target);
   }
 
   async function saveSession(token: string, mustChangePassword?: boolean) {
@@ -1359,7 +1349,6 @@ function AppContent() {
                     accessibilityLabel="Seguir pedido"
 
                     onPress={() => {
-                      setHomeNotice("");
                       setCustomerMode("tracking");
                     }}
                   >
@@ -1379,7 +1368,6 @@ function AppContent() {
                     accessibilityRole="button"
                     accessibilityLabel="Soy domiciliario"
                     onPress={() => {
-                      setHomeNotice("");
                       setFeedback("");
                       setAuthMode("login");
                       setShowHome(false);
@@ -1404,49 +1392,12 @@ function AppContent() {
                     setRestaurantArea(true);
                   }}
                 />
-                {MOBILE_WEB_BASE_URL ? (
-                  <Button
-                    title="Abrir seguimiento en la web"
-                    onPress={() => {
-                      setTrackInput((value) => !value);
-                    }}
-                  />
-                ) : null}
-                {!MOBILE_WEB_BASE_URL ? (
-                  <Text style={styles.helperText}>
-                    La opción de abrir el seguimiento en la web no está configurada.
-                  </Text>
-                ) : null}
-                {trackInput && MOBILE_WEB_BASE_URL ? (
-                  <View style={styles.card}>
-                    <TextInput
-                      accessibilityLabel="Enlace o código de seguimiento"
-                      placeholder="Pega el enlace o código"
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      value={trackCode}
-                      onChangeText={setTrackCode}
-                      style={styles.input}
-                    />
-                    <Button
-                      title="Abrir seguimiento"
-                      disabled={!trackCode.trim()}
-                      onPress={openTracking}
-                    />
-                  </View>
-                ) : null}
-                {homeNotice ? (
-                  <Text accessibilityLiveRegion="polite" style={styles.noticeBox}>
-                    {homeNotice}
-                  </Text>
-                ) : null}
 
                 <Pressable
                   style={styles.pillButton}
                   accessibilityRole="button"
                   accessibilityLabel="Iniciar sesión"
                   onPress={() => {
-                    setHomeNotice("");
                     setFeedback("");
                     setAuthMode("login");
                     setShowHome(false);
@@ -1460,7 +1411,6 @@ function AppContent() {
                   accessibilityRole="button"
                   accessibilityLabel="Crear cuenta"
                   onPress={() => {
-                    setHomeNotice("");
                     setFeedback("");
                     setAuthMode("register");
                     setShowHome(false);

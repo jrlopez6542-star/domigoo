@@ -49,7 +49,8 @@
       ],
       "./plugins/with-android-network.js",
       "./plugins/with-design-font-assets.js",
-      "./plugins/with-status-bar-inset.js"
+      "./plugins/with-status-bar-inset.js",
+      "./plugins/with-tracking-app-links.js"
     ]
   }
 }
