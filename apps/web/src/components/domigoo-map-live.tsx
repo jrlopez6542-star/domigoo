@@ -29,6 +29,7 @@ export default function DomigooMapLive({
   center,
   zoom,
   pin,
+  route,
   markers,
   onPinChange,
   interactive,
@@ -102,6 +103,45 @@ export default function DomigooMapLive({
     const clamped = clampToBounds(center);
     mapRef.current?.jumpTo({ center: [clamped.lng, clamped.lat], zoom });
   }, [center.lat, center.lng, zoom, center]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const coordinates = (route ?? []).map((point) => [point.lng, point.lat]);
+    const draw = () => {
+      const data = {
+        type: "Feature" as const,
+        properties: {},
+        geometry: { type: "LineString" as const, coordinates },
+      };
+      const existing = map.getSource("dg-route");
+      if (existing && "setData" in existing) {
+        (existing as { setData: (value: typeof data) => void }).setData(data);
+        return;
+      }
+      if (coordinates.length < 2) return;
+      map.addSource("dg-route", { type: "geojson", data });
+      map.addLayer({
+        id: "dg-route-casing",
+        type: "line",
+        source: "dg-route",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#ffffff", "line-width": 7 },
+      });
+      map.addLayer({
+        id: "dg-route-line",
+        type: "line",
+        source: "dg-route",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#29243e", "line-width": 4 },
+      });
+    };
+    if (map.isStyleLoaded()) draw();
+    else map.once("load", draw);
+    return () => {
+      map.off("load", draw);
+    };
+  }, [route, origin, url, protocolUrl]);
 
   useEffect(() => {
     const map = mapRef.current;

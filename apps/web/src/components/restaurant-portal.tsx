@@ -17,6 +17,7 @@ import { ClipboardList, Home, PlusCircle, ShieldCheck, Store } from "lucide-reac
 import { callProxy, PASSWORD_CHANGE_REQUIRED_EVENT, ProxyError } from "@/lib/api-client";
 import type { CreateRestaurantPayload, QuotePayload } from "@/lib/contracts";
 import { DomigooMap } from "./domigoo-map";
+import { RestaurantOrderEta } from "./order-route";
 import { nudgeDeliveryPoint, readDeliveryCoordinates } from "@/lib/maps/delivery-point";
 import { isInsideBounds, TOCANCIPA_CENTER, type MapPoint } from "@/lib/maps/tocancipa";
 import {
@@ -3507,6 +3508,8 @@ export function RestaurantPedidosScreen() {
             })}
           </div>
         )}
+
+        {orderView ? <RestaurantOrderEta orderId={orderView.id} status={orderView.status} /> : null}
 
         {orderView ? (
           <div

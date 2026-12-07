@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LiveCourierMap } from "@/components/live-courier-map";
+import { PublicTrackingEta } from "@/components/order-route";
 import { readLiveTracking } from "@/lib/maps/live-tracking";
 import { TrackingRefreshButton } from "@/components/tracking-refresh-button";
 import { fetchPublishedLegalDocument } from "@/lib/current-legal-server";
@@ -276,6 +277,7 @@ export default async function TrackingPage({ params }: { params: Promise<{ token
         </p>
       ) : null}
 
+      <PublicTrackingEta key={`eta-${token}`} token={token} status={tracking.status} />
       {liveTracking ? <LiveCourierMap key={token} token={token} initial={liveTracking} /> : null}
 
       {tracking.deliveryPin ? (

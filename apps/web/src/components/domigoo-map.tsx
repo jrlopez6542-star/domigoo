@@ -15,6 +15,8 @@ export type DomigooMapProps = {
   zoom: number;
   markers: ReadonlyArray<{ id: string; point: MapPoint; label: string }>;
   pin?: MapPoint;
+  /** Geometría de una ruta por calles calculada por OSRM. Nunca se traza una línea recta. */
+  route?: ReadonlyArray<MapPoint>;
   onPinChange?: (point: MapPoint) => void;
   interactive: boolean;
   allowZoom?: boolean;

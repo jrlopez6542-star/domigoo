@@ -81,6 +81,7 @@ import { ChangePasswordForm, ForceChangePasswordScreen } from "./change-password
 import { CourierOnboardingSteps } from "./courier-onboarding-steps";
 import { RoleAuthCard, type SessionUser } from "./role-auth-card";
 import { RolePanelShell, type RoleNavItem } from "./role-panel-shell";
+import { CourierRouteCard } from "./order-route";
 
 export type CourierOrderView = {
   id: string;
@@ -1517,6 +1518,10 @@ function CourierActiveOrderCard({
           ? ` · Domicilio: $${orderView.deliveryFeeCop.toLocaleString("es-CO")} COP`
           : ""}
       </div>
+
+      {mode === "delivery" ? (
+        <CourierRouteCard orderId={orderView.id} status={orderView.status} />
+      ) : null}
 
       <div
         className="dg-stack"
