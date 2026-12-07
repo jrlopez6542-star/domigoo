@@ -4,7 +4,9 @@ import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { CourierApiClient } from "../api/client";
 import { RestaurantOrdersClient, RestaurantOrdersError } from "../api/restaurant-orders";
 import { RestaurantDraftsClient } from "../api/restaurant-drafts";
+import { RestaurantOnboardingClient } from "../api/restaurant-onboarding";
 import { RestaurantDraftScreen } from "./restaurant-draft";
+import { RestaurantRegisterScreen } from "./restaurant-register";
 import { RestaurantOrdersScreen } from "./restaurant-orders";
 import { NoticeCenter } from "./notices";
 import { Text, TextInput, useDesign } from "../ui/design";
@@ -41,6 +43,22 @@ export function RestaurantArea({
         allowPrivateLab: apiOrigin === "http://127.0.0.1:18101",
       }),
   );
+  const [onboarding] = useState(
+    () =>
+      new RestaurantOnboardingClient(apiOrigin, undefined, {
+        allowPrivateLab: apiOrigin === "http://127.0.0.1:18101",
+      }),
+  );
+  const [registering, setRegistering] = useState<null | {
+    resume?: { token: string; draft: { restaurantId: string; branchId: string } | null };
+  }>(null);
+  const [pendingDraft, setPendingDraft] = useState<{
+    restaurantId: string;
+    branchId: string;
+  } | null>(null);
+  const [showRecovery, setShowRecovery] = useState(false);
+  const unlinked = useRef<string | null>(null);
+  const [canRegisterWithSession, setCanRegisterWithSession] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
   const [ordersKey, setOrdersKey] = useState(0);
@@ -83,6 +101,30 @@ export function RestaurantArea({
       client.setToken(null);
     };
   }, [restore, client]);
+  useEffect(() => {
+    if (status !== "ready" || token.current === null) return;
+    let alive = true;
+    onboarding
+      .pendingDraft(token.current)
+      .then((draft) => {
+        if (alive) setPendingDraft(draft);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [status, onboarding]);
+
+  const enterWithToken = async (sessionToken: string) => {
+    token.current = sessionToken;
+    client.setToken(sessionToken);
+    await SecureStore.setItemAsync(storageKey, sessionToken);
+    setRegistering(null);
+    unlinked.current = null;
+    setCanRegisterWithSession(false);
+    await restore();
+  };
+
   const submit = async () => {
     if (locked.current || !identifier.trim() || !password) return;
     locked.current = true;
@@ -98,7 +140,21 @@ export function RestaurantArea({
       if (identity.mustChangePassword) throw new Error("CHANGE_PASSWORD");
       if (typeof identity.token !== "string" || !identity.token) throw new Error("NO_SESSION");
       token.current = identity.token;
-      await orders.list();
+      try {
+        await orders.list();
+      } catch (listError) {
+        if (invalidSession(listError) && isMounted()) {
+          // Cuenta válida sin restaurante: se ofrece registrarlo con esta misma sesión.
+          unlinked.current = identity.token;
+          client.setToken(identity.token);
+          token.current = null;
+          setPassword("");
+          setCanRegisterWithSession(true);
+          setFeedback("Esta cuenta aún no tiene un restaurante registrado.");
+          return;
+        }
+        throw listError;
+      }
       if (!isMounted()) {
         await client.logout().catch(() => undefined);
         return;
@@ -154,6 +210,22 @@ export function RestaurantArea({
     }),
     [palette],
   );
+  if (registering) {
+    return (
+      <View style={[styles.page, { backgroundColor: palette.background }]}>
+        <RestaurantRegisterScreen
+          client={onboarding}
+          webOrigin={webOrigin}
+          {...(registering.resume ? { resume: registering.resume } : {})}
+          onSession={enterWithToken}
+          onBack={() => {
+            setRegistering(null);
+            void restore();
+          }}
+        />
+      </View>
+    );
+  }
   return (
     <View style={[styles.page, { backgroundColor: palette.background }]}>
       <View style={styles.top}>
@@ -166,6 +238,26 @@ export function RestaurantArea({
       </View>
       {status === "ready" ? (
         <>
+          {pendingDraft && !drafting ? (
+            <View style={[styles.card, theme.panel]}>
+              <Text>
+                Tu restaurante está en borrador. Completa el horario y envíalo a revisión.
+              </Text>
+              <Pressable
+                style={[styles.back, theme.button]}
+                accessibilityRole="button"
+                onPress={() => {
+                  if (token.current !== null) {
+                    setRegistering({ resume: { token: token.current, draft: pendingDraft } });
+                  }
+                }}
+              >
+                <Text style={{ color: palette.onPrimary, fontWeight: "700" }}>
+                  Completar registro
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
           {drafting ? (
             <RestaurantDraftScreen
               client={drafts}
@@ -287,6 +379,48 @@ export function RestaurantArea({
                 {feedback ? (
                   <Text accessibilityLiveRegion="polite" style={{ color: palette.errorText }}>
                     {feedback}
+                  </Text>
+                ) : null}
+                {canRegisterWithSession ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={[styles.back, theme.button]}
+                    onPress={() => {
+                      if (unlinked.current !== null) {
+                        setRegistering({ resume: { token: unlinked.current, draft: null } });
+                      }
+                    }}
+                  >
+                    <Text style={{ color: palette.onPrimary, fontWeight: "700" }}>
+                      Registrar un restaurante con esta cuenta
+                    </Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  style={[styles.back, theme.neutral]}
+                  onPress={() => {
+                    setFeedback("");
+                    setRegistering({});
+                  }}
+                >
+                  <Text>Crear cuenta de restaurante</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showRecovery }}
+                  style={styles.back}
+                  onPress={() => {
+                    setShowRecovery((value) => !value);
+                  }}
+                >
+                  <Text style={{ textDecorationLine: "underline" }}>¿Olvidaste tu contraseña?</Text>
+                </Pressable>
+                {showRecovery ? (
+                  <Text style={{ color: palette.muted }}>
+                    Escríbele al equipo de DOMIGOO desde el correo o celular de tu cuenta. Por
+                    seguridad un administrador verifica tu identidad y te entrega una contraseña
+                    temporal; al entrar deberás cambiarla. DOMIGOO nunca te pedirá la contraseña.
                   </Text>
                 ) : null}
               </>
