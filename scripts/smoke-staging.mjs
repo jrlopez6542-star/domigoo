@@ -228,6 +228,26 @@ async function main() {
   let offerId = "";
   let trackingToken = "";
 
+  // Documentos vigentes que el registro debe citar (igual que la web y la app): términos del rol o
+  // generales, y autorización de tratamiento o aviso de privacidad.
+  const currentLegal = await jsonRequest("GET", "/v1/legal-documents/current", undefined, {
+    expectedStatus: 200,
+  });
+  const currentDocs = Array.isArray(currentLegal.json?.documents)
+    ? currentLegal.json.documents
+    : [];
+  const docId = (kind) => currentDocs.find((doc) => doc.kind === kind)?.id;
+  const registrationDocuments = (roleKind, extra = []) => {
+    const terms = docId(roleKind) ? [roleKind, docId(roleKind)] : ["TERMS", docId("TERMS")];
+    const privacy = docId("DATA_PROCESSING_AUTH")
+      ? ["DATA_PROCESSING_AUTH", docId("DATA_PROCESSING_AUTH")]
+      : ["PRIVACY_NOTICE", docId("PRIVACY_NOTICE")];
+    const entries = [terms, privacy, ...extra.map((kind) => [kind, docId(kind)])];
+    return entries.every(([, id]) => typeof id === "string")
+      ? { documents: Object.fromEntries(entries) }
+      : {};
+  };
+
   await runStep(1, "Restaurante se registra y envía a revisión", async () => {
     const ownerEmail = `owner-smoke-${runTag}@example.com`;
     const nit = `90${Date.now().toString().slice(-7)}`;
@@ -243,6 +263,7 @@ async function main() {
           termsAccepted: true,
           privacyAccepted: true,
           internationalTransmissionAccepted: true,
+          ...registrationDocuments("TERMS_RESTAURANT"),
         },
       },
       { expectedStatus: 201 },
@@ -342,6 +363,7 @@ async function main() {
           privacyAccepted: true,
           internationalTransmissionAccepted: true,
           sensitiveDataAccepted: true,
+          ...registrationDocuments("TERMS_COURIER", ["DOCUMENT_PROCESSING"]),
         },
       },
       { expectedStatus: 201 },

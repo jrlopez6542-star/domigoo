@@ -56,17 +56,26 @@ async function ensureLegalDocument(
   version: string,
   content: string,
 ): Promise<string> {
-  const existing = await client.query<{ id: string }>(
-    `SELECT id FROM legal_documents WHERE kind = $1::"LegalDocumentKind" AND version = $2`,
+  const existing = await client.query<{ id: string; status: string }>(
+    `SELECT id, status::text AS status FROM legal_documents
+     WHERE kind = $1::"LegalDocumentKind" AND version = $2`,
     [kind, version],
   );
-  if (existing.rows[0]?.id !== undefined) {
-    return existing.rows[0].id;
+  const found = existing.rows[0];
+  if (found !== undefined) {
+    // Desde ORDEN 036 las filas nacen en DRAFT: el texto sintético de staging debe quedar vigente.
+    if (found.status === "DRAFT") {
+      await client.query(
+        `UPDATE legal_documents SET status = 'PUBLISHED', "effectiveFrom" = now() WHERE id = $1`,
+        [found.id],
+      );
+    }
+    return found.id;
   }
   const contentHash = createHash("sha256").update(content, "utf8").digest("hex");
   const inserted = await client.query<{ id: string }>(
-    `INSERT INTO legal_documents (id, kind, version, "contentHash", content, "publishedAt")
-     VALUES (gen_random_uuid(), $1::"LegalDocumentKind", $2, $3, $4, now())
+    `INSERT INTO legal_documents (id, kind, version, "contentHash", content, status, "publishedAt")
+     VALUES (gen_random_uuid(), $1::"LegalDocumentKind", $2, $3, $4, 'PUBLISHED', now())
      RETURNING id`,
     [kind, version, contentHash, content],
   );
