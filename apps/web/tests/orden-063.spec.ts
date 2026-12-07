@@ -26,9 +26,9 @@ for (const width of [390, 360]) {
       const req = route.request();
       const path = new URL(req.url()).pathname.replace("/api/proxy/", "");
       const json = (body: unknown, status = 200) => route.fulfill({ json: body, status });
-      if (path.endsWith("/legal-documents/current/ORDER_CONTACT_NOTICE"))
+      if (path.endsWith("legal-documents/current/ORDER_CONTACT_NOTICE"))
         return json(CONTACT_NOTICE_MOCK);
-      if (path.endsWith("/legal-documents/current/TERMS_RESTAURANT"))
+      if (path.endsWith("legal-documents/current/TERMS_RESTAURANT"))
         return json(RESTAURANT_TERMS_MOCK);
       if (path === "auth/me") {
         return json({
