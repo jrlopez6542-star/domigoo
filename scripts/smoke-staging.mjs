@@ -248,6 +248,16 @@ async function main() {
       : {};
   };
 
+  // ORDEN 041: publicar exige citar la autorización de contacto por pedido vigente.
+  const contactNotice = () => {
+    const doc = currentDocs.find((item) => item.kind === "ORDER_CONTACT_NOTICE");
+    return doc
+      ? {
+          customerContactNotice: { id: doc.id, version: doc.version, contentHash: doc.contentHash },
+        }
+      : {};
+  };
+
   await runStep(1, "Restaurante se registra y envía a revisión", async () => {
     const ownerEmail = `owner-smoke-${runTag}@example.com`;
     const nit = `90${Date.now().toString().slice(-7)}`;
@@ -491,6 +501,7 @@ async function main() {
         customerPhone: "+573000000299",
         dropoffAddress: "Carrera 4 # 8-12",
         customerDataDeclaration: true,
+        ...contactNotice(),
         longitude: -73.92,
         latitude: 4.97,
       },
