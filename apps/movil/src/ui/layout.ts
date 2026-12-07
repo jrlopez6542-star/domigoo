@@ -57,19 +57,23 @@ export const homeLayout = (width: number, fontScale: number) => {
   const compact = width <= 375;
   const stack = width < 320 || fontScale >= 1.35;
   const maxWidth = Math.min(width, 560);
-  const padding = width <= 400 ? 10 : 16;
-  const gap = compact ? 8 : 12;
+  // R10: proporciones de la portada aprobada, escaladas sobre un ancho de referencia de 440 dp.
+  const referenceWidth = Math.min(width, 440);
+  const scaled = (ratio: number) => Math.round(referenceWidth * ratio * 10) / 10;
+  const padding = width <= 440 ? scaled(0.027) : 16;
+  const gap = scaled(0.034);
   return {
     compact,
     stack,
     maxWidth,
     padding,
     gap,
-    logoWidth: Math.min(320, width * 0.84),
+    logoWidth: Math.min(340, scaled(0.78)),
+    headingSize: scaled(0.048),
     cardWidth: (maxWidth - 2 * padding - (stack ? 0 : 2 * gap)) / (stack ? 1 : 3),
-    cardHeight: compact ? 108 : 124,
-    iconSize: compact ? 38 : 46,
-    iconRadius: compact ? 11 : 14,
-    labelSize: compact ? 12.5 : 14.7,
+    cardHeight: stack ? 116 : scaled(0.344),
+    iconSize: scaled(0.119),
+    iconRadius: scaled(0.035),
+    labelSize: scaled(0.04),
   };
 };

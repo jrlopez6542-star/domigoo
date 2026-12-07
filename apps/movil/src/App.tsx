@@ -1343,7 +1343,14 @@ function AppContent() {
                     }}
                   >
                     <HomeGlyph name="food" />
-                    <Text style={styles.homeCardTitle}>Pedir comida</Text>
+                    <Text
+                      style={styles.homeCardTitle}
+                      numberOfLines={fontScale <= 1.15 ? 2 : undefined}
+                      adjustsFontSizeToFit={fontScale <= 1.15}
+                      minimumFontScale={0.9}
+                    >
+                      {"Pedir\ncomida"}
+                    </Text>
                   </Pressable>
 
                   <Pressable
@@ -1357,7 +1364,14 @@ function AppContent() {
                     }}
                   >
                     <HomeGlyph name="tracking" />
-                    <Text style={styles.homeCardTitle}>Seguir pedido</Text>
+                    <Text
+                      style={styles.homeCardTitle}
+                      numberOfLines={fontScale <= 1.15 ? 2 : undefined}
+                      adjustsFontSizeToFit={fontScale <= 1.15}
+                      minimumFontScale={0.9}
+                    >
+                      {"Seguir\npedido"}
+                    </Text>
                   </Pressable>
 
                   <Pressable
@@ -1372,7 +1386,14 @@ function AppContent() {
                     }}
                   >
                     <HomeGlyph name="courier" />
-                    <Text style={styles.homeCardTitle}>Soy domiciliario</Text>
+                    <Text
+                      style={styles.homeCardTitle}
+                      numberOfLines={fontScale <= 1.15 ? 2 : undefined}
+                      adjustsFontSizeToFit={fontScale <= 1.15}
+                      minimumFontScale={0.9}
+                    >
+                      {"Soy\ndomiciliario"}
+                    </Text>
                   </Pressable>
                 </View>
 
@@ -2243,7 +2264,7 @@ function createStyles(palette: DesignPalette, layout: ReturnType<typeof homeLayo
       borderWidth: 1,
       borderColor: palette.border,
       paddingVertical: layout.compact ? 14 : 18,
-      paddingHorizontal: layout.compact ? 4 : 8,
+      paddingHorizontal: 3,
       alignItems: "center",
       justifyContent: "center",
       gap: 10,
@@ -2253,6 +2274,7 @@ function createStyles(palette: DesignPalette, layout: ReturnType<typeof homeLayo
     },
     homeCardTitle: {
       color: palette.text,
+      width: "100%",
       fontFamily: "DomigooMontserratBold",
       fontSize: layout.labelSize,
       lineHeight: layout.labelSize * 1.2,

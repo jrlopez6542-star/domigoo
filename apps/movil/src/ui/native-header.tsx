@@ -33,7 +33,13 @@ export function NativeHeader({ home = false }: { home?: boolean }) {
           style={{ width: logoWidth, height: (logoWidth * 190) / 640 }}
         />
         {home ? (
-          <Text accessibilityRole="header" style={styles.heading}>
+          <Text
+            accessibilityRole="header"
+            numberOfLines={sizing.stack || fontScale > 1.15 ? undefined : 1}
+            adjustsFontSizeToFit={!sizing.stack && fontScale <= 1.15}
+            minimumFontScale={0.9}
+            style={[styles.heading, { fontSize: sizing.headingSize }]}
+          >
             Domicilios locales en un solo lugar
           </Text>
         ) : null}
@@ -105,7 +111,6 @@ const styles = StyleSheet.create({
   heading: {
     color: BRAND_COLORS.white,
     fontFamily: "DomigooMontserratBold",
-    fontSize: 18,
     textAlign: "center",
   },
   theme: { minHeight: 44, minWidth: 90, alignItems: "center", justifyContent: "center", zIndex: 1 },
