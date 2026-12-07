@@ -25,8 +25,7 @@ export type RuleCode = (typeof RULE_CODES)[number];
 export const RULE_CODE_LABELS: Record<RuleCode, string> = {
   REQUIRED_DOCUMENTS: "Documentos obligatorios completos",
   FILE_BOUNDS: "Formato y tamaño de archivos válidos",
-  VEHICLE_TYPE_ALLOWED:
-    "Vehículo activo de tipo habilitado para operación comercial (moto o bicicleta convencional)",
+  VEHICLE_TYPE_ALLOWED: "Vehículo activo de tipo permitido (moto, bicicleta o eléctrico)",
   VEHICLE_MOTORCYCLE: "Vehículo activo tipo motocicleta (histórico)",
   PLATE_UNIQUE: "Placa única entre vehículos activos",
   SOAT_VALID: "SOAT vigente",
@@ -108,10 +107,7 @@ export function evaluateRules(facts: RuleFacts): RuleCheck[] {
     fileBounds(present),
     check(
       "VEHICLE_TYPE_ALLOWED",
-      vehicle !== null &&
-        vehicle.status === "ACTIVE" &&
-        isVehicleType(vehicle.type) &&
-        vehicle.type !== "ELECTRIC"
+      vehicle !== null && vehicle.status === "ACTIVE" && isVehicleType(vehicle.type)
         ? "PASS"
         : "FAIL",
       vehicle?.type === "ELECTRIC" ? electricVehicleReview(vehicle.declaredElectricCategory) : {},

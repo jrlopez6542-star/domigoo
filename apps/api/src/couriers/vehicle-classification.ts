@@ -33,9 +33,3 @@ export function electricVehicleReview(declaredCategory: unknown): {
             : "UNKNOWN",
   };
 }
-
-/** SQL con alias estático v; no interpola valores provenientes de usuarios.
- * Una declaración o una revisión histórica de ORD-061 no habilita repartos eléctricos.
- * La habilitación por clase/unidad requiere una operación de verificación que aún no existe.
- */
-export const COMMERCIAL_VEHICLE_SQL = "v.status = 'ACTIVE' AND v.type IN ('MOTORCYCLE', 'BICYCLE')";

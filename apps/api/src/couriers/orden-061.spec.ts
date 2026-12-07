@@ -159,8 +159,7 @@ describe("ORDEN 061 — API de vehículo (unitarias) y consulta parametrizada de
 
   it("CANDIDATE_SQL parametriza ambos radios ($3 moto y $4 no-moto con LEAST) y GeoRepository.isEligible los envía", async () => {
     expect(CANDIDATE_SQL).toContain("v.type = 'MOTORCYCLE'");
-    expect(CANDIDATE_SQL).toContain("v.type = 'BICYCLE'");
-    expect(CANDIDATE_SQL).toContain("v.type IN ('MOTORCYCLE', 'BICYCLE')");
+    expect(CANDIDATE_SQL).toContain("v.type IN ('BICYCLE', 'ELECTRIC')");
     expect(CANDIDATE_SQL).toContain("LEAST($3::double precision, $4::double precision)");
     expect(CANDIDATE_SQL).toContain("'NATIONAL_ID', 'PROFILE_PHOTO', 'VEHICLE_PHOTO'");
 

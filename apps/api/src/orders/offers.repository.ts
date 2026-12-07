@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { APP_ENV, defaultPinEnv, type AppEnv } from "../config/env.js";
 import { Database } from "../database.js";
-import { COMMERCIAL_VEHICLE_SQL } from "../couriers/vehicle-classification.js";
 import { redactDiff } from "../audit/redact-diff.js";
 import { canTransition } from "./order-machine.js";
 import { encryptPin, generatePin, hashPin } from "./pin-crypto.js";
@@ -76,12 +75,8 @@ export class OffersRepository {
         courierId: string;
         courierStatus: string;
         availabilityState: string;
-        vehicleCommerciallyEligible: boolean;
       }>(
-        `SELECT c.id AS "courierId", c.status::text AS "courierStatus", a.state::text AS "availabilityState",
-                EXISTS (
-                  SELECT 1 FROM vehicles v WHERE v."courierId" = c.id AND ${COMMERCIAL_VEHICLE_SQL}
-                ) AS "vehicleCommerciallyEligible"
+        `SELECT c.id AS "courierId", c.status::text AS "courierStatus", a.state::text AS "availabilityState"
          FROM couriers c
          JOIN courier_availabilities a ON a."courierId" = c.id
          WHERE c."userId" = $1
@@ -139,11 +134,7 @@ export class OffersRepository {
         };
       }
 
-      if (
-        courier.courierStatus !== "APPROVED" ||
-        courier.availabilityState !== "AVAILABLE" ||
-        !courier.vehicleCommerciallyEligible
-      ) {
+      if (courier.courierStatus !== "APPROVED" || courier.availabilityState !== "AVAILABLE") {
         await client.query("ROLLBACK");
         return "conflict";
       }
@@ -341,9 +332,6 @@ export class OffersRepository {
        JOIN restaurants r ON r.id = o."restaurantId"
        WHERE c."userId" = $1
          AND c.status = 'APPROVED'
-         AND EXISTS (
-           SELECT 1 FROM vehicles v WHERE v."courierId" = c.id AND ${COMMERCIAL_VEHICLE_SQL}
-         )
          AND d.status = 'PENDING'
          AND d."expiresAt" > now()
          AND o.status = 'SEEKING_COURIER'

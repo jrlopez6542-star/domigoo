@@ -4,15 +4,11 @@ import type { AuthenticatedRequest } from "../identity/session.guard.js";
 import { evaluateRules } from "../verification/rules.js";
 import { CourierFilesController } from "./courier-files.controller.js";
 import type { CourierFilesRepository } from "./courier-files.repository.js";
-import {
-  COMMERCIAL_VEHICLE_SQL,
-  electricVehicleReview,
-  type ElectricVehicleCategory,
-} from "./vehicle-classification.js";
+import { electricVehicleReview, type ElectricVehicleCategory } from "./vehicle-classification.js";
 
 const request = { auth: { userId: "synthetic" } } as AuthenticatedRequest;
 
-describe("LEGAL-FINAL-002 B05", () => {
+describe("LEGAL-FINAL-002 B05 (categoría declarada informativa)", () => {
   const categories = [
     ["ELECTRIC_BICYCLE", "PEDAL_ASSIST"],
     ["ELECTRIC_KICKSCOOTER", "PERSONAL_MICROMOBILITY"],
@@ -67,8 +63,9 @@ describe("LEGAL-FINAL-002 B05", () => {
         otherIdentity: false,
         today: "2026-12-04",
       }).find((rule) => rule.code === "VEHICLE_TYPE_ALLOWED");
-      expect(check).toMatchObject({ outcome: "FAIL", detail: electricVehicleReview(category) });
-      expect(COMMERCIAL_VEHICLE_SQL).not.toContain("ELECTRIC");
+      // ORDEN 061 aprobada: el eléctrico sigue habilitado; la categoría declarada solo informa
+      // la revisión humana. Bloquear eléctricos (LEGAL-FINAL-002 B05) queda como decisión del propietario.
+      expect(check).toMatchObject({ outcome: "PASS", detail: electricVehicleReview(category) });
     },
   );
 

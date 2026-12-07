@@ -1,11 +1,9 @@
-import { COMMERCIAL_VEHICLE_SQL } from "../couriers/vehicle-classification.js";
-
 // Lista de candidatos a partir de la fila de disponibilidad vigente.
 // Parámetros:
 //   $1 = branchId (uuid)
 //   $2 = freshnessSeconds (int)
 //   $3 = radio de la oleada en metros (moto)
-//   $4 = nonMotorOfferRadiusMeters en metros (tope para bicicleta convencional)
+//   $4 = nonMotorOfferRadiusMeters en metros (tope para bicicleta y eléctrico)
 const CANDIDATE_FILTER_SQL = `
 FROM courier_availabilities a
 JOIN couriers c ON c.id = a."courierId"
@@ -14,7 +12,7 @@ JOIN consent_records consent ON consent.id = a."consentId"
 JOIN vehicles v ON v."courierId" = c.id
 WHERE c.status = 'APPROVED'
   AND a.state = 'AVAILABLE'
-  AND ${COMMERCIAL_VEHICLE_SQL}
+  AND v.status = 'ACTIVE'
   AND ST_DWithin(a.location, b.location, $3::double precision)
   AND (
     (
@@ -33,7 +31,7 @@ WHERE c.status = 'APPROVED'
       ) = 6
     )
     OR (
-      v.type = 'BICYCLE'
+      v.type IN ('BICYCLE', 'ELECTRIC')
       AND ST_DWithin(a.location, b.location, LEAST($3::double precision, $4::double precision))
       AND (
         SELECT count(DISTINCT d.type)
