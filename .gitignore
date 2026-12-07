@@ -15,3 +15,7 @@ next-env.d.ts
 public/
 !apps/web/public/
 !apps/admin/public/
+
+# Proyectos nativos generados por expo prebuild (no se versionan)
+apps/movil/android/
+apps/movil/ios/
