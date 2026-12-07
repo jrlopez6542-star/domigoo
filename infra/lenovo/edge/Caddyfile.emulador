@@ -4,6 +4,8 @@
 {
 	admin off
 	auto_https disable_redirects
+	# Clientes que conectan por IP (emulador → 10.0.2.2) no envían SNI: se usa este certificado.
+	default_sni 10.0.2.2
 	skip_install_trust
 	servers {
 		protocols h1 h2
