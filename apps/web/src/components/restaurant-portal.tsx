@@ -109,6 +109,7 @@ import { ChangePasswordForm, ForceChangePasswordScreen } from "./change-password
 import { RoleAuthCard, type SessionUser } from "./role-auth-card";
 import { RolePanelShell, type RoleNavItem } from "./role-panel-shell";
 import { courierVehicleTypeLabel } from "@/lib/courier-onboarding";
+import { readDraftHandoff, withoutDraftHandoff } from "@/lib/draft-handoff";
 import { RestaurantCourierPicker, type RestaurantCourier } from "./restaurant-courier-picker";
 
 type OrderView = {
@@ -2342,9 +2343,28 @@ export function RestaurantNuevoDomicilioScreen() {
     setCancelError,
     handleCancelOrder,
     republishNotice,
+    handleRefreshOrder,
   } = useRestaurantPortal();
 
   const [pastedPoint, setPastedPoint] = useState("");
+  // Traspaso desde la app móvil: ?borrador=<id> preselecciona el borrador una sola vez.
+  const [handoffDraftId, setHandoffDraftId] = useState<string | null>(null);
+  const handoffApplied = useRef(false);
+  useEffect(() => {
+    if (handoffApplied.current || !sessionUser) return;
+    handoffApplied.current = true;
+    const draftId = readDraftHandoff(window.location.search);
+    if (draftId === null) return;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      withoutDraftHandoff(window.location.href),
+    );
+    setHandoffDraftId(draftId);
+    void handleRefreshOrder(draftId);
+  }, [sessionUser, handleRefreshOrder]);
+  const handoffReady =
+    handoffDraftId !== null && orderView?.id === handoffDraftId && orderView.status === "DRAFT";
   const [pointError, setPointError] = useState("");
   const validPoint = dropoffPoint !== null && isInsideBounds(dropoffPoint);
   const mapCenter = branchOrigin ?? TOCANCIPA_CENTER;
@@ -2358,6 +2378,18 @@ export function RestaurantNuevoDomicilioScreen() {
     <div className="dg-stack" data-testid="restaurante-nuevo-domicilio-screen">
       <div className="dg-card">
         <h1 style={{ marginBottom: "10px" }}>Nuevo domicilio</h1>
+
+        {handoffReady ? (
+          <div
+            role="status"
+            className="dg-alert dg-alert--info"
+            data-testid="draft-handoff-banner"
+            style={{ marginBottom: "16px" }}
+          >
+            Continúas el borrador guardado en la app. Elige el punto de entrega en el mapa, cotiza y
+            publica.
+          </div>
+        ) : null}
 
         {republishNotice ? (
           <div

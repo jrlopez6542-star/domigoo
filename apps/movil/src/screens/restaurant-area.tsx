@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { restaurantDraftHandoffUrl } from "../config/draft-handoff";
 import { CourierApiClient } from "../api/client";
 import { RestaurantOrdersClient, RestaurantOrdersError } from "../api/restaurant-orders";
 import { RestaurantDraftsClient } from "../api/restaurant-drafts";
@@ -61,6 +62,7 @@ export function RestaurantArea({
   const [canRegisterWithSession, setCanRegisterWithSession] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
+  const [savedDraftId, setSavedDraftId] = useState<string | null>(null);
   const [ordersKey, setOrdersKey] = useState(0);
   const [status, setStatus] = useState<Status>("checking");
   const [feedback, setFeedback] = useState("");
@@ -186,6 +188,11 @@ export function RestaurantArea({
   };
   const signOut = async () => {
     setShowNotices(false);
+    // El aviso del borrador pertenece a la sesión; no debe aparecer en el login siguiente.
+    setFeedback("");
+    setDraftSaved(false);
+    setSavedDraftId(null);
+    setDrafting(false);
     try {
       await SecureStore.deleteItemAsync(storageKey);
     } catch {
@@ -237,97 +244,122 @@ export function RestaurantArea({
         </Text>
       </View>
       {status === "ready" ? (
-        <>
-          {pendingDraft && !drafting ? (
-            <View style={[styles.card, theme.panel]}>
-              <Text>
-                Tu restaurante está en borrador. Completa el horario y envíalo a revisión.
-              </Text>
-              <Pressable
-                style={[styles.back, theme.button]}
-                accessibilityRole="button"
-                onPress={() => {
-                  if (token.current !== null) {
-                    setRegistering({ resume: { token: token.current, draft: pendingDraft } });
-                  }
-                }}
-              >
-                <Text style={{ color: palette.onPrimary, fontWeight: "700" }}>
-                  Completar registro
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
-          {drafting ? (
+        drafting ? (
+          <>
             <RestaurantDraftScreen
               client={drafts}
-              onBack={(notice) => {
+              onBack={(notice, draftId) => {
                 setDrafting(false);
                 setOrdersKey((value) => value + 1);
                 setDraftSaved(Boolean(notice));
+                setSavedDraftId(draftId ?? null);
                 setFeedback(notice ?? "");
               }}
             />
-          ) : (
-            <ScrollView
-              style={styles.scroll}
-              contentContainerStyle={styles.scrollInner}
-              keyboardShouldPersistTaps="handled"
-            >
+            {showNotices ? <NoticeCenter load={notices} /> : null}
+            <View style={styles.top}>
               <Pressable
-                style={[styles.back, theme.button]}
+                style={[styles.back, theme.neutral]}
                 accessibilityRole="button"
                 onPress={() => {
-                  setFeedback("");
-                  setDraftSaved(false);
-                  setDrafting(true);
+                  setShowNotices((v) => !v);
                 }}
               >
-                <Text style={{ color: palette.onPrimary, fontWeight: "700" }}>Nuevo domicilio</Text>
+                <Text>Notificaciones</Text>
               </Pressable>
-              {draftSaved ? (
-                <View style={[styles.card, theme.panel]}>
-                  <Text>
-                    Para publicar, elige en el mapa el punto de entrega, cotiza la tarifa y confirma
-                    el aviso al cliente desde el portal web del restaurante.
+              <Pressable
+                style={[styles.back, theme.neutral]}
+                accessibilityRole="button"
+                onPress={() => void signOut()}
+              >
+                <Text>Cerrar sesión</Text>
+              </Pressable>
+            </View>
+            {feedback ? <Text accessibilityLiveRegion="polite">{feedback}</Text> : null}
+          </>
+        ) : (
+          // Todo el contenido con sesión se desplaza junto: a 360 dp la cabecera y una barra fija
+          // dejaban muy poco espacio para la lista de pedidos.
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollInner}
+            keyboardShouldPersistTaps="handled"
+          >
+            {pendingDraft ? (
+              <View style={[styles.card, theme.panel]}>
+                <Text>
+                  Tu restaurante está en borrador. Completa el horario y envíalo a revisión.
+                </Text>
+                <Pressable
+                  style={[styles.back, theme.button]}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    if (token.current !== null) {
+                      setRegistering({ resume: { token: token.current, draft: pendingDraft } });
+                    }
+                  }}
+                >
+                  <Text style={{ color: palette.onPrimary, fontWeight: "700" }}>
+                    Completar registro
                   </Text>
-                  {webOrigin ? (
-                    <Pressable
-                      style={[styles.back, theme.neutral]}
-                      accessibilityRole="link"
-                      onPress={() => void Linking.openURL(`${webOrigin}/restaurante`)}
-                    >
-                      <Text>Publicar en el portal web</Text>
-                    </Pressable>
-                  ) : (
-                    <Text>El enlace al portal web no está configurado en esta versión.</Text>
-                  )}
-                </View>
-              ) : null}
-              <RestaurantOrdersScreen key={ordersKey} client={orders} />
-            </ScrollView>
-          )}
-          {showNotices ? <NoticeCenter load={notices} /> : null}
-          <View style={styles.top}>
+                </Pressable>
+              </View>
+            ) : null}
             <Pressable
-              style={[styles.back, theme.neutral]}
+              style={[styles.back, theme.button]}
               accessibilityRole="button"
               onPress={() => {
-                setShowNotices((v) => !v);
+                setFeedback("");
+                setDraftSaved(false);
+                setDrafting(true);
               }}
             >
-              <Text>Notificaciones</Text>
+              <Text style={{ color: palette.onPrimary, fontWeight: "700" }}>Nuevo domicilio</Text>
             </Pressable>
-            <Pressable
-              style={[styles.back, theme.neutral]}
-              accessibilityRole="button"
-              onPress={() => void signOut()}
-            >
-              <Text>Cerrar sesión</Text>
-            </Pressable>
-          </View>
-          {feedback ? <Text accessibilityLiveRegion="polite">{feedback}</Text> : null}
-        </>
+            {draftSaved ? (
+              <View style={[styles.card, theme.panel]}>
+                <Text>
+                  Para publicar, elige en el mapa el punto de entrega, cotiza la tarifa y confirma
+                  el aviso al cliente desde el portal web del restaurante.
+                </Text>
+                {webOrigin ? (
+                  <Pressable
+                    style={[styles.back, theme.neutral]}
+                    accessibilityRole="link"
+                    onPress={() =>
+                      void Linking.openURL(restaurantDraftHandoffUrl(webOrigin, savedDraftId))
+                    }
+                  >
+                    <Text>Publicar en el portal web</Text>
+                  </Pressable>
+                ) : (
+                  <Text>El enlace al portal web no está configurado en esta versión.</Text>
+                )}
+              </View>
+            ) : null}
+            {feedback ? <Text accessibilityLiveRegion="polite">{feedback}</Text> : null}
+            <RestaurantOrdersScreen key={ordersKey} client={orders} />
+            {showNotices ? <NoticeCenter load={notices} /> : null}
+            <View style={styles.top}>
+              <Pressable
+                style={[styles.back, theme.neutral]}
+                accessibilityRole="button"
+                onPress={() => {
+                  setShowNotices((v) => !v);
+                }}
+              >
+                <Text>Notificaciones</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.back, theme.neutral]}
+                accessibilityRole="button"
+                onPress={() => void signOut()}
+              >
+                <Text>Cerrar sesión</Text>
+              </Pressable>
+            </View>
+          </ScrollView>
+        )
       ) : (
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.inner}>
           <View style={[styles.card, theme.panel]}>

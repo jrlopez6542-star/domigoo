@@ -25,7 +25,7 @@ export function RestaurantDraftScreen({
   onBack,
 }: {
   client: RestaurantDraftsClient;
-  onBack: (notice?: string) => void;
+  onBack: (notice?: string, draftId?: string) => void;
 }) {
   const { palette } = useDesign();
   const active = useRef(false);
@@ -93,7 +93,7 @@ export function RestaurantDraftScreen({
       const saved = await client.create(review);
       if (active.current) {
         const name = saved.referenceCode ? `Borrador ${saved.referenceCode}` : "Borrador";
-        onBack(`${name} guardado. No se publicó ni se enviaron avisos.`);
+        onBack(`${name} guardado. No se publicó ni se enviaron avisos.`, saved.id);
       }
     } catch (failure) {
       if (active.current) {
