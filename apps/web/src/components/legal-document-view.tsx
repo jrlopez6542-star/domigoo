@@ -4,8 +4,10 @@ import { DomigooShell } from "@/components/domigoo-shell";
 import { fetchPublishedLegalDocument } from "@/lib/current-legal-server";
 import { getWebServerConfig } from "@/lib/env";
 import {
+  extractLegalDocumentMetadata,
   LEGAL_DOC_MAP,
   parseMarkdownBlocks,
+  readLegalDraft,
   tokenizeLegalInline,
   type LegalDocSlug,
 } from "@/lib/legal";
@@ -99,7 +101,15 @@ export async function LegalDocumentView({
   const { appName, adminAppUrl } = getWebServerConfig();
   const doc = await fetchPublishedLegalDocument(LEGAL_DOC_MAP[slug].kind);
   const current = doc && (expectedId === undefined || doc.id === expectedId) ? doc : null;
-  const blocks = current ? parseMarkdownBlocks(current.content) : [];
+  // Sin documento publicado se muestra el borrador. Si el enlace pide una versión concreta
+  // (reaceptación) no se sustituye por el borrador: se avisa que esa versión no está vigente.
+  const draft = current === null && doc === null && !expectedId ? readLegalDraft(slug) : null;
+  const draftMeta = draft === null ? null : extractLegalDocumentMetadata(draft);
+  const blocks = current
+    ? parseMarkdownBlocks(current.content)
+    : draft !== null
+      ? parseMarkdownBlocks(draft)
+      : [];
 
   return (
     <DomigooShell appName={appName} adminAppUrl={adminAppUrl} activeRoute="legal">
@@ -130,6 +140,48 @@ export async function LegalDocumentView({
               </time>
             </div>
           </section>
+        ) : draftMeta ? (
+          <>
+            <div role="status" data-testid="legal-draft-banner" className="dg-legal-draft-banner">
+              Borrador en revisión legal — Aún no hay una versión publicada de este documento. Este
+              texto es un borrador de trabajo pendiente de revisión por abogado colombiano.
+            </div>
+            <section
+              aria-label="Estado y versión del documento"
+              data-testid="legal-document-meta"
+              className="dg-legal-meta"
+            >
+              <div className="dg-legal-meta-item">
+                <span className="dg-legal-meta-label">Documento</span>
+                <strong data-testid="legal-document-version">{draftMeta.versionLabel}</strong>
+              </div>
+              {draftMeta.draftDate ? (
+                <div className="dg-legal-meta-item">
+                  <span className="dg-legal-meta-label">Fecha del borrador</span>
+                  <span>{draftMeta.draftDate}</span>
+                </div>
+              ) : null}
+              <div className="dg-legal-meta-item">
+                <span className="dg-legal-meta-label">Vigencia</span>
+                <span data-testid="legal-document-effective">
+                  {draftMeta.effectiveDateIsPending ? (
+                    <>
+                      Pendiente{" "}
+                      <mark
+                        data-testid="legal-pending-field"
+                        className="dg-legal-pending"
+                        title="Fecha de vigencia pendiente de aprobación y publicación definitiva"
+                      >
+                        {draftMeta.effectiveDateRaw ?? "[FECHA DE ENTRADA EN VIGENCIA]"}
+                      </mark>
+                    </>
+                  ) : (
+                    draftMeta.effectiveDateRaw
+                  )}
+                </span>
+              </div>
+            </section>
+          </>
         ) : (
           <div
             className="dg-alert dg-alert--error"

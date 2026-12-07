@@ -6,6 +6,7 @@ const nextConfig = {
   },
   outputFileTracingIncludes: {
     "/legal/**": ["../../docs/legal/**"],
+    "/privacidad": ["../../docs/legal/*.md"],
   },
 };
 

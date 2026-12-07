@@ -141,7 +141,7 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
     }
   });
 
-  test("no expone borradores y mantiene casillas no premarcadas en registro (M45)", async ({
+  test("versión publicada o borrador visible, y casillas no premarcadas en registro (M45)", async ({
     page,
   }) => {
     await page.goto("/restaurante");
@@ -158,10 +158,11 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
     await expect(consents.locator('input[name="marketingAccepted"]')).toHaveCount(0);
     await expect(consents).not.toContainText(/comunicaciones comerciales/i);
 
-    // Las rutas públicas nunca deben mostrar el antiguo Markdown de trabajo.
+    // Decisión del propietario (7-dic-2026): con versión publicada se muestra esa versión sin banner;
+    // sin versión publicada se muestra el borrador con su aviso, nunca «no disponible».
+    // El fixture de CI publica términos, aviso y autorización, pero no PRIVACY_POLICY.
     for (const route of [
       "/legal/terminos",
-      "/privacidad",
       "/legal/privacidad",
       "/legal/autorizacion",
       "/legal/domiciliarios",
@@ -169,11 +170,17 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
     ]) {
       await page.goto(route);
       await expect(page.getByTestId("legal-draft-banner")).toHaveCount(0);
-      await expect(
-        page.getByTestId("legal-document-meta").or(page.getByTestId("legal-document-unavailable")),
-      ).toBeVisible();
+      await expect(page.getByTestId("legal-document-meta")).toBeVisible();
+      await expect(page.getByTestId("legal-document-unavailable")).toHaveCount(0);
       await expect(page.locator("footer")).not.toContainText(/próximamente/i);
     }
+    await page.goto("/privacidad");
+    await expect(page.getByTestId("legal-draft-banner")).toContainText(
+      "Borrador en revisión legal",
+    );
+    await expect(page.getByTestId("legal-document-meta")).toBeVisible();
+    await expect(page.getByTestId("legal-document-unavailable")).toHaveCount(0);
+    await expect(page.locator("footer")).not.toContainText(/próximamente/i);
   });
 
   test("M49: protección de rutas sin sesión, navegación por rol, aislamiento entre roles y consentimiento geo", async ({

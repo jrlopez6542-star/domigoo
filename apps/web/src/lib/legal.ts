@@ -36,6 +36,7 @@ export const LEGAL_DOC_MAP = {
     kind: "DATA_PROCESSING_AUTH",
   },
   geolocalizacion: {
+    file: "consentimiento-geolocalizacion.md",
     title: "Autorización de Geolocalización",
     route: "/legal/geolocalizacion",
     kind: "GEOLOCATION_CONSENT",
@@ -146,6 +147,19 @@ export function resolveLegalDocsDir(): string {
     }
   }
   throw new Error("No se encontró el directorio docs/legal");
+}
+
+/**
+ * Fase 2: sin documento publicado, las páginas públicas muestran el borrador de docs/legal con su
+ * aviso de borrador. Devuelve null si el tipo no tiene borrador en el repositorio.
+ */
+export function readLegalDraft(slug: LegalDocSlug): string | null {
+  if (!("file" in LEGAL_DOC_MAP[slug])) return null;
+  try {
+    return readLegalMarkdown(slug);
+  } catch {
+    return null;
+  }
 }
 
 export function readLegalMarkdown(slug: LegalDocSlug): string {
