@@ -321,7 +321,9 @@ export class OffersRepository {
     if (courierCheck.rows.length === 0) {
       return "forbidden";
     }
-    const result = await this.database.pool.query<AvailableOfferItem>(
+    const result = await this.database.pool.query<
+      Omit<AvailableOfferItem, "expiresAt"> & { expiresAt: Date | string }
+    >(
       `SELECT
          d.id AS "offerId",
          o.id AS "orderId",
@@ -331,7 +333,7 @@ export class OffersRepository {
          b."addressLine" AS "pickupAddress",
          COALESCE(o."dropoffAddress", '') AS "dropoffAddress",
          o."deliveryFeeCop",
-         d."expiresAt"::text AS "expiresAt"
+         d."expiresAt" AS "expiresAt"
        FROM dispatch_offers d
        JOIN couriers c ON c.id = d."courierId"
        JOIN orders o ON o.id = d."orderId"
@@ -348,8 +350,19 @@ export class OffersRepository {
        ORDER BY d."createdAt" DESC`,
       [userId],
     );
-    return result.rows;
+    // Contrato: expiresAt en ISO 8601 UTC ("2026-12-04T16:00:00.000Z"). El texto nativo de
+    // PostgreSQL ("2026-12-04 16:00:00+00") no lo interpreta Hermes en Android y la app móvil
+    // descartaba la oferta como vencida.
+    return result.rows.map((row) => ({ ...row, expiresAt: toIsoUtc(row.expiresAt) }));
   }
+}
+
+export function toIsoUtc(value: Date | string): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error("OFFER_EXPIRES_AT_INVALID");
+  }
+  return date.toISOString();
 }
 
 function pgCode(error: unknown): string | undefined {

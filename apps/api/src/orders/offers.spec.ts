@@ -1,5 +1,5 @@
 import { Database } from "../database.js";
-import { OffersRepository, computeOfferAcceptHash } from "./offers.repository.js";
+import { OffersRepository, computeOfferAcceptHash, toIsoUtc } from "./offers.repository.js";
 
 describe("huella de idempotencia de ofertas", () => {
   const offer1 = "11111111-1111-4111-8111-111111111111";
@@ -449,6 +449,41 @@ describe("OffersRepository.listAvailableForUser (ORDEN 015)", () => {
     expect(queries).toHaveLength(2);
     expect(queries[1]).toContain("FROM dispatch_offers d");
     expect(queries[1]).toContain("AND c.status = 'APPROVED'");
+  });
+
+  it("devuelve expiresAt en ISO 8601 UTC, interpretable por Hermes en Android", async () => {
+    const mockDb = {
+      pool: {
+        query: (sql: string) => {
+          if (sql.includes("FROM couriers WHERE")) {
+            return Promise.resolve({ rows: [{ id: "cour-1" }], rowCount: 1 });
+          }
+          return Promise.resolve({
+            rows: [
+              { offerId: "off-date", orderId: "ord-date", expiresAt: new Date(1796396400000) },
+              { offerId: "off-text", orderId: "ord-text", expiresAt: "2026-12-04 16:00:00+00" },
+            ],
+            rowCount: 2,
+          });
+        },
+      },
+    } as unknown as Database;
+
+    const result = await new OffersRepository(mockDb).listAvailableForUser("user-domi-1");
+
+    expect(result).not.toBe("forbidden");
+    if (result === "forbidden") return;
+    expect(result.map((o) => o.expiresAt)).toEqual([
+      new Date(1796396400000).toISOString(),
+      "2026-12-04T16:00:00.000Z",
+    ]);
+    for (const item of result) {
+      expect(item.expiresAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    }
+  });
+
+  it("rechaza un expiresAt ilegible en vez de enviarlo a la app", () => {
+    expect(() => toIsoUtc("no-es-fecha")).toThrow("OFFER_EXPIRES_AT_INVALID");
   });
 });
 

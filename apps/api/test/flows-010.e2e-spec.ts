@@ -407,10 +407,13 @@ describe("ORDEN 010 - flujos E2E completos e aislamiento", () => {
         .expect(200);
       const rawAvailC1 = record(availC1.body)["offers"];
       expect(Array.isArray(rawAvailC1)).toBe(true);
-      const c1Offer = (rawAvailC1 as Array<{ offerId?: string; orderId?: string }>).find(
-        (o) => o.orderId === directOrderId,
-      );
+      const c1Offer = (
+        rawAvailC1 as Array<{ offerId?: string; orderId?: string; expiresAt?: string }>
+      ).find((o) => o.orderId === directOrderId);
       expect(c1Offer?.offerId).toBe(directOfferId);
+      // expiresAt viaja en ISO 8601 UTC para que la app Android (Hermes) pueda interpretarlo.
+      expect(c1Offer?.expiresAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      expect(Date.parse(c1Offer?.expiresAt ?? "")).toBeGreaterThan(Date.now());
       // Oferta DIRECTA ajena da 404 al otro domiciliario
       await request(server())
         .post(`/v1/offers/${directOfferId}/accept`)
