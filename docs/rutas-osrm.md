@@ -16,9 +16,18 @@
 | --- | --- | --- |
 | `GET /v1/orders/:id/route` | Domiciliario asignado | `state`, `leg` (PICKUP/DROPOFF), `distanceMeters`, `durationSeconds`, `etaMinutes`, `geometry` [[lon,lat]…] |
 | `GET /v1/orders/:id/route` | Restaurante del pedido | Solo `state`, `leg`, `etaMinutes` (sin geometría ni posición) |
-| `GET /v1/tracking/:token/eta` | Enlace público | Solo `state` y `etaMinutesApprox` (bloques de 5 min) durante PICKED_UP/AT_DROPOFF. Nunca destino ni coordenadas |
+| `GET /v1/tracking/:token/eta` | Enlace público | Durante PICKED_UP/AT_DROPOFF: `state`, `etaMinutesApprox` (bloques de 5 min) y `route` = `{ geometry: [[lon,lat]…], destination: [lon,lat] }` con **todas las coordenadas a 4 decimales** (~11 m). Fuera de ese tramo `NOT_STARTED` sin ruta; enlace vencido o revocado: 404 |
 
 Origen de la ruta: último ping `ACTIVE_SERVICE` del pedido de los últimos 15 min y posterior al consentimiento de geolocalización vigente (misma regla del seguimiento público). Sin ubicación, sin servidor o sin ruta por vías (`NoRoute`, punto a más de 500 m de una vía, error o tiempo agotado) la respuesta es `UNAVAILABLE` y la interfaz muestra «Ruta no disponible». No existe ningún respaldo en línea recta.
+
+## Decisión: ruta completa en el seguimiento público (7/12/2026)
+
+El propietario decidió mostrar en el enlace público la ruta por calles hasta la puerta («Muestra la ruta completa en el seguimiento público»). Sustituye a la regla anterior («nunca destino ni coordenadas»).
+
+- La API redondea la geometría y el destino a 4 decimales, quita los puntos repetidos tras el redondeo y solo responde con ruta mientras el pedido va hacia la entrega.
+- La web (`PublicTrackingEta` → `LiveCourierMap`) dibuja la línea y el marcador «Punto de entrega» sobre el mapa del seguimiento. Si la ruta falta o no es válida, la página vuelve al comportamiento anterior: ubicación aproximada y tiempo.
+- El enlace público revela el destino a quien lo tenga. Está reflejado en `docs/legal/adenda-ubicacion-rutas-0.2.md`.
+- Pruebas que documentan la decisión: `routing.service.spec.ts` («público (decisión 07/12/2026)…», sin ruta fuera del tramo, máximo 4 decimales) y `flows-012.e2e-spec.ts` (contrato con ruta y sin ruta tras la entrega).
 
 ## Pruebas
 
