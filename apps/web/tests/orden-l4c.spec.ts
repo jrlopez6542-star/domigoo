@@ -1,3 +1,4 @@
+import { syntheticLegalDoc } from "./fixtures/current-legal";
 // L4-C: ORDEN 045 (+ resumen 041) en el seguimiento público y ORDEN 049 en el portal del
 // domiciliario. Todos los datos son ficticios.
 //
@@ -161,19 +162,9 @@ test.describe("ORDEN 045 + 041: avisos en el seguimiento público", () => {
         });
         return;
       }
-      if (url === "/v1/legal-documents/current") {
-        send(200, {
-          documents: state.privacyPublished
-            ? [
-                {
-                  id: "aaaaaaaa-1111-4111-8111-111111111111",
-                  kind: "PRIVACY_NOTICE",
-                  version: "ficticia-1",
-                  contentHash: "0".repeat(64),
-                },
-              ]
-            : [],
-        });
+      if (url === "/v1/legal-documents/current/PRIVACY_POLICY") {
+        if (state.privacyPublished) send(200, syntheticLegalDoc("PRIVACY_POLICY", "ficticia-1"));
+        else send(404, { message: "no encontrado" });
         return;
       }
       send(404, { message: "no encontrado" });

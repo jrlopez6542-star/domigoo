@@ -1,3 +1,5 @@
+import { syntheticLegalDocByRequest } from "./fixtures/current-legal";
+import { CONTACT_NOTICE_MOCK, RESTAURANT_TERMS_MOCK } from "./contact-fixture";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -49,20 +51,15 @@ async function mockRegistrationApi(page: Page, registered: Captured[]): Promise<
     const url = request.url();
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (url.endsWith("/legal-documents/current/ORDER_CONTACT_NOTICE"))
+      return json(CONTACT_NOTICE_MOCK);
+    if (url.endsWith("/legal-documents/current/TERMS_RESTAURANT"))
+      return json(RESTAURANT_TERMS_MOCK);
     if (url.endsWith("/auth/me")) {
       return json({}, 401);
     }
-    if (url.includes("/legal-documents/current")) {
-      return json({
-        documents: [
-          { id: "aaaaaaaa-1111-4111-8111-111111111111", kind: "TERMS", version: "prueba-1" },
-          {
-            id: "bbbbbbbb-2222-4222-8222-222222222222",
-            kind: "PRIVACY_NOTICE",
-            version: "prueba-1",
-          },
-        ],
-      });
+    if (url.includes("/legal-documents/current/")) {
+      return json(syntheticLegalDocByRequest(url));
     }
     if (url.endsWith("/auth/register")) {
       registered.push({ url, method: request.method(), body: request.postDataJSON() });
@@ -82,6 +79,10 @@ async function mockRestaurantApi(
     const url = request.url();
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (url.endsWith("/legal-documents/current/ORDER_CONTACT_NOTICE"))
+      return json(CONTACT_NOTICE_MOCK);
+    if (url.endsWith("/legal-documents/current/TERMS_RESTAURANT"))
+      return json(RESTAURANT_TERMS_MOCK);
     if (url.endsWith("/auth/me")) {
       return json({
         id: "usr-l4b",
@@ -154,7 +155,7 @@ test.describe("L4-B — consentimientos separados (044), declaración por pedido
       const intl = page.getByTestId("consent-international-transmission");
       await expect(intl).toBeVisible();
       await expect(intl).not.toBeChecked();
-      await expect(page.getByTestId("register-consents")).toContainText("Estados Unidos");
+      await expect(page.getByTestId("register-consents")).toContainText("documento vigente");
       await expect(page.locator('input[name="marketingAccepted"]')).toHaveCount(0);
       await expect(page.getByTestId("register-consents")).not.toContainText(
         /comunicaciones comerciales/i,
@@ -186,7 +187,7 @@ test.describe("L4-B — consentimientos separados (044), declaración por pedido
       expect(consents["marketingAccepted"]).toBe(false);
     });
 
-    test(`041 publicar a ${w}px: exige la declaración del restaurante y la envía como true`, async ({
+    test(`041 publicar a ${w}px: exige el aviso exacto y la declaración afirmativa`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport);
@@ -210,25 +211,34 @@ test.describe("L4-B — consentimientos separados (044), declaración por pedido
       const declaration = page.getByTestId("customer-data-declaration-checkbox");
       await expect(declaration).not.toBeChecked();
       await expect(page.getByTestId("customer-data-declaration")).toContainText(
-        "responsable de los datos de mis clientes",
+        CONTACT_NOTICE_MOCK.content,
       );
       await assertMobileBasics(page, "[data-testid='wizard-panel-3'] form");
       await page.getByTestId("customer-data-declaration").scrollIntoViewIfNeeded();
       await shot(page, `041-publicar-${w}`);
 
-      await page.getByRole("button", { name: "Publicar domicilio" }).click();
-      await expect(
-        page.getByRole("alert").filter({ hasText: "declaración sobre los datos del cliente" }),
-      ).toBeVisible();
+      await expect(page.getByRole("button", { name: "Publicar domicilio" })).toBeDisabled();
       expect(captured).toHaveLength(0);
       await shot(page, `041-publicar-sin-declaracion-${w}`);
 
       await declaration.check();
+      await page.locator("#rest-customer-name").fill("Otro destinatario");
+      await expect(declaration).not.toBeChecked();
+      await page.locator("#rest-customer-name").fill("Cliente Ficticio");
+      await declaration.check();
+      await page.getByText("Acepto esta versión de los términos para restaurantes.").click();
       await page.getByRole("button", { name: "Publicar domicilio" }).click();
       await expect.poll(() => captured.length).toBe(1);
       const body = captured[0]?.body as Record<string, unknown>;
       expect(body["customerDataDeclaration"]).toBe(true);
       expect(body["customerName"]).toBe("Cliente Ficticio");
+      expect(body["customerContactNotice"]).toEqual({
+        id: CONTACT_NOTICE_MOCK.id,
+        version: CONTACT_NOTICE_MOCK.version,
+        contentHash: CONTACT_NOTICE_MOCK.contentHash,
+      });
+      expect(body["restaurantTermsDocumentId"]).toBe(RESTAURANT_TERMS_MOCK.id);
+      expect(body["restaurantTermsAccepted"]).toBe(true);
       // ORDEN 059: tras publicar lleva a Pedidos; al volver a Nuevo domicilio la casilla sigue sin marcar.
       await expect(page).toHaveURL(/\/restaurante\/pedidos$/);
       await page

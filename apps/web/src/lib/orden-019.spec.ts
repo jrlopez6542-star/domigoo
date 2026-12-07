@@ -87,7 +87,7 @@ describe("ORDEN 019 - Web: restaurante no activo y etiquetas de estado sin códi
       '!sessionUser || busyAction === "draft" || hasNoBranches || restaurantNotActive',
     );
     expect(nuevoBlock).toMatch(
-      /!sessionUser\s*\|\|\s*!orderId\s*\|\|\s*busyAction === "publish"\s*\|\|\s*restaurantNotActive/u,
+      /!sessionUser\s*\|\|\s*!orderId\s*\|\|\s*busyAction === "publish"\s*\|\|[\s\S]*?\|\|\s*restaurantNotActive/u,
     );
   });
 });

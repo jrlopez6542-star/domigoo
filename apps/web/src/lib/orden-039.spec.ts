@@ -52,7 +52,7 @@ describe("ORDEN 039 — Ruta pública permanente /privacidad, metadatos en borra
     ]);
   });
 
-  it("mantiene /privacidad fuera del middleware, redirige /legal/privacidad permanentemente y actualiza todos los enlaces internos", () => {
+  it("mantiene /privacidad fuera del middleware, separa la política y el aviso vigentes sin servir borradores locales", () => {
     const middlewareSrc = fs.readFileSync(path.resolve(process.cwd(), "src/middleware.ts"), "utf8");
     expect(middlewareSrc).not.toContain("/privacidad");
 
@@ -66,7 +66,7 @@ describe("ORDEN 039 — Ruta pública permanente /privacidad, metadatos en borra
       path.resolve(process.cwd(), "src/app/legal/privacidad/page.tsx"),
       "utf8",
     );
-    expect(legacyRouteSrc).toContain('permanentRedirect("/privacidad")');
+    expect(legacyRouteSrc).toContain('slug="aviso"');
 
     const viewSrc = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/legal-document-view.tsx"),
@@ -76,7 +76,8 @@ describe("ORDEN 039 — Ruta pública permanente /privacidad, metadatos en borra
       'if (href.endsWith("politica-tratamiento-datos.md")) return "/privacidad"',
     );
     expect(viewSrc).toContain('data-testid="legal-pending-field"');
-    expect(viewSrc).toContain('data-testid="legal-draft-banner"');
+    expect(viewSrc).toContain('data-testid="legal-document-unavailable"');
+    expect(viewSrc).not.toContain("readLegalMarkdown(");
 
     const filesWithPrivacyLink = [
       "src/components/domigoo-shell.tsx",

@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { ClipboardList, Home, PlusCircle, ShieldCheck, Store } from "lucide-react";
-import { callProxy, PASSWORD_CHANGE_REQUIRED_EVENT } from "@/lib/api-client";
+import { callProxy, PASSWORD_CHANGE_REQUIRED_EVENT, ProxyError } from "@/lib/api-client";
 import type { CreateRestaurantPayload, QuotePayload } from "@/lib/contracts";
 import { DomigooMap } from "./domigoo-map";
 import { nudgeDeliveryPoint, readDeliveryCoordinates } from "@/lib/maps/delivery-point";
@@ -90,6 +90,8 @@ import {
   CUSTOMER_DATA_DECLARATION_LABEL,
   CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE,
   withCustomerDataDeclaration,
+  readPresentedLegalNotice,
+  type PresentedLegalNotice,
 } from "@/lib/customer-data-declaration";
 import {
   clearStoredActiveRole,
@@ -264,6 +266,12 @@ type RestaurantContextValue = {
   publishMode: "OPEN" | "DIRECT";
   setPublishMode: (v: "OPEN" | "DIRECT") => void;
   customerDataDeclared: boolean;
+  contactNotice: PresentedLegalNotice | null;
+  contactNoticeLoading: boolean;
+  reloadContactDocuments: () => Promise<void>;
+  restaurantTermsDocument: PresentedLegalNotice | null;
+  restaurantTermsAccepted: boolean;
+  setRestaurantTermsAccepted: (v: boolean) => void;
   setCustomerDataDeclared: (v: boolean) => void;
   courierId: string;
   setCourierId: (v: string) => void;
@@ -459,6 +467,48 @@ export function RestaurantPortalShell({
   const [publishMode, setPublishMode] = useState<"OPEN" | "DIRECT">("OPEN");
   // ORDEN 041 (L4-B): sin marcar por defecto y se desmarca tras cada publicación (es por pedido).
   const [customerDataDeclared, setCustomerDataDeclared] = useState(false);
+  const [contactNotice, setContactNotice] = useState<PresentedLegalNotice | null>(null);
+  const [contactNoticeLoading, setContactNoticeLoading] = useState(false);
+  const [restaurantTermsDocument, setRestaurantTermsDocument] =
+    useState<PresentedLegalNotice | null>(null);
+  const [restaurantTermsAccepted, setRestaurantTermsAccepted] = useState(false);
+  const contactFetchVersion = useRef(0);
+
+  const reloadContactDocuments = useCallback(async () => {
+    const requestVersion = ++contactFetchVersion.current;
+    setCustomerDataDeclared(false);
+    setRestaurantTermsAccepted(false);
+    setContactNotice(null);
+    setRestaurantTermsDocument(null);
+    setContactNoticeLoading(true);
+    const [notice, terms] = await Promise.allSettled([
+      callProxy<unknown>("legal-documents/current/ORDER_CONTACT_NOTICE", "GET"),
+      callProxy<unknown>("legal-documents/current/TERMS_RESTAURANT", "GET"),
+    ]);
+    if (requestVersion !== contactFetchVersion.current) return;
+    if (notice.status === "fulfilled")
+      setContactNotice(readPresentedLegalNotice(notice.value, "ORDER_CONTACT_NOTICE"));
+    if (terms.status === "fulfilled")
+      setRestaurantTermsDocument(readPresentedLegalNotice(terms.value, "TERMS_RESTAURANT"));
+    setContactNoticeLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (!sessionUser || !orderId || pathname !== "/restaurante/nuevo-domicilio") return;
+    void reloadContactDocuments();
+    return () => {
+      ++contactFetchVersion.current;
+    };
+  }, [sessionUser, orderId, pathname, reloadContactDocuments]);
+
+  // La declaración solo cubre el destinatario y los datos del pedido que se mostraron.
+  useEffect(() => {
+    setCustomerDataDeclared(false);
+  }, [branchId, customerName, customerPhone, dropoffAddress, confirmedDropoff]);
+
+  useEffect(() => {
+    setCustomerDataDeclared(false);
+  }, [orderId, branchId, customerName, customerPhone, dropoffAddress]);
 
   // Recorrido
   const [myOrders, setMyOrders] = useState<RestaurantOrderSummary[]>([]);
@@ -1133,7 +1183,7 @@ export function RestaurantPortalShell({
       setErrorMessage(restaurantInactiveMessage ?? RESTAURANT_INACTIVE_MESSAGE);
       return;
     }
-    if (!customerDataDeclared) {
+    if (!customerDataDeclared || !contactNotice || contactNoticeLoading) {
       setErrorMessage(CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE);
       return;
     }
@@ -1167,7 +1217,19 @@ export function RestaurantPortalShell({
               longitude: confirmedDropoff.lng,
               latitude: confirmedDropoff.lat,
             };
-      const payload = withCustomerDataDeclaration(basePayload, customerDataDeclared);
+      const payload = withCustomerDataDeclaration(
+        {
+          ...basePayload,
+          ...(restaurantTermsAccepted && restaurantTermsDocument
+            ? {
+                restaurantTermsAccepted: true,
+                restaurantTermsDocumentId: restaurantTermsDocument.id,
+              }
+            : {}),
+        },
+        customerDataDeclared,
+        contactNotice,
+      );
       if (payload === null) {
         throw new Error(CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE);
       }
@@ -1201,6 +1263,17 @@ export function RestaurantPortalShell({
         await loadMyOrders();
         router.push("/restaurante/pedidos");
       } catch (err) {
+        if (
+          err instanceof ProxyError &&
+          (err.code === "LEGAL_DOCUMENT_NOT_CURRENT" ||
+            err.code === "RESTAURANT_TERMS_ACCEPTANCE_REQUIRED")
+        ) {
+          await reloadContactDocuments();
+          throw new Error(
+            "Revisa los textos vigentes. Si el aviso cambió, solicita nuevamente la autorización al cliente.",
+            { cause: err },
+          );
+        }
         throw new Error(
           resolveRestaurantOrderActionError(err, "No se pudo publicar el pedido.", selectedBranch),
           { cause: err },
@@ -1528,6 +1601,12 @@ export function RestaurantPortalShell({
         setPublishMode,
         customerDataDeclared,
         setCustomerDataDeclared,
+        contactNotice,
+        contactNoticeLoading,
+        reloadContactDocuments,
+        restaurantTermsDocument,
+        restaurantTermsAccepted,
+        setRestaurantTermsAccepted,
         courierId,
         setCourierId,
         handlePublish,
@@ -2244,6 +2323,12 @@ export function RestaurantNuevoDomicilioScreen() {
     setPublishMode,
     customerDataDeclared,
     setCustomerDataDeclared,
+    contactNotice,
+    contactNoticeLoading,
+    reloadContactDocuments,
+    restaurantTermsDocument,
+    restaurantTermsAccepted,
+    setRestaurantTermsAccepted,
     courierId,
     setCourierId,
     handlePublish,
@@ -2888,11 +2973,61 @@ export function RestaurantNuevoDomicilioScreen() {
                 Revisar punto de entrega
               </button>
 
+              {restaurantTermsDocument ? (
+                <section className="dg-stack" aria-label="Términos del restaurante">
+                  <strong>
+                    Términos del restaurante · versión {restaurantTermsDocument.version}
+                  </strong>
+                  <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>
+                    {restaurantTermsDocument.content}
+                  </pre>
+                  <label className="dg-check-row dg-check-row--touch">
+                    <input
+                      type="checkbox"
+                      checked={restaurantTermsAccepted}
+                      onChange={(e) => {
+                        setRestaurantTermsAccepted(e.target.checked);
+                      }}
+                    />
+                    <span>Acepto esta versión de los términos para restaurantes.</span>
+                  </label>
+                </section>
+              ) : null}
+
               <div className="dg-check-group" data-testid="customer-data-declaration">
+                {contactNotice ? (
+                  <section className="dg-stack" aria-label="Autorización de contacto por pedido">
+                    <strong>Autorización de contacto · versión {contactNotice.version}</strong>
+                    <p>
+                      Antes de subir los datos de este pedido, comparte el texto con el cliente por
+                      WhatsApp y conserva su respuesta afirmativa con la referencia a este domicilio
+                      y esta versión. DOMIGOO no envía el mensaje ni registra una aceptación directa
+                      del cliente.
+                    </p>
+                    <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>
+                      {contactNotice.content}
+                    </pre>
+                  </section>
+                ) : (
+                  <p role="status">
+                    {contactNoticeLoading
+                      ? "Consultando el aviso vigente..."
+                      : "No se encontró un aviso vigente. No se puede publicar el domicilio."}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="dg-btn dg-btn--secondary"
+                  disabled={contactNoticeLoading}
+                  onClick={() => void reloadContactDocuments()}
+                >
+                  Volver a cargar los textos
+                </button>
                 <label className="dg-check-row dg-check-row--touch">
                   <input
                     type="checkbox"
                     name="customerDataDeclaration"
+                    disabled={!contactNotice || contactNoticeLoading}
                     data-testid="customer-data-declaration-checkbox"
                     checked={customerDataDeclared}
                     onChange={(e) => {
@@ -2922,6 +3057,9 @@ export function RestaurantNuevoDomicilioScreen() {
                     !sessionUser ||
                     !orderId ||
                     busyAction === "publish" ||
+                    !contactNotice ||
+                    contactNoticeLoading ||
+                    !customerDataDeclared ||
                     restaurantNotActive ||
                     confirmedDropoff === null ||
                     minimumFeeCop === null ||

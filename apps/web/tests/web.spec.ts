@@ -141,7 +141,7 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
     }
   });
 
-  test("muestra páginas legales en borrador y casillas no premarcadas en registro (M45)", async ({
+  test("no expone borradores y mantiene casillas no premarcadas en registro (M45)", async ({
     page,
   }) => {
     await page.goto("/restaurante");
@@ -158,7 +158,7 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
     await expect(consents.locator('input[name="marketingAccepted"]')).toHaveCount(0);
     await expect(consents).not.toContainText(/comunicaciones comerciales/i);
 
-    // Páginas públicas /privacidad y /legal/* con banner "Borrador en revisión legal"
+    // Las rutas públicas nunca deben mostrar el antiguo Markdown de trabajo.
     for (const route of [
       "/legal/terminos",
       "/privacidad",
@@ -168,12 +168,10 @@ test.describe("HOME-002 (Futuro Urbano), Legal (M45) y Tracking público (M30)",
       "/legal/restaurantes",
     ]) {
       await page.goto(route);
-      if (route === "/legal/privacidad") {
-        await expect(page).toHaveURL(/\/privacidad$/);
-      }
-      await expect(page.getByTestId("legal-draft-banner")).toContainText(
-        "Borrador en revisión legal",
-      );
+      await expect(page.getByTestId("legal-draft-banner")).toHaveCount(0);
+      await expect(
+        page.getByTestId("legal-document-meta").or(page.getByTestId("legal-document-unavailable")),
+      ).toBeVisible();
       await expect(page.locator("footer")).not.toContainText(/próximamente/i);
     }
   });

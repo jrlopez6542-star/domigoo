@@ -2,19 +2,24 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { LegalReacceptance } from "@/components/legal-reacceptance";
+import {
+  legalReadLink,
+  readPublishedLegalDocument,
+  requiredPublicRegistrationKinds,
+  termsKindForRole,
+  type PublishedLegalDocument,
+} from "@/lib/current-legal";
 import { callProxy } from "@/lib/api-client";
 import { buildLoginPayload } from "@/lib/contracts";
 import {
   buildRegisterPayload,
   buildRegistrationDocumentsForRole,
-  extractCurrentDocumentsFromError,
-  findCurrentDocumentByKind,
   INTERNATIONAL_TRANSMISSION_CONSENT_LABEL,
   REGISTRATION_DOCS_LOAD_ERROR,
   REGISTRATION_REQUIRED_CONSENTS_MESSAGE,
   resolveRegistrationError,
   sanitizeUserFacingMessage,
-  type CurrentLegalDocument,
 } from "@/lib/legal-consents";
 import {
   clearStoredActiveRole,
@@ -57,7 +62,7 @@ export function RoleAuthCard({
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [internationalTransmissionAccepted, setInternationalTransmissionAccepted] = useState(false);
   const [sensitiveDataAccepted, setSensitiveDataAccepted] = useState(false);
-  const [legalDocs, setLegalDocs] = useState<CurrentLegalDocument[]>([]);
+  const [legalDocs, setLegalDocs] = useState<PublishedLegalDocument[]>([]);
   const [loadingLegalDocs, setLoadingLegalDocs] = useState(false);
   const [legalDocsError, setLegalDocsError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -66,20 +71,21 @@ export function RoleAuthCard({
   const [statusMessage, setStatusMessage] = useState("");
 
   const loadCurrentLegalDocuments = useCallback(async () => {
+    setTermsAccepted(false);
+    setPrivacyAccepted(false);
+    setInternationalTransmissionAccepted(false);
+    setSensitiveDataAccepted(false);
     setLoadingLegalDocs(true);
     setLegalDocsError("");
     try {
-      const response = await callProxy<{ documents?: CurrentLegalDocument[] }>(
-        "legal-documents/current",
-        "GET",
+      const docs = await Promise.all(
+        requiredPublicRegistrationKinds(accountRole).map(async (kind) => {
+          const response = await callProxy<unknown>(`legal-documents/current/${kind}`, "GET");
+          const current = readPublishedLegalDocument(response, kind);
+          if (!current) throw new Error(REGISTRATION_DOCS_LOAD_ERROR);
+          return current;
+        }),
       );
-      const docs = Array.isArray(response.documents) ? response.documents : [];
-      const selection = buildRegistrationDocumentsForRole(accountRole, docs);
-      if (!selection.ok) {
-        setLegalDocs(docs);
-        setLegalDocsError(REGISTRATION_DOCS_LOAD_ERROR);
-        return false;
-      }
       setLegalDocs(docs);
       return true;
     } catch {
@@ -132,9 +138,9 @@ export function RoleAuthCard({
   }, [mode, sessionUser, loadCurrentLegalDocuments]);
 
   const docsSelection = buildRegistrationDocumentsForRole(accountRole, legalDocs);
-  const termsDoc = findCurrentDocumentByKind(legalDocs, "TERMS");
-  const privacyDoc = findCurrentDocumentByKind(legalDocs, "PRIVACY_NOTICE");
-  const sensitiveDoc = findCurrentDocumentByKind(legalDocs, "DOCUMENT_PROCESSING");
+  const termsDoc = legalDocs.find((doc) => doc.kind === termsKindForRole(accountRole));
+  const privacyDoc = legalDocs.find((doc) => doc.kind === "DATA_PROCESSING_AUTH");
+  const sensitiveDoc = legalDocs.find((doc) => doc.kind === "DOCUMENT_PROCESSING");
   const registerBlockedByLegalDocs =
     mode === "register" && (loadingLegalDocs || Boolean(legalDocsError) || !docsSelection.ok);
 
@@ -143,7 +149,7 @@ export function RoleAuthCard({
     setErrorMessage("");
     setStatusMessage("");
     if (mode === "register") {
-      if (!docsSelection.ok) {
+      if (registerBlockedByLegalDocs || !docsSelection.ok) {
         setLegalDocsError(REGISTRATION_DOCS_LOAD_ERROR);
         return;
       }
@@ -193,16 +199,7 @@ export function RoleAuthCard({
           setSensitiveDataAccepted(false);
         }
         if (resolved.shouldRefetchCurrent) {
-          const refreshed = await loadCurrentLegalDocuments();
-          if (!refreshed) {
-            const fallbackDocs = extractCurrentDocumentsFromError(err);
-            if (fallbackDocs.length > 0) {
-              setLegalDocs(fallbackDocs);
-              if (buildRegistrationDocumentsForRole(accountRole, fallbackDocs).ok) {
-                setLegalDocsError("");
-              }
-            }
-          }
+          await loadCurrentLegalDocuments();
         }
         setErrorMessage(resolved.message);
       } else {
@@ -277,16 +274,19 @@ export function RoleAuthCard({
       {checkingSession ? (
         <p className="dg-muted">Verificando sesión activa...</p>
       ) : sessionUser ? (
-        <div className="dg-btn-row">
-          <button
-            type="button"
-            className="dg-btn dg-btn--secondary"
-            onClick={() => void handleLogout()}
-            disabled={loading}
-          >
-            {loading ? "Cerrando sesión..." : "Cerrar sesión"}
-          </button>
-        </div>
+        <>
+          <LegalReacceptance key={`${sessionUser.id}-${accountRole}`} role={accountRole} />
+          <div className="dg-btn-row">
+            <button
+              type="button"
+              className="dg-btn dg-btn--secondary"
+              onClick={() => void handleLogout()}
+              disabled={loading}
+            >
+              {loading ? "Cerrando sesión..." : "Cerrar sesión"}
+            </button>
+          </div>
+        </>
       ) : (
         <>
           <div className="dg-tabs" role="tablist" aria-label="Modo de acceso">
@@ -374,13 +374,25 @@ export function RoleAuthCard({
                     type="checkbox"
                     name="termsAccepted"
                     checked={termsAccepted}
+                    disabled={registerBlockedByLegalDocs || loading}
                     onChange={(e) => {
                       setTermsAccepted(e.target.checked);
                     }}
                   />
                   <span>
                     Acepto los{" "}
-                    <Link href="/legal/terminos" className="dg-inline-link">
+                    <Link
+                      href={
+                        termsDoc
+                          ? legalReadLink(termsDoc)
+                          : accountRole === "COURIER"
+                            ? "/legal/domiciliarios"
+                            : accountRole === "RESTAURANT"
+                              ? "/legal/restaurantes"
+                              : "/legal/terminos"
+                      }
+                      className="dg-inline-link"
+                    >
                       Términos y Condiciones
                     </Link>{" "}
                     de DOMIGOO. (Obligatorio)
@@ -400,13 +412,17 @@ export function RoleAuthCard({
                     type="checkbox"
                     name="privacyAccepted"
                     checked={privacyAccepted}
+                    disabled={registerBlockedByLegalDocs || loading}
                     onChange={(e) => {
                       setPrivacyAccepted(e.target.checked);
                     }}
                   />
                   <span>
                     Autorizo el{" "}
-                    <Link href="/legal/autorizacion" className="dg-inline-link">
+                    <Link
+                      href={privacyDoc ? legalReadLink(privacyDoc) : "/legal/autorizacion"}
+                      className="dg-inline-link"
+                    >
                       Tratamiento de Datos Personales
                     </Link>{" "}
                     conforme a la{" "}
@@ -431,13 +447,17 @@ export function RoleAuthCard({
                     name="internationalTransmissionAccepted"
                     data-testid="consent-international-transmission"
                     checked={internationalTransmissionAccepted}
+                    disabled={registerBlockedByLegalDocs || loading}
                     onChange={(e) => {
                       setInternationalTransmissionAccepted(e.target.checked);
                     }}
                   />
                   <span>
                     {INTERNATIONAL_TRANSMISSION_CONSENT_LABEL} Detalle en la{" "}
-                    <Link href="/legal/autorizacion" className="dg-inline-link">
+                    <Link
+                      href={privacyDoc ? legalReadLink(privacyDoc) : "/legal/autorizacion"}
+                      className="dg-inline-link"
+                    >
                       Autorización de Tratamiento
                     </Link>
                     . (Obligatorio)
@@ -450,6 +470,7 @@ export function RoleAuthCard({
                       type="checkbox"
                       name="sensitiveDataAccepted"
                       checked={sensitiveDataAccepted}
+                      disabled={registerBlockedByLegalDocs || loading}
                       onChange={(e) => {
                         setSensitiveDataAccepted(e.target.checked);
                       }}
@@ -457,8 +478,11 @@ export function RoleAuthCard({
                     <span>
                       Autorizo el tratamiento de mis documentos de verificación para la verificación
                       de domiciliarios según los{" "}
-                      <Link href="/legal/domiciliarios" className="dg-inline-link">
-                        Términos de Domiciliarios
+                      <Link
+                        href={sensitiveDoc ? legalReadLink(sensitiveDoc) : "/legal/verificacion"}
+                        className="dg-inline-link"
+                      >
+                        Tratamiento de documentos de verificación
                       </Link>
                       . (Obligatorio)
                       {sensitiveDoc ? (

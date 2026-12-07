@@ -1,29 +1,58 @@
-/**
- * ORDEN 041 (L4-B): declaración por pedido del restaurante sobre los datos del cliente.
- *
- * DOMIGOO no cobra ni recibe dinero: el cliente pide por WhatsApp al restaurante, y solo el
- * restaurante crea el domicilio. El restaurante es responsable de los datos de su cliente (nombre,
- * teléfono y dirección) y declara, en cada publicación, que los obtuvo lícitamente y que le avisó
- * por WhatsApp que los compartirá con DOMIGOO y con el domiciliario para la entrega. La API exige
- * `customerDataDeclaration: true` (422 `CUSTOMER_DATA_DECLARATION_REQUIRED` si falta) y guarda la
- * constancia (quién, cuándo, sucursal, versión del aviso, canal WHATSAPP).
- */
 export const CUSTOMER_DATA_DECLARATION_FIELD = "customerDataDeclaration";
 export const CUSTOMER_DATA_DECLARATION_REQUIRED_CODE = "CUSTOMER_DATA_DECLARATION_REQUIRED";
 
 export const CUSTOMER_DATA_DECLARATION_LABEL =
-  "Declaro que obtuve los datos de este cliente de forma lícita y que le informé por WhatsApp que los compartiremos con DOMIGOO y con el domiciliario solo para hacer esta entrega. Como restaurante, soy responsable de los datos de mis clientes. (Obligatorio)";
+  "Declaro que compartí este aviso vigente con el cliente por WhatsApp y obtuve su autorización afirmativa específica para compartir sus datos y coordinar este domicilio. Conservo la evidencia previa, que mi declaración aquí no reemplaza.";
 
 export const CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE =
-  "Para publicar el domicilio marca la declaración sobre los datos del cliente.";
+  "Antes de publicar, revisa el aviso vigente, obtén la autorización del cliente y marca la declaración.";
 
-/** Solo un `true` literal cuenta como declaración; nunca se envía marcada por defecto. */
+export type PresentedLegalNotice = {
+  id: string;
+  kind: string;
+  version: string;
+  content: string;
+  contentHash: string;
+};
+
+export function readPresentedLegalNotice(
+  value: unknown,
+  kind: string,
+): PresentedLegalNotice | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const { id, version, content, contentHash } = record;
+  if (
+    record["kind"] !== kind ||
+    typeof id !== "string" ||
+    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ||
+    typeof version !== "string" ||
+    version.length === 0 ||
+    version.length > 100 ||
+    typeof content !== "string" ||
+    content.trim().length === 0 ||
+    typeof contentHash !== "string" ||
+    !/^[0-9a-f]{64}$/.test(contentHash)
+  )
+    return null;
+  return { id, kind, version, content, contentHash };
+}
+
 export function withCustomerDataDeclaration<T extends Record<string, unknown>>(
   payload: T,
   declared: boolean,
-): (T & { customerDataDeclaration: true }) | null {
-  if (!declared) {
-    return null;
-  }
-  return { ...payload, customerDataDeclaration: true };
+  notice: PresentedLegalNotice | null,
+):
+  | (T & {
+      customerDataDeclaration: true;
+      customerContactNotice: Pick<PresentedLegalNotice, "id" | "version" | "contentHash">;
+    })
+  | null {
+  if (!declared || notice?.kind !== "ORDER_CONTACT_NOTICE") return null;
+  const { id, version, contentHash } = notice;
+  return {
+    ...payload,
+    customerDataDeclaration: true,
+    customerContactNotice: { id, version, contentHash },
+  };
 }

@@ -1,3 +1,4 @@
+import { termsKindForRole } from "./current-legal";
 import { ProxyError } from "./api-client";
 import type { LoginPayload } from "./contracts";
 import type { AccountRole } from "./role-session";
@@ -9,12 +10,21 @@ export type CurrentLegalDocument = {
   contentHash?: string;
 };
 
-export type RegistrationDocumentKind = "TERMS" | "PRIVACY_NOTICE" | "DOCUMENT_PROCESSING";
+export type RegistrationDocumentKind =
+  | "TERMS"
+  | "TERMS_RESTAURANT"
+  | "TERMS_COURIER"
+  | "PRIVACY_NOTICE"
+  | "DATA_PROCESSING_AUTH"
+  | "DOCUMENT_PROCESSING";
 
 export type RegistrationDocumentsMap = Partial<Record<RegistrationDocumentKind, string>>;
 
 export const LEGAL_DOCUMENT_LABELS: Readonly<Record<string, string>> = {
   TERMS: "Términos y Condiciones",
+  TERMS_RESTAURANT: "Términos para Restaurantes",
+  TERMS_COURIER: "Términos para Domiciliarios",
+  DATA_PROCESSING_AUTH: "Autorización de Tratamiento de Datos Personales",
   PRIVACY_NOTICE: "Autorización de Tratamiento de Datos Personales",
   DOCUMENT_PROCESSING: "Tratamiento de documentos de verificación",
   GEOLOCATION_CONSENT: "Consentimiento de geolocalización",
@@ -72,7 +82,13 @@ export function buildRegistrationDocumentsForRole(
 ):
   | { ok: true; documents: RegistrationDocumentsMap }
   | { ok: false; missingKinds: RegistrationDocumentKind[] } {
-  const required = requiredRegistrationKindsForRole(role);
+  const termsKind = termsKindForRole(role);
+  const selectedTerms = findCurrentDocumentByKind(documents, termsKind) ? termsKind : "TERMS";
+  const privacyKind = findCurrentDocumentByKind(documents, "DATA_PROCESSING_AUTH")
+    ? "DATA_PROCESSING_AUTH"
+    : "PRIVACY_NOTICE";
+  const required: RegistrationDocumentKind[] = [selectedTerms, privacyKind];
+  if (role === "COURIER") required.push("DOCUMENT_PROCESSING");
   const result: RegistrationDocumentsMap = {};
   const missingKinds: RegistrationDocumentKind[] = [];
 
@@ -93,13 +109,13 @@ export function buildRegistrationDocumentsForRole(
 
 /**
  * ORDEN 044 (L4-B) y ORDEN 052 (t289): finalidades separadas en el registro. Cada casilla es
- * independiente y ninguna viene marcada. La transmisión internacional (alojamiento en Estados
- * Unidos) tiene su propia casilla obligatoria, separada de la autorización general de tratamiento.
+ * independiente y ninguna viene marcada. La transmisión internacional tiene su propia casilla,
+ * separada de la autorización general. No se supone un país ni un contrato.
  * La casilla de comunicaciones comerciales se retiró del registro web hasta que exista un canal
  * habilitado; el payload siempre envía `marketingAccepted: false` sin adjuntar MARKETING_CONSENT.
  */
 export const INTERNATIONAL_TRANSMISSION_CONSENT_LABEL =
-  "Autorizo por separado la transmisión internacional de mis datos personales: DOMIGOO los aloja en servidores de proveedores ubicados en Estados Unidos.";
+  "Autorizo por separado la transmisión internacional de mis datos personales, con el alcance informado en el documento vigente.";
 export const REGISTRATION_REQUIRED_CONSENTS_MESSAGE =
   "Debes aceptar los Términos y Condiciones, la Autorización de Tratamiento de Datos Personales y la transmisión internacional de tus datos.";
 
@@ -108,7 +124,7 @@ export function buildRegisterPayload(input: {
   role: AccountRole;
   termsAccepted: boolean;
   privacyAccepted: boolean;
-  /** ORDEN 044 (L4-B): casilla separada y obligatoria de transmisión internacional (EE. UU.). */
+  /** ORDEN 044 (L4-B): casilla separada de transmisión internacional. */
   internationalTransmissionAccepted: boolean;
   sensitiveDataAccepted: boolean;
   documents: RegistrationDocumentsMap;
@@ -123,10 +139,14 @@ export function buildRegisterPayload(input: {
     documents: RegistrationDocumentsMap;
   };
 } {
+  const roleTerms = termsKindForRole(input.role);
+  const termsKey = input.documents[roleTerms] !== undefined ? roleTerms : "TERMS";
+  const accountKey =
+    input.documents.DATA_PROCESSING_AUTH !== undefined ? "DATA_PROCESSING_AUTH" : "PRIVACY_NOTICE";
   const scopedDocuments: RegistrationDocumentsMap = {
-    ...(input.documents.TERMS !== undefined ? { TERMS: input.documents.TERMS } : {}),
-    ...(input.documents.PRIVACY_NOTICE !== undefined
-      ? { PRIVACY_NOTICE: input.documents.PRIVACY_NOTICE }
+    ...(input.documents[termsKey] !== undefined ? { [termsKey]: input.documents[termsKey] } : {}),
+    ...(input.documents[accountKey] !== undefined
+      ? { [accountKey]: input.documents[accountKey] }
       : {}),
     ...(input.role === "COURIER" && input.documents.DOCUMENT_PROCESSING !== undefined
       ? { DOCUMENT_PROCESSING: input.documents.DOCUMENT_PROCESSING }
@@ -151,6 +171,7 @@ export function isOutdatedLegalError(err: unknown): boolean {
   if (!(err instanceof ProxyError) || err.status !== 422) {
     return false;
   }
+  if (err.code === "LEGAL_DOCUMENT_NOT_CURRENT") return true;
   if (typeof err.body === "object" && err.body !== null) {
     const body = err.body as Record<string, unknown>;
     if (

@@ -209,7 +209,7 @@ describe("ORDEN 025 - D19 parte 3 Web: versiones vigentes por rol, 422/404 amabl
       path.resolve(process.cwd(), "src/components/role-auth-card.tsx"),
       "utf8",
     );
-    expect(authCard).toContain('"legal-documents/current"');
+    expect(authCard).toContain("`legal-documents/current/${kind}`");
     expect(authCard).toContain("Versión vigente:");
     expect(authCard).toContain('data-testid="legal-version-terms"');
     expect(authCard).toContain('data-testid="legal-version-privacy"');

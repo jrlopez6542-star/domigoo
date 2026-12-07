@@ -1,3 +1,4 @@
+import { syntheticLegalDocByRequest } from "./fixtures/current-legal";
 import { expect, test, type Page } from "@playwright/test";
 
 async function assertNoHorizontalOverflow(page: Page) {
@@ -273,28 +274,7 @@ test.describe("M49-MOVIL: Auditoría móvil (iPhone 13 390x844 y Android 360x780
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({
-            documents: [
-              {
-                id: "11111111-1111-4111-8111-111111111111",
-                kind: "TERMS",
-                version: "2026-02",
-                contentHash: "a".repeat(64),
-              },
-              {
-                id: "22222222-2222-4222-8222-222222222222",
-                kind: "PRIVACY_NOTICE",
-                version: "2026-02",
-                contentHash: "b".repeat(64),
-              },
-              {
-                id: "33333333-3333-4333-8333-333333333333",
-                kind: "DOCUMENT_PROCESSING",
-                version: "0.1-borrador",
-                contentHash: "c".repeat(64),
-              },
-            ],
-          }),
+          body: JSON.stringify(syntheticLegalDocByRequest(url)),
         });
         return;
       }
@@ -307,7 +287,7 @@ test.describe("M49-MOVIL: Auditoría móvil (iPhone 13 390x844 y Android 360x780
       "Versión vigente: 2026-02",
     );
     await expect(page.getByTestId("legal-version-sensitive")).toContainText(
-      "Versión vigente: 0.1-borrador",
+      "Versión vigente: 2026-02",
     );
     await assertNoHorizontalOverflow(page);
 

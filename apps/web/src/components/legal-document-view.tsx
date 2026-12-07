@@ -1,12 +1,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { DomigooShell } from "@/components/domigoo-shell";
+import { fetchPublishedLegalDocument } from "@/lib/current-legal-server";
 import { getWebServerConfig } from "@/lib/env";
 import {
-  extractLegalDocumentMetadata,
   LEGAL_DOC_MAP,
   parseMarkdownBlocks,
-  readLegalMarkdown,
   tokenizeLegalInline,
   type LegalDocSlug,
 } from "@/lib/legal";
@@ -18,6 +17,18 @@ function mapLegalHref(href: string): string {
   if (href.endsWith("terminos-domiciliarios.md")) return "/legal/domiciliarios";
   if (href.endsWith("terminos-restaurantes.md")) return "/legal/restaurantes";
   if (href.endsWith("autorizacion-tratamiento-datos.md")) return "/legal/autorizacion";
+  const docRoutes: Record<string, string> = {
+    "LEG-001.md": "/privacidad",
+    "LEG-002.md": "/legal/privacidad",
+    "LEG-003.md": "/legal/autorizacion",
+    "LEG-004.md": "/legal/terminos",
+    "LEG-005.md": "/legal/restaurantes",
+    "LEG-006.md": "/legal/domiciliarios",
+    "LEG-007.md": "/legal/geolocalizacion",
+    "LEG-008.md": "/legal/contacto",
+  };
+  if (Object.hasOwn(docRoutes, href)) return docRoutes[href] ?? "";
+  if (/^LEG-00?9\.md$|^LEG-010\.md$/i.test(href) || href.endsWith(".md")) return "";
   return href;
 }
 
@@ -49,7 +60,11 @@ function renderInline(text: string): ReactNode[] {
         </mark>
       );
     }
-    const safeHref = sanitizeMarkdownHref(mapLegalHref(token.href));
+    const mappedHref = mapLegalHref(token.href);
+    const containsUnsafeCharacter = Array.from(mappedHref).some(
+      (char) => char === "\\" || char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+    );
+    const safeHref = containsUnsafeCharacter ? null : sanitizeMarkdownHref(mappedHref);
     if (safeHref === null) {
       return token.label;
     }
@@ -74,11 +89,17 @@ function renderInline(text: string): ReactNode[] {
   });
 }
 
-export function LegalDocumentView({ slug }: { slug: LegalDocSlug }) {
+export async function LegalDocumentView({
+  slug,
+  expectedId,
+}: {
+  slug: LegalDocSlug;
+  expectedId?: string | undefined;
+}) {
   const { appName, adminAppUrl } = getWebServerConfig();
-  const markdown = readLegalMarkdown(slug);
-  const blocks = parseMarkdownBlocks(markdown);
-  const metadata = extractLegalDocumentMetadata(markdown);
+  const doc = await fetchPublishedLegalDocument(LEGAL_DOC_MAP[slug].kind);
+  const current = doc && (expectedId === undefined || doc.id === expectedId) ? doc : null;
+  const blocks = current ? parseMarkdownBlocks(current.content) : [];
 
   return (
     <DomigooShell appName={appName} adminAppUrl={adminAppUrl} activeRoute="legal">
@@ -89,46 +110,38 @@ export function LegalDocumentView({ slug }: { slug: LegalDocSlug }) {
           </Link>
         </div>
 
-        <div role="status" data-testid="legal-draft-banner" className="dg-legal-draft-banner">
-          Borrador en revisión legal — Estos textos son un borrador de trabajo pendiente de revisión
-          por abogado colombiano antes de su publicación definitiva.
-        </div>
-
-        <section
-          aria-label="Estado y versión del documento"
-          data-testid="legal-document-meta"
-          className="dg-legal-meta"
-        >
-          <div className="dg-legal-meta-item">
-            <span className="dg-legal-meta-label">Documento</span>
-            <strong data-testid="legal-document-version">{metadata.versionLabel}</strong>
-          </div>
-          {metadata.draftDate ? (
+        {current ? (
+          <section
+            aria-label="Estado y versión del documento"
+            data-testid="legal-document-meta"
+            className="dg-legal-meta"
+          >
             <div className="dg-legal-meta-item">
-              <span className="dg-legal-meta-label">Fecha del borrador</span>
-              <span>{metadata.draftDate}</span>
+              <span className="dg-legal-meta-label">Documento vigente</span>
+              <strong data-testid="legal-document-version">Versión {current.version}</strong>
             </div>
-          ) : null}
-          <div className="dg-legal-meta-item">
-            <span className="dg-legal-meta-label">Vigencia</span>
-            <span data-testid="legal-document-effective">
-              {metadata.effectiveDateIsPending ? (
-                <>
-                  Pendiente{" "}
-                  <mark
-                    data-testid="legal-pending-field"
-                    className="dg-legal-pending"
-                    title="Fecha de vigencia pendiente de aprobación y publicación definitiva"
-                  >
-                    {metadata.effectiveDateRaw ?? "[FECHA DE ENTRADA EN VIGENCIA]"}
-                  </mark>
-                </>
-              ) : (
-                metadata.effectiveDateRaw
-              )}
-            </span>
+            <div className="dg-legal-meta-item">
+              <span className="dg-legal-meta-label">Vigente desde</span>
+              <time dateTime={current.effectiveFrom} data-testid="legal-document-effective">
+                {new Intl.DateTimeFormat("es-CO", {
+                  dateStyle: "long",
+                  timeZone: "America/Bogota",
+                }).format(new Date(current.effectiveFrom))}
+              </time>
+            </div>
+          </section>
+        ) : (
+          <div
+            className="dg-alert dg-alert--error"
+            role="status"
+            data-testid="legal-document-unavailable"
+          >
+            <h1>{LEGAL_DOC_MAP[slug].title}</h1>
+            {doc && expectedId
+              ? "La versión que ibas a revisar ya no está vigente. Vuelve al formulario y actualiza los documentos."
+              : "En este momento no se puede consultar una versión vigente de este documento."}
           </div>
-        </section>
+        )}
 
         <nav aria-label="Documentos legales" className="dg-legal-nav">
           {(Object.keys(LEGAL_DOC_MAP) as LegalDocSlug[]).map((itemSlug) => {

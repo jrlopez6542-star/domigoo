@@ -24,14 +24,14 @@ describe("Misión 026 — Estabilidad de portales Web, D19 y endurecimiento Next
     expect(source).toContain('disabled={busyAction === "geo-consent" || loadingGeoDoc}');
   });
 
-  it("3) role-auth-card.tsx solo limpia legalDocsError en fallback 422 si fallbackDocs cumple los documentos del rol", () => {
+  it("3) role-auth-card.tsx recarga solo documentos exactos sin usar los metadatos de un error de registro", () => {
     const source = fs.readFileSync(
       path.join(process.cwd(), "src", "components", "role-auth-card.tsx"),
       "utf8",
     );
-    expect(source).toContain(
-      "if (buildRegistrationDocumentsForRole(accountRole, fallbackDocs).ok)",
-    );
+    expect(source).toContain("legal-documents/current/${kind}");
+    expect(source).toContain("await loadCurrentLegalDocuments()");
+    expect(source).not.toContain("extractCurrentDocumentsFromError");
   });
 
   it("4) next.config.mjs desactiva optimización de imágenes no utilizada (defensa en profundidad contra CVEs de sharp)", () => {

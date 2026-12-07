@@ -1,3 +1,4 @@
+import { CONTACT_NOTICE_MOCK, RESTAURANT_TERMS_MOCK } from "./contact-fixture";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import http from "node:http";
@@ -90,6 +91,10 @@ async function setupRestaurantCancelMocks(
     const pathname = reqUrl.pathname;
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (reqUrl.pathname.endsWith("/legal-documents/current/ORDER_CONTACT_NOTICE"))
+      return json(CONTACT_NOTICE_MOCK);
+    if (reqUrl.pathname.endsWith("/legal-documents/current/TERMS_RESTAURANT"))
+      return json(RESTAURANT_TERMS_MOCK);
 
     if (pathname.endsWith("/auth/me") && method === "GET") {
       return json({
@@ -297,6 +302,10 @@ test.describe("ORDEN 076b — Portal cliente (/cliente/seguir): aviso de pedido 
         const pathname = reqUrl.pathname;
         const json = (body: unknown, status = 200) =>
           route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+        if (reqUrl.pathname.endsWith("/legal-documents/current/ORDER_CONTACT_NOTICE"))
+          return json(CONTACT_NOTICE_MOCK);
+        if (reqUrl.pathname.endsWith("/legal-documents/current/TERMS_RESTAURANT"))
+          return json(RESTAURANT_TERMS_MOCK);
 
         if (pathname.endsWith("/auth/me") && method === "GET") {
           return json({

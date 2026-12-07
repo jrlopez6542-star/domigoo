@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isPublicLegalKind } from "../../../../lib/current-legal";
 import { getWebServerConfig } from "../../../../lib/env";
 
 const ALLOWED_EXACT_ROUTES = new Set([
@@ -8,7 +9,6 @@ const ALLOWED_EXACT_ROUTES = new Set([
   "auth/logout",
   "auth/change-password",
   "branches/mine",
-  "legal-documents/current",
   "restaurants",
   "tariffs/quote",
 ]);
@@ -53,6 +53,11 @@ function isAllowedWebProxyPath(segments: string[], method: string): boolean {
     return false;
   }
   const joined = segments.join("/");
+  if (joined === "legal-documents/current") return method === "GET";
+  if (joined === "legal-documents/acceptance") return method === "GET" || method === "POST";
+  if (segments.length === 3 && segments[0] === "legal-documents" && segments[1] === "current") {
+    return method === "GET" && isPublicLegalKind(segments[2] ?? "");
+  }
   if (joined === "public/restaurants") {
     return method === "GET";
   }

@@ -2,7 +2,14 @@ export const ADMIN_ROLES = ["SUPERADMIN", "OPERATIONS", "SECURITY", "REVIEWER"] 
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 
 export type AdminSectionId =
-  "stats" | "restaurants" | "verification" | "subscriptions" | "privacy" | "accounts";
+  | "stats"
+  | "restaurants"
+  | "verification"
+  | "subscriptions"
+  | "privacy"
+  | "accounts"
+  | "legal"
+  | "system";
 
 export type AdminSectionMeta = {
   id: AdminSectionId;
@@ -42,6 +49,18 @@ export const ADMIN_SECTION_META: Record<AdminSectionId, AdminSectionMeta> = {
     navLabel: "Privacidad",
     title: "Privacidad y solicitudes de habeas data",
   },
+  system: {
+    id: "system",
+    anchor: "admin-sistema",
+    navLabel: "Estado del sistema",
+    title: "Estado del sistema",
+  },
+  legal: {
+    id: "legal",
+    anchor: "admin-legal",
+    navLabel: "Documentos legales",
+    title: "Documentos legales",
+  },
   accounts: {
     id: "accounts",
     anchor: "admin-cuentas",
@@ -51,8 +70,17 @@ export const ADMIN_SECTION_META: Record<AdminSectionId, AdminSectionMeta> = {
 };
 
 const ROLE_SECTIONS: Record<AdminRole, readonly AdminSectionId[]> = {
-  SUPERADMIN: ["stats", "restaurants", "verification", "subscriptions", "privacy", "accounts"],
-  OPERATIONS: ["stats", "restaurants", "subscriptions"],
+  SUPERADMIN: [
+    "stats",
+    "restaurants",
+    "verification",
+    "subscriptions",
+    "privacy",
+    "accounts",
+    "legal",
+    "system",
+  ],
+  OPERATIONS: ["stats", "restaurants", "subscriptions", "system"],
   SECURITY: ["privacy"],
   REVIEWER: ["verification", "subscriptions"],
 };

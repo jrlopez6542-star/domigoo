@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import { LiveCourierMap } from "@/components/live-courier-map";
 import { readLiveTracking } from "@/lib/maps/live-tracking";
 import { TrackingRefreshButton } from "@/components/tracking-refresh-button";
+import { fetchPublishedLegalDocument } from "@/lib/current-legal-server";
 import { getWebServerConfig } from "@/lib/env";
 import { orderStatusLabel } from "@/lib/order-status";
 import {
   hasContactChannel,
-  isPrivacyNoticePublished,
   PRIVACY_NOTICE_ROUTE,
   readProviderIdentity,
   SIC_URL,
@@ -64,26 +64,9 @@ async function fetchTracking(token: string): Promise<TrackingPayload | null> {
   }
 }
 
-// ORDEN 045/041: el enlace a la política solo se muestra si hay un PRIVACY_NOTICE vigente.
-// Ante cualquier error se omite (nunca se enlaza un borrador).
-async function fetchPrivacyNoticePublished(): Promise<boolean> {
-  const { upstream } = getWebServerConfig();
-  if (!upstream.ok) {
-    return false;
-  }
-  try {
-    const res = await fetch(`${upstream.apiBaseUrl}/v1/legal-documents/current`, {
-      cache: "no-store",
-      headers: { accept: "application/json", ...upstream.headers },
-    });
-    if (!res.ok) {
-      return false;
-    }
-    const data = (await res.json()) as { documents?: unknown };
-    return isPrivacyNoticePublished(data.documents);
-  } catch {
-    return false;
-  }
+// Política pública independiente: un aviso vigente no demuestra que exista política publicada.
+async function fetchPrivacyPolicyPublished(): Promise<boolean> {
+  return (await fetchPublishedLegalDocument("PRIVACY_POLICY")) !== null;
 }
 
 const linkTargetStyle = {
@@ -193,7 +176,7 @@ export default async function TrackingPage({ params }: { params: Promise<{ token
   const { token } = await params;
   const { appName } = getWebServerConfig();
   const tracking = await fetchTracking(token);
-  const privacyPublished = tracking ? await fetchPrivacyNoticePublished() : false;
+  const privacyPublished = tracking ? await fetchPrivacyPolicyPublished() : false;
 
   if (!tracking) {
     return (

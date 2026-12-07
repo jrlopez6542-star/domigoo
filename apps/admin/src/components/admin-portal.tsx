@@ -8,6 +8,7 @@ import {
   KeyRound,
   Lock,
   LogIn,
+  Scale,
   ShieldCheck,
   Store,
 } from "lucide-react";
@@ -64,6 +65,8 @@ import {
   verificationOutcomeLabel,
 } from "@/lib/contracts";
 import { orderStatusLabel } from "@/lib/order-status";
+import { AdminLegalCatalog } from "./admin-legal-catalog";
+import { AdminSystemStatus } from "./admin-system-status";
 
 const ADMIN_PASSWORD_CHANGE_REQUIRED_EVENT = "domigoo:admin-password-change-required";
 
@@ -152,6 +155,10 @@ function sectionIcon(section: AdminSectionId) {
       return <CreditCard size={18} aria-hidden="true" />;
     case "privacy":
       return <Lock size={18} aria-hidden="true" />;
+    case "system":
+      return <BarChart3 size={18} aria-hidden="true" />;
+    case "legal":
+      return <Scale size={18} aria-hidden="true" />;
     case "accounts":
       return <KeyRound size={18} aria-hidden="true" />;
   }
@@ -1078,6 +1085,14 @@ export function AdminPortal({
   function renderSection(section: AdminSectionId) {
     if (!canAccessSection(adminRole, section)) {
       return null;
+    }
+
+    if (section === "system") {
+      return <AdminSystemStatus key="system" />;
+    }
+
+    if (section === "legal") {
+      return <AdminLegalCatalog key="legal" />;
     }
 
     if (section === "stats") {

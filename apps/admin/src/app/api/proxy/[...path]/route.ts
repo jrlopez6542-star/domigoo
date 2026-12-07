@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { parseSystemStatus } from "../../../../lib/admin-system-status";
 import { getAdminServerConfig } from "../../../../lib/env";
 
 const ALLOWED_EXACT_ROUTES = new Set([
@@ -118,6 +119,9 @@ function isAllowedAdminProxyPath(segments: string[], method: string): boolean {
     return false;
   }
   const joined = segments.join("/");
+  if (joined === "admin/system-status") {
+    return method === "GET";
+  }
   if (ALLOWED_EXACT_ROUTES.has(joined)) {
     return true;
   }
@@ -201,6 +205,28 @@ async function forward(
   }
 
   const responseText = await upstream.text();
+  if (path.join("/") === "admin/system-status") {
+    const headers = { "cache-control": "no-store" };
+    if (!upstream.ok) {
+      const status = upstream.status === 401 || upstream.status === 403 ? upstream.status : 502;
+      return NextResponse.json(
+        { message: "Estado del sistema no confirmado" },
+        { status, headers },
+      );
+    }
+    let projected = null;
+    try {
+      projected = parseSystemStatus(JSON.parse(responseText));
+    } catch {
+      // No reenviar el texto original ni detalles de errores al navegador.
+    }
+    return projected
+      ? NextResponse.json(projected, { headers })
+      : NextResponse.json(
+          { message: "Estado del sistema no confirmado" },
+          { status: 502, headers },
+        );
+  }
   const projection = adminOrderProjectionFor(request.method, path.join("/"));
   if (projection !== null) {
     const projected = projectAdminOrderBody(projection, upstream.status, responseText);

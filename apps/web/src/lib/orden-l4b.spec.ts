@@ -7,6 +7,7 @@ import {
   CUSTOMER_DATA_DECLARATION_LABEL,
   CUSTOMER_DATA_DECLARATION_REQUIRED_CODE,
   withCustomerDataDeclaration,
+  readPresentedLegalNotice,
 } from "./customer-data-declaration.js";
 import {
   buildRegisterPayload,
@@ -58,7 +59,8 @@ describe("L4-B — ORDEN 044 (finalidades separadas), 041 (declaración por pedi
     });
     expect(notGiven.consents.internationalTransmissionAccepted).toBe(false);
     expect(notGiven.consents.marketingAccepted).toBe(false);
-    expect(INTERNATIONAL_TRANSMISSION_CONSENT_LABEL).toContain("Estados Unidos");
+    expect(INTERNATIONAL_TRANSMISSION_CONSENT_LABEL).toContain("documento vigente");
+    expect(INTERNATIONAL_TRANSMISSION_CONSENT_LABEL).not.toContain("Estados Unidos");
     expect(REGISTRATION_REQUIRED_CONSENTS_MESSAGE).toContain("transmisión internacional");
   });
 
@@ -81,14 +83,32 @@ describe("L4-B — ORDEN 044 (finalidades separadas), 041 (declaración por pedi
 
   it("041: solo un true literal agrega la declaración; el portal la pide sin marcar y la desmarca tras publicar", () => {
     const base = { mode: "OPEN", customerName: "Cliente Ficticio" };
-    expect(withCustomerDataDeclaration(base, false)).toBeNull();
-    expect(withCustomerDataDeclaration(base, true)).toEqual({
+    const identity = {
+      id: "1c3f1dd2-0472-4e80-ac63-5e305e3e34e6",
+      version: "v1",
+      contentHash: "a".repeat(64),
+    };
+    const notice = readPresentedLegalNotice(
+      { ...identity, content: "Texto sintético vigente", kind: "ORDER_CONTACT_NOTICE" },
+      "ORDER_CONTACT_NOTICE",
+    );
+    expect(notice).not.toBeNull();
+    expect(
+      readPresentedLegalNotice(
+        { ...identity, content: "", kind: "ORDER_CONTACT_NOTICE" },
+        "ORDER_CONTACT_NOTICE",
+      ),
+    ).toBeNull();
+    expect(withCustomerDataDeclaration(base, false, notice)).toBeNull();
+    expect(withCustomerDataDeclaration(base, true, null)).toBeNull();
+    expect(withCustomerDataDeclaration(base, true, notice)).toEqual({
       ...base,
       customerDataDeclaration: true,
+      customerContactNotice: identity,
     });
     expect(CUSTOMER_DATA_DECLARATION_REQUIRED_CODE).toBe("CUSTOMER_DATA_DECLARATION_REQUIRED");
     expect(CUSTOMER_DATA_DECLARATION_LABEL).toContain("WhatsApp");
-    expect(CUSTOMER_DATA_DECLARATION_LABEL).toContain("responsable de los datos de mis clientes");
+    expect(CUSTOMER_DATA_DECLARATION_LABEL).toContain("obtuve su autorización afirmativa");
     // El modelo no cambia: el texto no habla de cobros ni de pagos a DOMIGOO.
     expect(CUSTOMER_DATA_DECLARATION_LABEL).not.toMatch(/pago|cobr|tarjeta/i);
 
@@ -97,7 +117,11 @@ describe("L4-B — ORDEN 044 (finalidades separadas), 041 (declaración por pedi
       "const [customerDataDeclared, setCustomerDataDeclared] = useState(false);",
     );
     expect(portal).toContain('data-testid="customer-data-declaration-checkbox"');
-    expect(portal).toContain("withCustomerDataDeclaration(basePayload, customerDataDeclared)");
+    expect(portal).toContain(
+      'callProxy<unknown>("legal-documents/current/ORDER_CONTACT_NOTICE", "GET")',
+    );
+    expect(portal).toContain("{contactNotice.content}");
+    expect(portal).toContain("{restaurantTermsDocument.content}");
     expect(portal).toContain("setCustomerDataDeclared(false);");
   });
 

@@ -71,7 +71,7 @@ describe("ORDEN 045: identificación del proveedor en el seguimiento", () => {
     }
     expect(page).not.toMatch(/deliveryFeeCop|agreedFeeCop|minimumFeeCop/);
     expect(page).toContain('data-testid="tracking-legal-notices"');
-    expect(page).toContain("fetchPrivacyNoticePublished");
+    expect(page).toContain('fetchPublishedLegalDocument("PRIVACY_POLICY")');
   });
 });
 

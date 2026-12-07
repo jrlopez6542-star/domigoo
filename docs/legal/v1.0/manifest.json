@@ -1,0 +1,126 @@
+{
+  "packageVersion": "1.0",
+  "status": "NO_VIGENTE",
+  "effectiveFrom": null,
+  "sourceZipSha256": "8e94c85f0d8313f51de13f0a66b1033141afdd37b69fe6fa63c58d2579212445",
+  "documents": [
+    {
+      "code": "LEG-001",
+      "title": "Política de tratamiento de datos personales",
+      "file": "LEG-001.md",
+      "scope": "POLITICA",
+      "access": "PUBLICO",
+      "futureKindCandidates": [
+        "PRIVACY_POLICY"
+      ],
+      "sha256": "97ce33916b522ab4a08dffb7a3160171e6d71758dc8c6926f9d4bc56beb60ca6",
+      "sourceSha256": "552ecaa8a54eb33d86f956917b7b1b41aeb5369402f38fcbd4cdf4da8821783b"
+    },
+    {
+      "code": "LEG-002",
+      "title": "Aviso de privacidad",
+      "file": "LEG-002.md",
+      "scope": "AVISO",
+      "access": "PUBLICO",
+      "futureKindCandidates": [
+        "PRIVACY_NOTICE"
+      ],
+      "sha256": "7885a4f3dcdf2d15184bd5b3e9d1e43456525114503db572dd06af7b584b3b1d",
+      "sourceSha256": "aef9e9be81e958fd66aa38cccc8ef5f7e43b165f756ba3ca5eb5bfdd09eb46d3"
+    },
+    {
+      "code": "LEG-003",
+      "title": "Autorización de tratamiento de datos",
+      "file": "LEG-003.md",
+      "scope": "AUTORIZACION_TRATAMIENTO",
+      "access": "INDIVIDUAL",
+      "futureKindCandidates": [
+        "DATA_PROCESSING_AUTH",
+        "DOCUMENT_PROCESSING"
+      ],
+      "sha256": "d971ff3e872cd92667a6fe16633ff08cfa97a9a26d2c79ae1996970dbd28e275",
+      "sourceSha256": "c32483665bc9ea5213edd27a9a19f862bcb1be12eb8918ef32eb4a4d2e38bc86"
+    },
+    {
+      "code": "LEG-004",
+      "title": "Términos y condiciones para clientes",
+      "file": "LEG-004.md",
+      "scope": "TERMINOS_CLIENTES",
+      "access": "PUBLICO",
+      "futureKindCandidates": [
+        "TERMS"
+      ],
+      "sha256": "67bf54153962675c4dd4c0a8dfe1a4bd44071659a8caad4db34bb6405f1616c4",
+      "sourceSha256": "99302cc5cc9660e6f3c813b2995c44da0aeb27af89e19a973821b98c600adece"
+    },
+    {
+      "code": "LEG-005",
+      "title": "Términos y condiciones para restaurantes",
+      "file": "LEG-005.md",
+      "scope": "TERMINOS_RESTAURANTES",
+      "access": "PUBLICO",
+      "futureKindCandidates": [
+        "TERMS_RESTAURANT"
+      ],
+      "sha256": "6d5712af7b224124c0ec01abbeec583445bad655b31973c2b3f5052159a3ca49",
+      "sourceSha256": "6e46323c1b275351cb972d3d5004e951ed755c69d709e306de2e9a2b2b30fc06"
+    },
+    {
+      "code": "LEG-006",
+      "title": "Términos y condiciones para domiciliarios",
+      "file": "LEG-006.md",
+      "scope": "TERMINOS_DOMICILIARIOS",
+      "access": "PUBLICO",
+      "futureKindCandidates": [
+        "TERMS_COURIER"
+      ],
+      "sha256": "9636d6666527fac13cf2dfb1a187a7153f2d6fa3077c7e57016ec6e82ef93e3b",
+      "sourceSha256": "90f3f839600c4bd4a3858b2ef7799e16e9a27579529e6385efeec73cd4702f56"
+    },
+    {
+      "code": "LEG-007",
+      "title": "Autorización de geolocalización",
+      "file": "LEG-007.md",
+      "scope": "AUTORIZACION_GPS",
+      "access": "INDIVIDUAL",
+      "futureKindCandidates": [
+        "GEOLOCATION_CONSENT"
+      ],
+      "sha256": "ba1e437e7ddef0812e500a9898a1929a89318a532e29f595888ae6102b664a3f",
+      "sourceSha256": "e3564a32922da35d614970a621f3ea56edd64309d3d45acf1998c09cbcf6849a"
+    },
+    {
+      "code": "LEG-008",
+      "title": "Autorización de contacto por pedido",
+      "file": "LEG-008.md",
+      "scope": "AUTORIZACION_CONTACTO",
+      "access": "INDIVIDUAL",
+      "futureKindCandidates": [
+        "ORDER_CONTACT_NOTICE"
+      ],
+      "sha256": "f552a32c97dc22b0ea5694bf2ded6463da82d02def6608754dfd761f4d56ad85",
+      "sourceSha256": "75e0ad747f45176fe15d3220a218bd153145464add805e665f59b3d90b60ce67"
+    },
+    {
+      "code": "LEG-009",
+      "title": "Política interna de retención y eliminación de datos",
+      "file": "LEG-009.md",
+      "scope": "RETENCION",
+      "access": "INTERNO",
+      "futureKindCandidates": [],
+      "sha256": "11af5804bc784e837230b276cbfc4a52865a99d96fd07f98abd30b006abb5b1c",
+      "sourceSha256": "129d950f072a11ba0ec19776c76f8c95f28bea53a3321650e4438ee943579eb4"
+    },
+    {
+      "code": "LEG-010",
+      "title": "Inventario de proveedores y tratamiento internacional de datos",
+      "file": "LEG-010.md",
+      "scope": "PROVEEDORES",
+      "access": "INTERNO",
+      "futureKindCandidates": [],
+      "sha256": "a488e0bd71285a6e5fa353a3d0d758ccf60cf4685949b9f6a564e0ecfb61aeed",
+      "sourceSha256": "fabad7236f8e86505556b4bd0cd741c933c0ab5466300d0c70017813f523b9dc"
+    }
+  ],
+  "textDecision": "DEFINITIVO_RATIFICADO_POR_TITULAR"
+}

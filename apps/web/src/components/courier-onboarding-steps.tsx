@@ -7,6 +7,7 @@ import { callProxy, ProxyError } from "@/lib/api-client";
 import {
   canSubmitVerification,
   COURIER_DOC_CONSENT_REQUIRED_MESSAGE,
+  COURIER_ELECTRIC_CATEGORY_OPTIONS,
   COURIER_VEHICLE_LOCKED_MESSAGE,
   COURIER_VEHICLE_OPTIONS,
   countUploadedRequiredDocuments,
@@ -64,6 +65,7 @@ export function CourierOnboardingSteps({
 }: CourierOnboardingStepsProps) {
   // Paso 1: Mi vehículo
   const [vehicleType, setVehicleType] = useState<CourierVehicleType>("MOTORCYCLE");
+  const [declaredElectricCategory, setDeclaredElectricCategory] = useState("");
   const [plate, setPlate] = useState("");
   const [soatExpiresOn, setSoatExpiresOn] = useState("");
   const [techExpiresOn, setTechExpiresOn] = useState("");
@@ -184,6 +186,7 @@ export function CourierOnboardingSteps({
     }
     const check = validateVehicleForm({
       type: vehicleType,
+      declaredElectricCategory,
       plate,
       soatExpiresOn,
       techExpiresOn,
@@ -220,7 +223,9 @@ export function CourierOnboardingSteps({
       const summary =
         saved.type === "MOTORCYCLE" && saved.plate
           ? `Vehículo guardado: ${courierVehicleTypeLabel(saved.type)} (${saved.plate}).`
-          : `Vehículo guardado: ${courierVehicleTypeLabel(saved.type)}.`;
+          : saved.type === "ELECTRIC"
+            ? "Categoría guardada para revisión. El vehículo eléctrico no quedó habilitado para repartir."
+            : `Vehículo guardado: ${courierVehicleTypeLabel(saved.type)}.`;
       setVehicleSuccess(summary);
       onStatusMessage(summary);
     } catch (err) {
@@ -536,6 +541,33 @@ export function CourierOnboardingSteps({
                 );
               })}
             </div>
+
+            {vehicleType === "ELECTRIC" ? (
+              <label className="dg-field" htmlFor="courier-electric-category">
+                <span>Categoría eléctrica declarada</span>
+                <select
+                  id="courier-electric-category"
+                  className="dg-input"
+                  value={declaredElectricCategory}
+                  onChange={(e) => {
+                    setDeclaredElectricCategory(e.target.value);
+                    setVehicleSuccess("");
+                    setVehicleError("");
+                  }}
+                >
+                  <option value="">Elige una categoría</option>
+                  {COURIER_ELECTRIC_CATEGORY_OPTIONS.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <span className="dg-muted">
+                  Declarar una categoría no sustituye los requisitos de tránsito ni habilita
+                  ofertas.
+                </span>
+              </label>
+            ) : null}
 
             {vehicleType === "MOTORCYCLE" ? (
               <div className="dg-grid-2" data-testid="courier-motorcycle-fields">

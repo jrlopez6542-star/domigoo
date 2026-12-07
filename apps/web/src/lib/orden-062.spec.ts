@@ -109,11 +109,18 @@ describe("ORDEN 062 — lógica de vehículo, documentos y envío a verificació
 
     const elecOk = validateVehicleForm({
       type: "ELECTRIC",
+      declaredElectricCategory: "ELECTRIC_MOPED",
       plate: "",
       soatExpiresOn: "",
       techExpiresOn: "",
     });
-    expect(elecOk).toEqual({ ok: true, payload: { type: "ELECTRIC" } });
+    expect(elecOk).toEqual({
+      ok: true,
+      payload: { type: "ELECTRIC", declaredElectricCategory: "ELECTRIC_MOPED" },
+    });
+    expect(
+      validateVehicleForm({ type: "ELECTRIC", plate: "", soatExpiresOn: "", techExpiresOn: "" }).ok,
+    ).toBe(false);
   });
 
   it("valida tamaño (<= 10 MB) y tipo de archivo (JPEG, PNG, PDF) en el cliente", () => {

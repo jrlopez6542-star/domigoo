@@ -3,6 +3,14 @@ import { sanitizeUserFacingMessage } from "./legal-consents";
 
 export type CourierVehicleType = "MOTORCYCLE" | "BICYCLE" | "ELECTRIC";
 
+export const COURIER_ELECTRIC_CATEGORY_OPTIONS = [
+  ["ELECTRIC_BICYCLE", "Bicicleta eléctrica"],
+  ["ELECTRIC_KICKSCOOTER", "Patineta eléctrica"],
+  ["ELECTRIC_MOPED", "Ciclomotor eléctrico"],
+  ["OTHER_ELECTRIC", "Otro eléctrico o clase por confirmar"],
+] as const;
+export type CourierElectricCategory = (typeof COURIER_ELECTRIC_CATEGORY_OPTIONS)[number][0];
+
 export type CourierDocumentType =
   "NATIONAL_ID" | "DRIVER_LICENSE" | "SOAT" | "TECH_INSPECTION" | "VEHICLE_PHOTO" | "PROFILE_PHOTO";
 
@@ -69,8 +77,9 @@ export const COURIER_VEHICLE_OPTIONS: ReadonlyArray<{
   },
   {
     type: "ELECTRIC",
-    label: "Eléctrico (bici o patineta)",
-    helper: "Solo requiere cédula, foto de perfil y foto del vehículo.",
+    label: "Vehículo eléctrico",
+    helper:
+      "Declara la categoría para revisión. No se habilita para repartir hasta verificar los requisitos.",
   },
 ];
 
@@ -202,16 +211,30 @@ export function isValidIsoDate(raw: string): boolean {
 
 export type VehiclePayload =
   | { type: "MOTORCYCLE"; plate: string; soatExpiresOn: string; techExpiresOn: string }
-  | { type: "BICYCLE" | "ELECTRIC" };
+  | { type: "BICYCLE" }
+  | { type: "ELECTRIC"; declaredElectricCategory: CourierElectricCategory };
 
 export function validateVehicleForm(input: {
   type: CourierVehicleType;
+  declaredElectricCategory?: unknown;
   plate: string;
   soatExpiresOn: string;
   techExpiresOn: string;
 }): { ok: true; payload: VehiclePayload } | { ok: false; message: string } {
-  if (input.type === "BICYCLE" || input.type === "ELECTRIC") {
-    return { ok: true, payload: { type: input.type } };
+  if (input.type === "ELECTRIC") {
+    const match = COURIER_ELECTRIC_CATEGORY_OPTIONS.find(
+      ([value]) => value === input.declaredElectricCategory,
+    );
+    return match
+      ? { ok: true, payload: { type: "ELECTRIC", declaredElectricCategory: match[0] } }
+      : {
+          ok: false,
+          message:
+            "Elige la categoría eléctrica. Si no la conoces, selecciona clase por confirmar.",
+        };
+  }
+  if (input.type === "BICYCLE") {
+    return { ok: true, payload: { type: "BICYCLE" } };
   }
   const plate = normalizeMotorcyclePlate(input.plate);
   if (plate === null) {
@@ -359,7 +382,8 @@ export type VerificationSubmitResponse = {
 const RULE_OBSERVATION_LABELS: Readonly<Record<string, string>> = {
   REQUIRED_DOCUMENTS: "Faltan documentos obligatorios por subir.",
   FILE_BOUNDS: "Alguno de los archivos no cumple el formato (JPEG, PNG o PDF) o supera 10 MB.",
-  VEHICLE_TYPE_ALLOWED: "Debes tener un vehículo activo registrado (moto, bicicleta o eléctrico).",
+  VEHICLE_TYPE_ALLOWED:
+    "El vehículo debe estar habilitado para reparto. Una categoría eléctrica declarada requiere verificación adicional.",
   PLATE_UNIQUE: "La placa ingresada ya está registrada en otro vehículo activo.",
   SOAT_VALID: "La fecha de vencimiento del SOAT debe ser posterior a hoy.",
   TECH_VALID: "La fecha de vencimiento de la técnico-mecánica debe ser posterior a hoy.",

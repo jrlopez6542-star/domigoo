@@ -1,7 +1,12 @@
-import { permanentRedirect } from "next/navigation";
+import { LegalDocumentView } from "@/components/legal-document-view";
 
 export const dynamic = "force-dynamic";
 
-export default function LegacyPrivacidadPage() {
-  permanentRedirect("/privacidad");
+export default async function LegalPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ documento?: string | string[] }>;
+}) {
+  const { documento } = await searchParams;
+  return <LegalDocumentView slug="aviso" expectedId={Array.isArray(documento) ? "" : documento} />;
 }

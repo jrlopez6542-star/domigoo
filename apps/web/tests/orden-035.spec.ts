@@ -1,3 +1,4 @@
+import { syntheticLegalDocByRequest } from "./fixtures/current-legal";
 import { expect, test } from "@playwright/test";
 
 type Rect = {
@@ -42,32 +43,11 @@ test.describe("ORDEN 035 (D06a + Hallazgo UI registro) - Copy fiel y sin solape 
           await route.fulfill({ status: 401, contentType: "application/json", body: "{}" });
           return;
         }
-        if (url.includes("/legal-documents/current")) {
+        if (url.includes("/legal-documents/current/")) {
           await route.fulfill({
             status: 200,
             contentType: "application/json",
-            body: JSON.stringify({
-              documents: [
-                {
-                  id: "11111111-1111-4111-8111-111111111111",
-                  kind: "TERMS",
-                  version: "2026-02",
-                  contentHash: "a".repeat(64),
-                },
-                {
-                  id: "22222222-2222-4222-8222-222222222222",
-                  kind: "PRIVACY_NOTICE",
-                  version: "2026-02",
-                  contentHash: "b".repeat(64),
-                },
-                {
-                  id: "33333333-3333-4333-8333-333333333333",
-                  kind: "DOCUMENT_PROCESSING",
-                  version: "2026-02",
-                  contentHash: "c".repeat(64),
-                },
-              ],
-            }),
+            body: JSON.stringify(syntheticLegalDocByRequest(url)),
           });
           return;
         }

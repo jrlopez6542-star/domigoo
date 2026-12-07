@@ -281,6 +281,8 @@ test.describe("Admin de verificación, privacidad y suscripciones por rol (M31 +
     await expect(page.getByTestId("nav-privacy")).toHaveAttribute("aria-current", "page");
 
     await expect(page.getByTestId("section-privacy")).toBeVisible();
+    await expect(page.getByTestId("nav-legal")).toHaveCount(0);
+    await expect(page.getByTestId("section-legal")).toHaveCount(0);
     await expect(page.getByTestId("dsr-list")).toContainText("Acceso a datos");
 
     await expect(page.getByTestId("nav-stats")).toHaveCount(0);
@@ -440,4 +442,56 @@ test.describe("Admin de verificación, privacidad y suscripciones por rol (M31 +
       }
     }
   });
+});
+
+test("catálogo legal: solo superadministración y lectura sin publicar documentos", async ({
+  page,
+}) => {
+  const requestedMethods: string[] = [];
+  await page.route("**/api/legal/catalog", async (route) => {
+    requestedMethods.push(route.request().method());
+    await route.fulfill({
+      json: {
+        package: {
+          version: "1.0",
+          status: "NO_VIGENTE",
+          documents: [
+            { code: "LEG-009", title: "Política interna de retención", access: "INTERNO" },
+          ],
+        },
+        current: { state: "AVAILABLE", documents: [{ kind: "TERMS", version: "0.1" }] },
+        history: {
+          state: "AVAILABLE",
+          documents: [
+            {
+              kind: "TERMS",
+              version: "0.0",
+              status: "RETIRED",
+              effectiveFrom: null,
+              current: false,
+            },
+          ],
+          truncated: false,
+        },
+      },
+    });
+  });
+  await mockAdminRoleSession(page, { role: "SUPERADMIN", email: "super-legal@example.com" });
+  await loginAs(page, "super-legal@example.com");
+  await page.getByTestId("nav-legal").click();
+  const section = page.getByTestId("section-legal");
+  await expect(section).toBeVisible();
+  expect(requestedMethods).toEqual([]);
+  await section.getByRole("button", { name: "Consultar catálogo legal" }).click();
+  await expect(section.getByRole("heading", { name: "Paquete 1.0 · No vigente" })).toBeVisible();
+  await expect(section.getByText("LEG-009 · Política interna de retención")).toBeVisible();
+  await expect(section.getByRole("list", { name: "Versiones vigentes" })).toContainText("0.1");
+  await expect(section.getByRole("list", { name: "Historial de versiones" })).toContainText(
+    "Retirado",
+  );
+  await expect(section.getByRole("button", { name: /publicar|activar|subir|crear/i })).toHaveCount(
+    0,
+  );
+  expect(requestedMethods).toEqual(["GET"]);
+  await expectNoHorizontalOverflowAtMobileWidths(page);
 });

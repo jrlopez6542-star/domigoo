@@ -1,14 +1,9 @@
+import { syntheticLegalDocByRequest } from "./fixtures/current-legal";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 // Capturas opcionales fuera del repositorio: L4A_SHOTS_DIR=/ruta/absoluta
 const SHOTS_DIR = process.env["L4A_SHOTS_DIR"];
-
-const DOCS = [
-  { id: "11111111-1111-4111-8111-111111111111", kind: "TERMS", version: "2026-02" },
-  { id: "22222222-2222-4222-8222-222222222222", kind: "PRIVACY_NOTICE", version: "2026-02" },
-  { id: "33333333-3333-4333-8333-333333333333", kind: "DOCUMENT_PROCESSING", version: "2026-02" },
-];
 
 test.describe("ORDEN 047 (L4-A) - textos sin afirmación de cumplimiento ni 'datos sensibles'", () => {
   for (const viewport of [
@@ -34,8 +29,8 @@ test.describe("ORDEN 047 (L4-A) - textos sin afirmación de cumplimiento ni 'dat
               })
             : json({}, 401);
         }
-        if (url.includes("/legal-documents/current")) {
-          return json({ documents: DOCS.map((d) => ({ ...d, contentHash: "a".repeat(64) })) });
+        if (url.includes("/legal-documents/current/")) {
+          return json(syntheticLegalDocByRequest(url));
         }
         return json({});
       });

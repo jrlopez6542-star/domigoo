@@ -1,3 +1,4 @@
+import { CONTACT_NOTICE_MOCK, RESTAURANT_TERMS_MOCK } from "./contact-fixture";
 import { expect, test } from "@playwright/test";
 
 const branchId = "11111111-1111-4111-8111-111111111111";
@@ -25,6 +26,10 @@ for (const width of [390, 360]) {
       const req = route.request();
       const path = new URL(req.url()).pathname.replace("/api/proxy/", "");
       const json = (body: unknown, status = 200) => route.fulfill({ json: body, status });
+      if (path.endsWith("/legal-documents/current/ORDER_CONTACT_NOTICE"))
+        return json(CONTACT_NOTICE_MOCK);
+      if (path.endsWith("/legal-documents/current/TERMS_RESTAURANT"))
+        return json(RESTAURANT_TERMS_MOCK);
       if (path === "auth/me") {
         return json({
           id: "demo-user",

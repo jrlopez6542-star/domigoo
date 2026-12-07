@@ -134,7 +134,7 @@ describe("Seguridad y contratos de @domigoo/web (M29/M30/M39/M46)", () => {
     const isAllowed = (route: string): boolean =>
       exactRoutes.has(route) || prefixes.some((prefix) => route.startsWith(prefix));
 
-    expect(isAllowed("legal-documents/current")).toBe(true);
+    expect(source).toContain('if (joined === "legal-documents/current") return method === "GET";');
     expect(isAllowed("legal-documents")).toBe(false);
     expect(isAllowed("legal-documents/publish")).toBe(false);
   });

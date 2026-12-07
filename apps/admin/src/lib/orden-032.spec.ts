@@ -26,7 +26,12 @@ describe("ORDEN 032 - Navegación admin por rol y acceso con /admin/me (D02b)", 
       "subscriptions",
       "privacy",
       "accounts",
+      "legal",
     ]);
+    expect(canAccessSection("SUPERADMIN", "legal")).toBe(true);
+    for (const role of ["OPERATIONS", "SECURITY", "REVIEWER", null] as const) {
+      expect(canAccessSection(role, "legal")).toBe(false);
+    }
     expect(getInitialSectionForRole("SUPERADMIN")).toBe("stats");
     expect(canLoadAdminStats("SUPERADMIN")).toBe(true);
 

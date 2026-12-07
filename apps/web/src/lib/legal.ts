@@ -1,36 +1,61 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-export type LegalDocSlug =
-  "terminos" | "privacidad" | "domiciliarios" | "restaurantes" | "autorizacion";
+import type { PublicLegalKind } from "./current-legal";
 
-export const LEGAL_DOC_MAP: Record<LegalDocSlug, { file: string; title: string; route: string }> = {
+export const LEGAL_DOC_MAP = {
   terminos: {
     file: "terminos-y-condiciones.md",
     title: "Términos y Condiciones",
     route: "/legal/terminos",
+    kind: "TERMS",
   },
   privacidad: {
     file: "politica-tratamiento-datos.md",
     title: "Política de Tratamiento de Datos Personales",
     route: "/privacidad",
+    kind: "PRIVACY_POLICY",
   },
+  aviso: { title: "Aviso de privacidad", route: "/legal/privacidad", kind: "PRIVACY_NOTICE" },
   domiciliarios: {
     file: "terminos-domiciliarios.md",
-    title: "Términos para Domiciliarios Independientes",
+    title: "Términos para Domiciliarios",
     route: "/legal/domiciliarios",
+    kind: "TERMS_COURIER",
   },
   restaurantes: {
     file: "terminos-restaurantes.md",
     title: "Términos para Restaurantes",
     route: "/legal/restaurantes",
+    kind: "TERMS_RESTAURANT",
   },
   autorizacion: {
     file: "autorizacion-tratamiento-datos.md",
     title: "Autorización para el Tratamiento de Datos Personales",
     route: "/legal/autorizacion",
+    kind: "DATA_PROCESSING_AUTH",
   },
-};
+  geolocalizacion: {
+    title: "Autorización de Geolocalización",
+    route: "/legal/geolocalizacion",
+    kind: "GEOLOCATION_CONSENT",
+  },
+  verificacion: {
+    title: "Tratamiento de documentos de verificación",
+    route: "/legal/verificacion",
+    kind: "DOCUMENT_PROCESSING",
+  },
+  contacto: {
+    title: "Autorización de contacto por pedido",
+    route: "/legal/contacto",
+    kind: "ORDER_CONTACT_NOTICE",
+  },
+} as const satisfies Record<
+  string,
+  { file?: string; title: string; route: string; kind: PublicLegalKind }
+>;
+
+export type LegalDocSlug = keyof typeof LEGAL_DOC_MAP;
 
 export type LegalDocumentMetadata = {
   versionLabel: string;
@@ -125,6 +150,7 @@ export function resolveLegalDocsDir(): string {
 
 export function readLegalMarkdown(slug: LegalDocSlug): string {
   const meta = LEGAL_DOC_MAP[slug];
+  if (!("file" in meta)) throw new Error("No hay copia histórica para este tipo");
   const filePath = resolve(resolveLegalDocsDir(), meta.file);
   return readFileSync(filePath, "utf8");
 }
@@ -230,6 +256,10 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
         break;
       }
       paraLines.push(current);
+      i += 1;
+    }
+    if (paraLines.length === 0) {
+      paraLines.push(trimmed);
       i += 1;
     }
     blocks.push({ type: "paragraph", text: paraLines.join(" ") });
