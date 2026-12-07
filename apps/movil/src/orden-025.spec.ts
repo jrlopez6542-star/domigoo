@@ -252,11 +252,12 @@ describe("ORDEN 025 - D19 parte 3 Móvil: consents.documents, 422 desactualizada
     );
   });
 
-  it("4) App.tsx muestra versión vigente de geolocalización, desmarca en desactualizada y maneja 404 de revocación", () => {
+  it("4) App.tsx muestra versión vigente de geolocalización, desmarca en desactualizada y puede revocar con la sesión restaurada", () => {
     const appSource = fs.readFileSync(path.resolve(process.cwd(), "src/App.tsx"), "utf8");
     expect(appSource).toContain("Consentimiento de geolocalización — Versión vigente:");
     expect(appSource).toContain("OutdatedLegalDocumentsError");
     expect(appSource).toContain("setGeoConsentBox(false)");
-    expect(appSource).toContain("MOBILE_GEO_ALREADY_REVOKED_MESSAGE");
+    expect(appSource).toContain("client.revokeCurrentGeolocationConsent()");
+    expect(appSource).toContain("No se pudo confirmar la revocación de tu cuenta");
   });
 });

@@ -188,7 +188,7 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
         json: () =>
           Promise.resolve({
             message:
-              "Debes autorizar por separado la transmisión internacional de tus datos (se alojan en servidores de Estados Unidos) para registrarte",
+              "Debes autorizar por separado la transmisión internacional de tus datos conforme al documento vigente para registrarte",
           }),
       }),
     );
@@ -207,7 +207,7 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
     ).rejects.toMatchObject({
       status: 422,
       message:
-        "Debes autorizar por separado la transmisión internacional de tus datos (se alojan en servidores de Estados Unidos) para registrarte",
+        "Debes autorizar por separado la transmisión internacional de tus datos conforme al documento vigente para registrarte",
     });
 
     const leaky422Client = new CourierApiClient("http://127.0.0.1:3001", () =>
@@ -312,11 +312,14 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
     expect(appSource).toContain("disabled={!canSubmitRegister}");
     expect(appSource).toContain("setInternationalTransmissionAccepted(false);");
 
-    // Área táctil >= 44 px en casillas, enlaces y botones, y wrapping sin desbordamiento horizontal a 360/390 px
-    expect(appSource).toMatch(/consentRow:\s*\{[\s\S]*?minHeight:\s*44[\s\S]*?width:\s*"100%"/);
-    expect(appSource).toMatch(/legalLinkButton:\s*\{[\s\S]*?minHeight:\s*44/);
-    expect(appSource).toMatch(/authModeButton:\s*\{[\s\S]*?minHeight:\s*44/);
-    expect(appSource).toMatch(/primaryButton:\s*\{[\s\S]*?minHeight:\s*48/);
+    // Área táctil >= 48 dp en casillas, enlaces y botones, y wrapping sin desbordamiento horizontal a 360/390 px
+    for (const style of ["consentRow", "legalLinkButton", "authModeButton", "primaryButton"]) {
+      const block =
+        new RegExp(`\\b${style}:\\s*\\{([\\s\\S]*?)\\n  \\}`).exec(appSource)?.[1] ?? "";
+      const height = Number(/minHeight:\s*(\d+)/.exec(block)?.[1]);
+      expect(height).toBeGreaterThanOrEqual(48);
+      if (style === "consentRow") expect(block).toMatch(/width:\s*"100%"/);
+    }
     expect(appSource).toMatch(/consentLabel:\s*\{[\s\S]*?flex:\s*1[\s\S]*?flexShrink:\s*1/);
   });
 
@@ -361,21 +364,21 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
 
     const appSource = fs.readFileSync(path.resolve(process.cwd(), "src/App.tsx"), "utf8");
     expect(appSource).toContain("Linking.openURL(url)");
-    expect(appSource).toContain('onOpenLegalDocument("terms")');
-    expect(appSource).toContain('onOpenLegalDocument("privacyAuthorization")');
-    expect(appSource).toContain('onOpenLegalDocument("privacyPolicy")');
-    expect(appSource).toContain('onOpenLegalDocument("courierTerms")');
+    expect(appSource).toContain("showLegalDocument(termsDoc)");
+    expect(appSource).toContain("showLegalDocument(privacyDoc)");
+    expect(appSource).toContain('openPublicDocument("PRIVACY_POLICY")');
+    expect(appSource).toContain("showLegalDocument(sensitiveDoc)");
     expect(appSource).toContain("Detalle en la Autorización de Tratamiento");
 
     // Cada bloque de casilla obligatoria separa el Pressable de la casilla de sus enlaces hermanos
     const linkBlocks = [
       ...appSource.matchAll(/<Pressable\s+testID="legal-link-[^"]+"[\s\S]*?<\/Pressable>/g),
     ].map((match) => match[0]);
-    expect(linkBlocks).toHaveLength(5);
+    expect(linkBlocks).toHaveLength(6);
     for (const linkBlock of linkBlocks) {
       expect(linkBlock).toContain('accessibilityRole="link"');
       expect(linkBlock).toContain("style={styles.legalLinkButton}");
-      expect(linkBlock).toContain("onOpenLegalDocument(");
+      expect(linkBlock).toMatch(/(?:showLegalDocument|openPublicDocument)\(/);
       expect(linkBlock).not.toMatch(
         /set(?:Terms|Privacy|InternationalTransmission|SensitiveData)Accepted/,
       );
@@ -388,7 +391,7 @@ describe("ORDEN 051 — App móvil Expo: casilla obligatoria de transmisión int
     expect(checkboxBlocks).toHaveLength(4);
     for (const checkboxBlock of checkboxBlocks) {
       expect(checkboxBlock).not.toContain("legal-link-");
-      expect(checkboxBlock).not.toContain("onOpenLegalDocument");
+      expect(checkboxBlock).not.toMatch(/showLegalDocument|openPublicDocument/);
     }
 
     expect(appSource).not.toMatch(/\bconsole\./);

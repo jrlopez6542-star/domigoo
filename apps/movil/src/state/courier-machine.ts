@@ -1,7 +1,8 @@
-import type { CourierOfferView, CourierOrderState } from "../api/client.js";
+import type { CourierOfferView, CourierOrderState } from "../api/client";
 
 export type ScreenName =
   | "LOGIN"
+  | "CHANGE_PASSWORD"
   | "PROFILE"
   | "GEOLOCATION_CONSENT"
   | "AVAILABILITY"
@@ -17,7 +18,7 @@ export type CourierMachineState = {
   hasGeolocationConsent: boolean;
   geolocationConsentId: string | null;
   available: boolean;
-  offer: CourierOfferView | null;
+  offers: CourierOfferView[];
   order: CourierOrderState | null;
 };
 
@@ -28,7 +29,7 @@ export function initialCourierState(): CourierMachineState {
     hasGeolocationConsent: false,
     geolocationConsentId: null,
     available: false,
-    offer: null,
+    offers: [],
     order: null,
   };
 }

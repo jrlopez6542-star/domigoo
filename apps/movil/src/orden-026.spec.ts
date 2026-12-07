@@ -3,14 +3,44 @@ import path from "node:path";
 import { CourierApiClient } from "./api/client.js";
 
 describe("Misión 026 — Endurecimiento D19 Móvil", () => {
-  it("1) App.tsx deshabilita Permitir mientras no exista versión vigente cargada y exige OFFLINE incluso en 404 al revocar", () => {
+  it("1) App.tsx deshabilita Permitir mientras no exista versión vigente cargada y detiene este dispositivo al revocar, incluso si el servidor no confirma", () => {
     const appSource = fs.readFileSync(path.join(process.cwd(), "src", "App.tsx"), "utf8");
     expect(appSource).toContain("disabled={loadingGeoDoc || geoDocument === null}");
     expect(appSource).toContain("if (loadingGeoDoc || geoDocument === null)");
     expect(appSource).toContain("await client.grantGeolocationConsent(geoDocument.id)");
-    // Incluso cuando la revocación responde 404 (ya revocado), pasa disponibilidad a OFFLINE si estaba activa
-    expect(appSource).toMatch(
-      /if \(err instanceof CourierApiError && err\.status === 404\)[\s\S]*if \(state\.available\)[\s\S]*setAvailability\("OFFLINE"\)/,
+    expect(appSource).toContain('if (!(await client.checkConsent("GEOLOCATION")))');
+    const revoke = appSource.slice(
+      appSource.indexOf("async function onRevokeGeolocation()"),
+      appSource.indexOf("function onToggleAvailable"),
+    );
+    expect(revoke.indexOf("deviceSharing.current = false")).toBeLessThan(
+      revoke.indexOf("await client.revokeCurrentGeolocationConsent()"),
+    );
+    expect(revoke).not.toContain("await client.setAvailability");
+    expect(revoke).toContain("Puedes volver a intentarlo.");
+  });
+
+  it("envía la revocación de cuenta con el token restaurado, sin ID, y no acepta un éxito ambiguo", async () => {
+    let confirmed = true;
+    const baseUrl = "http://127.0.0.1:3001";
+    const client = new CourierApiClient(baseUrl, (url, init) => {
+      expect(url).toBe(baseUrl + "/v1/consents/geolocation/revoke");
+      expect(init).toMatchObject({
+        method: "POST",
+        headers: { authorization: "Bearer sesion-restaurada" },
+        body: "{}",
+      });
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(confirmed ? { revoked: true } : {}),
+      });
+    });
+    client.setToken("sesion-restaurada");
+    await expect(client.revokeCurrentGeolocationConsent()).resolves.toEqual({ revoked: true });
+    confirmed = false;
+    await expect(client.revokeCurrentGeolocationConsent()).rejects.toThrow(
+      "No se pudo confirmar la revocación.",
     );
   });
 

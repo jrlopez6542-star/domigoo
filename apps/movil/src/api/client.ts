@@ -1,9 +1,14 @@
+import { resolveWebBaseUrl } from "../config/endpoints";
+import type { DocumentType, UploadFile, VehicleInput, VehicleType } from "../state/verification";
+
 export type FetchLike = (
   input: string,
   init?: {
     method?: string;
     headers?: Record<string, string>;
     body?: string;
+    formData?: FormData;
+    signal?: AbortSignal;
   },
 ) => Promise<{
   ok: boolean;
@@ -19,6 +24,8 @@ export type CourierOfferView = {
   pickupAddress: string;
   dropoffAddress: string;
   customerPhone?: string;
+  mode?: "OPEN" | "DIRECT";
+  expiresAt?: string;
 };
 
 export type CourierOrderState = {
@@ -27,6 +34,20 @@ export type CourierOrderState = {
   customerPhone?: string;
   pickupAddress?: string;
   dropoffAddress?: string;
+  restaurantName?: string;
+  restaurantPhone?: string;
+  pickupLatitude?: number;
+  pickupLongitude?: number;
+  dropoffLatitude?: number;
+  dropoffLongitude?: number;
+};
+
+export type AvailableCourierOffer = CourierOfferView & { expiresAt: string };
+export type CourierProfile = {
+  id: string;
+  status: string;
+  firstName: string;
+  lastName: string;
 };
 
 export type CurrentLegalDocument = {
@@ -36,15 +57,45 @@ export type CurrentLegalDocument = {
   contentHash?: string;
 };
 
+export type PublishedLegalDocument = CurrentLegalDocument & {
+  contentHash: string;
+  content: string;
+  effectiveFrom: string;
+};
+
+export type LegalAcceptanceRequirement = {
+  role: string;
+  purpose: string;
+  kind: string;
+  current: Omit<PublishedLegalDocument, "content"> | null;
+  accepted: boolean;
+};
+
+const MOBILE_PUBLIC_LEGAL_KINDS = [
+  "TERMS",
+  "TERMS_COURIER",
+  "PRIVACY_NOTICE",
+  "PRIVACY_POLICY",
+  "DATA_PROCESSING_AUTH",
+  "DOCUMENT_PROCESSING",
+  "GEOLOCATION_CONSENT",
+] as const;
+
+export type MobilePublicLegalKind = (typeof MOBILE_PUBLIC_LEGAL_KINDS)[number];
+
 export type RegistrationLegalDocuments = {
+  TERMS_COURIER?: string;
+  DATA_PROCESSING_AUTH?: string;
   TERMS?: string;
   PRIVACY_NOTICE?: string;
   DOCUMENT_PROCESSING?: string;
 };
 
-export const MOBILE_WEB_BASE_URL = (
-  process.env["EXPO_PUBLIC_WEB_URL"] ?? "https://domigoo-web.vercel.app"
-).replace(/\/+$/, "");
+export const MOBILE_WEB_BASE_URL =
+  resolveWebBaseUrl({
+    env: process.env.EXPO_PUBLIC_WEB_URL,
+    isDev: typeof __DEV__ === "boolean" ? __DEV__ : process.env["NODE_ENV"] === "test",
+  }) ?? "";
 
 export type LegalDocumentLinkKey =
   "terms" | "privacyAuthorization" | "privacyPolicy" | "courierTerms";
@@ -69,6 +120,7 @@ export async function openLegalDocument(
   webBaseUrl: string = MOBILE_WEB_BASE_URL,
 ): Promise<string> {
   const url = buildLegalDocumentUrl(key, webBaseUrl);
+  if (!webBaseUrl) throw new Error("La web de DOMIGOO no está configurada.");
   await openUrl(url);
   return url;
 }
@@ -80,7 +132,7 @@ export async function openLegalDocument(
 export const INTERNATIONAL_TRANSMISSION_CONSENT_PURPOSE = "INTERNATIONAL_TRANSMISSION" as const;
 
 export const INTERNATIONAL_TRANSMISSION_CONSENT_LABEL =
-  "Autorizo por separado la transmisión internacional de mis datos personales: DOMIGOO los aloja en servidores de proveedores ubicados en Estados Unidos.";
+  "Autorizo por separado la transmisión internacional de mis datos personales, con el alcance informado en el documento vigente.";
 
 export const INTERNATIONAL_TRANSMISSION_CONSENT_DETAIL =
   "Detalle en la Autorización de Tratamiento. (Obligatorio)";
@@ -171,17 +223,26 @@ export class OutdatedLegalDocumentsError extends CourierApiError {
 export function buildCourierRegistrationDocuments(
   documents: ReadonlyArray<CurrentLegalDocument>,
 ): RegistrationLegalDocuments | null {
-  const terms = documents.find((d) => d.kind === "TERMS" && Boolean(d.id));
-  const privacy = documents.find((d) => d.kind === "PRIVACY_NOTICE" && Boolean(d.id));
-  const sensitive = documents.find((d) => d.kind === "DOCUMENT_PROCESSING" && Boolean(d.id));
-  if (!terms || !privacy || !sensitive) {
-    return null;
+  const idFor = (kind: string) =>
+    documents.find((document) => document.kind === kind && document.id)?.id;
+  const courierTerms = idFor("TERMS_COURIER");
+  const authorization = idFor("DATA_PROCESSING_AUTH");
+  const sensitive = idFor("DOCUMENT_PROCESSING");
+  if (!sensitive) return null;
+  if (courierTerms || authorization) {
+    return courierTerms && authorization
+      ? {
+          TERMS_COURIER: courierTerms,
+          DATA_PROCESSING_AUTH: authorization,
+          DOCUMENT_PROCESSING: sensitive,
+        }
+      : null;
   }
-  return {
-    TERMS: terms.id,
-    PRIVACY_NOTICE: privacy.id,
-    DOCUMENT_PROCESSING: sensitive.id,
-  };
+  const legacyTerms = idFor("TERMS");
+  const legacyAuthorization = idFor("PRIVACY_NOTICE");
+  return legacyTerms && legacyAuthorization
+    ? { TERMS: legacyTerms, PRIVACY_NOTICE: legacyAuthorization, DOCUMENT_PROCESSING: sensitive }
+    : null;
 }
 
 export function canSubmitCourierRegistration(state: CourierRegistrationFormState): boolean {
@@ -299,12 +360,41 @@ function extractCurrentDocuments(body: unknown): CurrentLegalDocument[] {
   return result;
 }
 
+export type MobileNotice = { id: string; template: string; createdAt: string };
+
+export function normalizeMobileNotices(body: unknown): MobileNotice[] {
+  const items = typeof body === "object" && body !== null && "items" in body ? body.items : null;
+  if (!Array.isArray(items)) return [];
+  const output: MobileNotice[] = [];
+  const ids = new Set<string>();
+  for (const raw of items.slice(0, 30)) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const { id, template, createdAt } = raw as Record<string, unknown>;
+    if (
+      typeof id !== "string" ||
+      !/^[a-f0-9-]{36}$/i.test(id) ||
+      ids.has(id) ||
+      typeof template !== "string" ||
+      !/^[A-Z_]{1,80}$/.test(template) ||
+      typeof createdAt !== "string" ||
+      !Number.isFinite(Date.parse(createdAt))
+    )
+      continue;
+    ids.add(id);
+    output.push({ id, template, createdAt });
+  }
+  return output;
+}
+
 export class CourierApiClient {
   private token: string | null = null;
 
   constructor(
     private readonly baseUrl: string,
-    private readonly fetchImpl: FetchLike = (input, init) => fetch(input, init),
+    private readonly fetchImpl: FetchLike = (input, init) => {
+      const { formData, ...rest } = init ?? {};
+      return fetch(input, { ...rest, ...(formData ? { body: formData } : {}) });
+    },
   ) {}
 
   setToken(token: string | null): void {
@@ -316,31 +406,274 @@ export class CourierApiClient {
     method: string,
     body?: unknown,
     extraHeaders?: Record<string, string>,
+    formData?: FormData,
   ): Promise<T> {
     const headers: Record<string, string> = {
-      "content-type": "application/json",
+      ...(formData ? {} : { "content-type": "application/json" }),
       ...extraHeaders,
     };
     if (this.token !== null) {
       headers["authorization"] = `Bearer ${this.token}`;
     }
-    const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
-      method,
-      headers,
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const msg =
-        typeof data === "object" &&
-        data !== null &&
-        "message" in data &&
-        typeof data.message === "string"
-          ? (data as { message: string }).message
-          : `Error ${String(res.status)}`;
-      throw new CourierApiError(msg, res.status, data);
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => {
+        controller.abort();
+      },
+      formData ? 90_000 : 20_000,
+    );
+    try {
+      const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method,
+        signal: controller.signal,
+        headers,
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        ...(formData ? { formData } : {}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg =
+          typeof data === "object" &&
+          data !== null &&
+          "message" in data &&
+          typeof data.message === "string"
+            ? (data as { message: string }).message
+            : `Error ${String(res.status)}`;
+        throw new CourierApiError(msg, res.status, data);
+      }
+      return data as T;
+    } finally {
+      clearTimeout(timer);
     }
-    return data as T;
+  }
+
+  async recentNotices(): Promise<MobileNotice[]> {
+    return normalizeMobileNotices(
+      await this.request<{ items?: unknown }>("/v1/devices/notifications/recent", "GET"),
+    );
+  }
+
+  async me(): Promise<{ mustChangePassword: boolean }> {
+    return this.request("/v1/auth/me", "GET");
+  }
+
+  async logout(): Promise<void> {
+    await this.request("/v1/auth/logout", "POST");
+  }
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.request("/v1/auth/change-password", "POST", { currentPassword, newPassword });
+  }
+
+  async getProfile(): Promise<CourierProfile | null> {
+    try {
+      return await this.request<CourierProfile>("/v1/couriers/me", "GET");
+    } catch (error) {
+      if (error instanceof CourierApiError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async checkConsent(purpose: "GEOLOCATION" | "DOCUMENT_STORAGE"): Promise<boolean> {
+    const data = await this.request<{ active: unknown }>(
+      `/v1/consents/current?purpose=${encodeURIComponent(purpose)}`,
+      "GET",
+    );
+    return data.active === true;
+  }
+
+  async grantDocumentConsent(legalDocumentId: string): Promise<void> {
+    await this.request("/v1/consents", "POST", {
+      legalDocumentId,
+      purpose: "DOCUMENT_STORAGE",
+      channel: "MOBILE",
+    });
+  }
+
+  async getAvailableOffers(): Promise<AvailableCourierOffer[]> {
+    const data = await this.request<{ offers?: unknown }>("/v1/offers/available", "GET");
+    if (!Array.isArray(data.offers)) return [];
+    return data.offers.flatMap((item: unknown) => {
+      if (typeof item !== "object" || item === null) return [];
+      const offer = item as Record<string, unknown>;
+      const id = offer["offerId"] ?? offer["id"];
+      const orderId = offer["orderId"];
+      const expiresAt = offer["expiresAt"];
+      const deliveryFeeCop = offer["deliveryFeeCop"];
+      const pickupAddress = offer["pickupAddress"];
+      const dropoffAddress = offer["dropoffAddress"];
+      const mode = offer["mode"];
+      if (
+        typeof id !== "string" ||
+        typeof orderId !== "string" ||
+        typeof expiresAt !== "string" ||
+        !Number.isFinite(Date.parse(expiresAt)) ||
+        typeof deliveryFeeCop !== "number" ||
+        !Number.isFinite(deliveryFeeCop) ||
+        typeof pickupAddress !== "string" ||
+        typeof dropoffAddress !== "string"
+      )
+        return [];
+      return [
+        {
+          id,
+          orderId,
+          expiresAt,
+          deliveryFeeCop,
+          pickupAddress,
+          dropoffAddress,
+          status: "PENDING",
+          ...(mode === "OPEN" || mode === "DIRECT" ? { mode } : {}),
+        },
+      ];
+    });
+  }
+
+  async getActiveOrder(): Promise<CourierOrderState | null> {
+    const data = await this.request<{ role: string; orders?: CourierOrderState[] }>(
+      "/v1/orders/mine",
+      "GET",
+    );
+    if (data.role !== "COURIER" || !Array.isArray(data.orders)) return null;
+    const active = data.orders.find((order) =>
+      ["ACCEPTED", "ARRIVING_PICKUP", "AT_PICKUP", "PICKED_UP", "AT_DROPOFF"].includes(
+        order.status,
+      ),
+    );
+    if (!active) return null;
+    const view: CourierOrderState = { id: active.id, status: active.status };
+    const beforePickup = ["ACCEPTED", "ARRIVING_PICKUP", "AT_PICKUP"].includes(active.status);
+    for (const key of [
+      "customerPhone",
+      "pickupAddress",
+      "dropoffAddress",
+      "restaurantName",
+    ] as const) {
+      if (typeof active[key] === "string") view[key] = active[key];
+    }
+    if (beforePickup && typeof active.restaurantPhone === "string")
+      view.restaurantPhone = active.restaurantPhone;
+    for (const key of [
+      "pickupLongitude",
+      "pickupLatitude",
+      "dropoffLongitude",
+      "dropoffLatitude",
+    ] as const) {
+      const value = active[key];
+      if (
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        (!key.startsWith("pickup") || beforePickup)
+      )
+        view[key] = value;
+    }
+    return view;
+  }
+
+  async cancelOrder(orderId: string, reason: string): Promise<{ status: string }> {
+    return this.request(`/v1/orders/${encodeURIComponent(orderId)}/cancel`, "POST", { reason });
+  }
+
+  async saveVehicle(input: VehicleInput): Promise<{ id: string; type: VehicleType }> {
+    return this.request("/v1/couriers/me/vehicle", "POST", input);
+  }
+
+  async uploadDocument(
+    type: DocumentType,
+    file: UploadFile,
+    declaredExpiresOn?: string,
+  ): Promise<{ id: string }> {
+    const form = new FormData();
+    form.append("type", type);
+    if (declaredExpiresOn) form.append("declaredExpiresOn", declaredExpiresOn);
+    // React Native acepta un objeto uri/name/type como parte binaria, no un Blob del DOM.
+    form.append("file", file as unknown as Blob);
+    return this.request("/v1/couriers/me/documents", "POST", undefined, undefined, form);
+  }
+
+  async submitVerification(): Promise<{ id: string; status: "PENDING_HUMAN" | "NEEDS_CHANGES" }> {
+    return this.request("/v1/couriers/me/verification-cases", "POST");
+  }
+
+  async getPublishedLegalDocument(
+    kind: MobilePublicLegalKind,
+  ): Promise<PublishedLegalDocument | null> {
+    if (!MOBILE_PUBLIC_LEGAL_KINDS.includes(kind)) {
+      throw new Error("Este documento no está disponible en la app.");
+    }
+    try {
+      const result = await this.request<Partial<PublishedLegalDocument> | null>(
+        `/v1/legal-documents/current/${kind}`,
+        "GET",
+      );
+      if (
+        !result ||
+        result.kind !== kind ||
+        typeof result.id !== "string" ||
+        !result.id ||
+        typeof result.version !== "string" ||
+        !result.version ||
+        typeof result.content !== "string" ||
+        !result.content.trim() ||
+        typeof result.contentHash !== "string" ||
+        !/^[a-f0-9]{64}$/i.test(result.contentHash) ||
+        typeof result.effectiveFrom !== "string" ||
+        !Number.isFinite(Date.parse(result.effectiveFrom))
+      ) {
+        throw new Error("No pudimos comprobar el texto y la versión vigentes.");
+      }
+      return result as PublishedLegalDocument;
+    } catch (error) {
+      if (error instanceof CourierApiError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async getLegalAcceptance(): Promise<LegalAcceptanceRequirement[]> {
+    const response = await this.request<{
+      requirements?: Array<LegalAcceptanceRequirement | null>;
+    } | null>("/v1/legal-documents/acceptance", "GET");
+    if (!Array.isArray(response?.requirements))
+      throw new Error("No pudimos consultar las aceptaciones.");
+    return response.requirements.filter(
+      (item): item is LegalAcceptanceRequirement =>
+        item?.role === "COURIER" &&
+        ["TERMS_ACCEPTANCE", "ACCOUNT", "DOCUMENT_STORAGE", "INTERNATIONAL_TRANSMISSION"].includes(
+          item.purpose,
+        ) &&
+        MOBILE_PUBLIC_LEGAL_KINDS.includes(item.kind as MobilePublicLegalKind),
+    );
+  }
+
+  async acceptLegalRequirement(
+    requirement: LegalAcceptanceRequirement,
+    document: PublishedLegalDocument,
+  ): Promise<void> {
+    if (
+      !requirement.current ||
+      requirement.accepted ||
+      requirement.role !== "COURIER" ||
+      requirement.kind !== document.kind ||
+      requirement.current.id !== document.id ||
+      requirement.current.contentHash !== document.contentHash ||
+      requirement.current.version !== document.version
+    ) {
+      throw new Error("La versión ya no coincide. Consulta la vigente e inténtalo de nuevo.");
+    }
+    const result = await this.request<{ legalDocumentId?: string } | null>(
+      "/v1/legal-documents/acceptance",
+      "POST",
+      {
+        role: requirement.role,
+        purpose: requirement.purpose,
+        legalDocumentId: document.id,
+        accepted: true,
+        channel: "MOBILE",
+      },
+    );
+    if (result?.legalDocumentId !== document.id) {
+      throw new Error("No pudimos comprobar el registro de tu aceptación.");
+    }
   }
 
   async getCurrentLegalDocuments(): Promise<CurrentLegalDocument[]> {
@@ -350,17 +683,26 @@ export class CourierApiClient {
     return Array.isArray(docs.documents) ? docs.documents : [];
   }
 
-  async login(identifier: string, password: string): Promise<{ token: string }> {
+  async login(
+    identifier: string,
+    password: string,
+  ): Promise<{ token: string; mustChangePassword?: boolean }> {
     const trimmed = identifier.trim();
     const payload = trimmed.includes("@")
       ? { email: trimmed, password, client: "MOBILE" }
       : { phoneE164: trimmed, password, client: "MOBILE" };
-    const res = await this.request<{ token: string }>("/v1/auth/login", "POST", payload);
+    const res = await this.request<{ token: string; mustChangePassword?: boolean }>(
+      "/v1/auth/login",
+      "POST",
+      payload,
+    );
     this.token = res.token;
     return res;
   }
 
-  async registerCourier(input: CourierRegisterInput): Promise<{ token: string }> {
+  async registerCourier(
+    input: CourierRegisterInput,
+  ): Promise<{ token: string; mustChangePassword?: boolean }> {
     if (
       !input.consents.termsAccepted ||
       !input.consents.privacyAccepted ||
@@ -373,7 +715,11 @@ export class CourierApiClient {
     }
     const payload = buildCourierRegisterPayload(input);
     try {
-      const res = await this.request<{ token: string }>("/v1/auth/register", "POST", payload);
+      const res = await this.request<{ token: string; mustChangePassword?: boolean }>(
+        "/v1/auth/register",
+        "POST",
+        payload,
+      );
       this.token = res.token;
       return res;
     } catch (err) {
@@ -450,6 +796,18 @@ export class CourierApiClient {
       }
       throw err;
     }
+  }
+
+  async revokeCurrentGeolocationConsent(): Promise<{ revoked: true }> {
+    const result = await this.request<{ revoked?: unknown } | null>(
+      "/v1/consents/geolocation/revoke",
+      "POST",
+      {},
+    );
+    if (result?.revoked !== true) {
+      throw new Error("No se pudo confirmar la revocación.");
+    }
+    return { revoked: true };
   }
 
   async revokeGeolocationConsent(consentId: string): Promise<{ revoked: true }> {

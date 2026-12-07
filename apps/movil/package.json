@@ -3,19 +3,27 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "main": "src/App.tsx",
+  "main": "src/index.ts",
   "scripts": {
     "start": "expo start --android",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest",
-    "config:public": "npx expo config --type public"
+    "config:public": "expo config --type public"
   },
   "dependencies": {
     "@domigoo/brand": "workspace:*",
     "expo": "53.0.9",
+    "expo-audio": "0.4.5",
+    "expo-file-system": "18.1.11",
+    "expo-image-manipulator": "13.1.7",
+    "expo-image-picker": "16.1.4",
+    "expo-keep-awake": "14.1.4",
+    "expo-location": "18.1.5",
+    "expo-secure-store": "14.2.3",
     "expo-status-bar": "2.2.3",
     "react": "19.0.0",
-    "react-native": "0.79.2"
+    "react-native": "0.79.2",
+    "whatwg-url-without-unicode": "8.0.0-3"
   },
   "devDependencies": {
     "@types/jest": "30.0.0",
