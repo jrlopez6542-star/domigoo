@@ -269,7 +269,11 @@ export function RestaurantArea({
               }}
             />
           ) : (
-            <>
+            <ScrollView
+              style={styles.scroll}
+              contentContainerStyle={styles.scrollInner}
+              keyboardShouldPersistTaps="handled"
+            >
               <Pressable
                 style={[styles.back, theme.button]}
                 accessibilityRole="button"
@@ -301,7 +305,7 @@ export function RestaurantArea({
                 </View>
               ) : null}
               <RestaurantOrdersScreen key={ordersKey} client={orders} />
-            </>
+            </ScrollView>
           )}
           {showNotices ? <NoticeCenter load={notices} /> : null}
           <View style={styles.top}>
@@ -443,6 +447,9 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   inner: { paddingVertical: 12 },
+  // La lista de pedidos crece; sin desplazamiento la barra inferior quedaba fuera de pantalla a 360 dp.
+  scroll: { flex: 1 },
+  scrollInner: { gap: 12, paddingBottom: 4 },
   card: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 12 },
   input: { minHeight: 44, paddingHorizontal: 12, borderRadius: 12 },
 });
