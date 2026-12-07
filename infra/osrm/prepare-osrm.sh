@@ -73,6 +73,9 @@ for profile in $profiles; do
   docker run --rm --user "$(id -u):$(id -g)" -v "$(host_path "$dir.tmp"):/data" "$image" osrm-partition /data/tocancipa.osrm
   docker run --rm --user "$(id -u):$(id -g)" -v "$(host_path "$dir.tmp"):/data" "$image" osrm-customize /data/tocancipa.osrm
   rm -f "$dir.tmp/tocancipa.osm.pbf"
+  # Lectura para el usuario sin privilegios del servicio (1000:1000). En Docker Desktop para Windows
+  # algunos archivos quedan solo para su dueño y osrm-routed falla con "Permission denied".
+  docker run --rm -v "$(host_path "$dir.tmp"):/data" "$image" chmod -R a+rX /data
   printf 'fuente=%s\nfecha=%s\nbbox=%s\nimagen=%s\nperfil=%s\n' "$base/$pbf" "$date" "$bbox" "$image" "$profile" \
     > "$dir.tmp/ORIGEN.txt"
   rm -rf "$dir"
