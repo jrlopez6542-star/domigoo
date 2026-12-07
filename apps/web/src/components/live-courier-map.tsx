@@ -2,13 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { DomigooMap } from "./domigoo-map";
+import { DomigooMap, type DomigooMapProps } from "./domigoo-map";
 import {
   liveTrackingMessage,
   readLiveTracking,
   type LiveTrackingState,
 } from "@/lib/maps/live-tracking";
 import type { PublicRoute } from "@/lib/maps/route-view";
+import { MAP_MARKER_STYLES, pinSvg } from "@/lib/maps/map-markers";
 import { TOCANCIPA_CENTER } from "@/lib/maps/tocancipa";
 import { TERMINAL_ORDER_STATUSES } from "@/lib/portal-helpers";
 
@@ -145,25 +146,78 @@ export function LiveCourierMap({
         <DomigooMap
           center={value.point ?? route?.path[0] ?? TOCANCIPA_CENTER}
           zoom={14}
-          markers={[
-            ...(value.point
-              ? [
-                  {
-                    id: "courier",
-                    point: value.point,
-                    label: "Ubicación aproximada del domiciliario",
-                  },
-                ]
-              : []),
-            ...(route
-              ? [{ id: "destination", point: route.destination, label: "Punto de entrega" }]
-              : []),
-          ]}
+          markers={
+            [
+              ...(value.point
+                ? [
+                    {
+                      id: "courier",
+                      point: value.point,
+                      label: "Ubicación aproximada del domiciliario",
+                      kind: "courier" as const,
+                    },
+                  ]
+                : []),
+              ...(route
+                ? [
+                    {
+                      id: "destination",
+                      point: route.destination,
+                      label: "Punto de entrega",
+                      kind: "destination" as const,
+                    },
+                  ]
+                : []),
+            ] satisfies DomigooMapProps["markers"]
+          }
           {...(route ? { route: route.path } : {})}
           interactive={false}
           allowZoom
           height={260}
         />
+      ) : null}
+      {value.point || route ? (
+        <ul
+          aria-label="Leyenda del mapa"
+          data-testid="tracking-map-legend"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "0.25rem 1rem",
+            listStyle: "none",
+            margin: 0,
+            padding: 0,
+            fontSize: "0.9rem",
+            color: "#334155",
+          }}
+        >
+          {value.point ? (
+            <li style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 14,
+                  height: 14,
+                  borderRadius: "50%",
+                  background: MAP_MARKER_STYLES.courier.color,
+                  border: `2px solid ${MAP_MARKER_STYLES.courier.outline}`,
+                  boxShadow: "0 0 0 1px rgba(41, 36, 62, 0.6)",
+                }}
+              />
+              {MAP_MARKER_STYLES.courier.legend}
+            </li>
+          ) : null}
+          {route ? (
+            <li style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+              <span
+                aria-hidden="true"
+                style={{ display: "inline-flex", width: 14, height: 18 }}
+                dangerouslySetInnerHTML={{ __html: pinSvg(MAP_MARKER_STYLES.destination) }}
+              />
+              {MAP_MARKER_STYLES.destination.legend}
+            </li>
+          ) : null}
+        </ul>
       ) : null}
       {route ? (
         <p

@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { makeTileSource } from "@/lib/maps/tile-source";
+import type { MapMarkerKind } from "@/lib/maps/map-markers";
 import { parseManualPoint, type MapPoint } from "@/lib/maps/tocancipa";
 
 const LiveMap = dynamic(() => import("./domigoo-map-live"), {
@@ -13,7 +14,7 @@ const LiveMap = dynamic(() => import("./domigoo-map-live"), {
 export type DomigooMapProps = {
   center: MapPoint;
   zoom: number;
-  markers: ReadonlyArray<{ id: string; point: MapPoint; label: string }>;
+  markers: ReadonlyArray<{ id: string; point: MapPoint; label: string; kind?: MapMarkerKind }>;
   pin?: MapPoint;
   /** Geometría de una ruta por calles calculada por OSRM. Nunca se traza una línea recta. */
   route?: ReadonlyArray<MapPoint>;

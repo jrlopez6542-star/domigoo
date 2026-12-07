@@ -10,6 +10,7 @@ import { isTileRequestAllowed, type TileSource } from "@/lib/maps/tile-source";
 import { tocancipaStyle } from "@/lib/maps/tocancipa-style";
 import { clampToBounds, isInsideBounds, TOCANCIPA_BOUNDS } from "@/lib/maps/tocancipa";
 import type { DomigooMapProps } from "./domigoo-map";
+import { mapMarkerStyle, pinSvg } from "@/lib/maps/map-markers";
 
 let pmtilesProtocol: Protocol | undefined;
 
@@ -150,14 +151,33 @@ export default function DomigooMapLive({
     for (const marker of markers) {
       if (!isInsideBounds(marker.point)) continue;
       const element = document.createElement("span");
-      element.textContent = "●";
-      element.style.color = "#29243e";
-      element.style.textShadow = "0 0 3px white";
-      element.style.fontSize = "25px";
+      const style = mapMarkerStyle(marker.kind);
+      element.dataset["markerKind"] = style.kind;
+      if (style.shape === "pin") {
+        element.innerHTML = pinSvg(style);
+        element.style.display = "block";
+        element.style.lineHeight = "0";
+        element.style.filter = "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35))";
+      } else if (style.shape === "circle") {
+        element.style.display = "block";
+        element.style.width = "22px";
+        element.style.height = "22px";
+        element.style.borderRadius = "50%";
+        element.style.background = style.color;
+        element.style.border = `3px solid ${style.outline}`;
+        element.style.boxShadow = "0 0 0 1px rgba(41, 36, 62, 0.6), 0 1px 3px rgba(0, 0, 0, 0.35)";
+      } else {
+        element.textContent = "●";
+        element.style.color = "#29243e";
+        element.style.textShadow = "0 0 3px white";
+        element.style.fontSize = "25px";
+      }
       element.setAttribute("role", "img");
       element.setAttribute("aria-label", marker.label);
       instances.push(
-        new Marker({ element }).setLngLat([marker.point.lng, marker.point.lat]).addTo(map),
+        new Marker({ element, anchor: style.shape === "pin" ? "bottom" : "center" })
+          .setLngLat([marker.point.lng, marker.point.lat])
+          .addTo(map),
       );
     }
     if (pin && isInsideBounds(pin)) {

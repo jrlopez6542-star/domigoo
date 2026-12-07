@@ -177,6 +177,9 @@ function AppContent() {
   const [profileDocKind, setProfileDocKind] = useState<"CC" | "CE">("CC");
   const [profileConsentRequired, setProfileConsentRequired] = useState(false);
   const actionLocked = useRef(false);
+  // El teclado de números tapa "Validar PIN": al enfocar el PIN se baja hasta el botón (solo lo
+  // necesario, para no saltar al inicio) y la tecla ✓ del teclado valida por el mismo camino.
+  const mainScroll = useRef<ScrollView | null>(null);
   const offerPollBusy = useRef(false);
   const locationPollBusy = useRef(false);
   const alertState = useRef(new OfferAlerts());
@@ -1238,6 +1241,7 @@ function AppContent() {
       {/* Con el teclado del PIN abierto, el primer toque en "Validar PIN" debe llegar al botón
           (no solo cerrar el teclado y redimensionar la vista), y arrastrar cierra el teclado. */}
       <ScrollView
+        ref={mainScroll}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -2156,6 +2160,17 @@ function AppContent() {
                   maxLength={12}
                   value={pinDigits}
                   onChangeText={setPinDigits}
+                  returnKeyType="done"
+                  onFocus={() => {
+                    setTimeout(() => {
+                      mainScroll.current?.scrollToEnd({ animated: true });
+                    }, 250);
+                  }}
+                  onSubmitEditing={() => {
+                    if (!actionLocked.current && /^\d{4,12}$/.test(pinDigits)) {
+                      onSubmitPin(state.screen === "PIN_PICKUP" ? "pickup" : "delivery");
+                    }
+                  }}
                   accessibilityLabel={
                     state.screen === "PIN_PICKUP" ? "PIN de recogida" : "PIN de entrega"
                   }
