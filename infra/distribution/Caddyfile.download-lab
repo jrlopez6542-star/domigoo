@@ -1,0 +1,30 @@
+{
+ admin off
+ auto_https off
+}
+http://:8080 {
+ root * /srv
+ header {
+  -Server
+  X-Content-Type-Options nosniff
+  X-Frame-Options DENY
+  Referrer-Policy no-referrer
+  X-Robots-Tag "noindex, nofollow"
+  Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+  Cache-Control no-store
+ }
+ @page path / /index.html /manifest.json
+ handle @page {
+  file_server
+ }
+ @apk {
+  method GET HEAD
+  path_regexp approved_local_apk ^/apk/(laboratorio|estable)/[1-9][0-9]{0,9}/[a-f0-9]{64}[.]apk$
+ }
+ handle @apk {
+  header Content-Type application/vnd.android.package-archive
+  header Cache-Control "private, max-age=86400, immutable"
+  file_server
+ }
+ respond 404
+}

@@ -1,0 +1,6 @@
+# REFERENCIA. No copiar automáticamente a %USERPROFILE%\.wslconfig.
+# Afectaría todas las distros WSL, incluidas las usadas por otros proyectos.
+[wsl2]
+memory=6GB
+processors=4
+swap=2GB

@@ -1,0 +1,213 @@
+name: domigoo-lab
+
+x-build: &build
+  context: ../..
+  dockerfile: infra/cloud-run/Dockerfile
+
+x-runtime: &runtime
+  platform: linux/amd64
+  restart: unless-stopped
+  init: true
+  pids_limit: 192
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  stop_grace_period: 30s
+  networks: [lab]
+  logging:
+    driver: json-file
+    options: { max-size: 5m, max-file: "3" }
+
+x-api-lab-environment: &api_environment
+  APP_NAME: "DOMIGOO Laboratorio Lenovo"
+  DATABASE_URL: "postgresql://domigoo_lab:domigoo-lab-synthetic-only@db:5432/domigoo_lab?sslmode=disable"
+  PIN_PEPPER: "domigoo-lab-pin-synthetic-only"
+  APP_ENCRYPTION_KEY: "domigoo-lab-encryption-synthetic-only"
+  PROXY_SHARED_SECRET: "domigoo-lab-proxy-synthetic-only"
+  CORS_ORIGINS: "http://127.0.0.1:18102,http://127.0.0.1:18103"
+  STORAGE_DRIVER: pg
+  RESEND_ENABLED: "false"
+  BILLING_ENABLED: "false"
+  DOMIGOO_EXTERNAL_CLOCKS: "1"
+
+x-probe: &probe
+  interval: 12s
+  timeout: 5s
+  retries: 6
+  start_period: 25s
+
+services:
+  db:
+    image: postgis/postgis:17-3.5@sha256:01a6a70e41e6c4467c8f55f6063555ed72db2d6662cd0d571040d42eadaeb6f6
+    platform: linux/amd64
+    restart: unless-stopped
+    cpus: 1.2
+    mem_limit: 768m
+    shm_size: 128m
+    stop_grace_period: 45s
+    pids_limit: 144
+    command: ["postgres", "-c", "max_connections=32", "-c", "shared_buffers=128MB"]
+    environment:
+      POSTGRES_DB: domigoo_lab
+      POSTGRES_USER: domigoo_lab
+      POSTGRES_PASSWORD: domigoo-lab-synthetic-only
+    volumes: [lab-data:/var/lib/postgresql/data]
+    networks: [lab, lab-worker]
+    healthcheck:
+      <<: *probe
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, domigoo_lab, -d, domigoo_lab]
+    logging:
+      driver: json-file
+      options: { max-size: 5m, max-file: "3" }
+
+  migrate:
+    <<: *runtime
+    restart: "no"
+    build:
+      <<: *build
+      target: api-migrate
+    image: domigoo/lenovo-lab-migrate:local
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: "postgresql://domigoo_lab:domigoo-lab-synthetic-only@db:5432/domigoo_lab?sslmode=disable"
+    cpus: 0.8
+    mem_limit: 512m
+    command: ["pnpm", "--filter", "@domigoo/api", "exec", "prisma", "migrate", "deploy"]
+
+  api:
+    <<: *runtime
+    build:
+      <<: *build
+      target: api
+    image: domigoo/lenovo-lab-api:local
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment: *api_environment
+    cpus: 1
+    mem_limit: 512m
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:8080/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+  web:
+    <<: *runtime
+    build:
+      <<: *build
+      target: web
+      args:
+        NEXT_PUBLIC_MAP_TILES_URL: "https://fixture.public.blob.vercel-storage.com/tocancipa.pmtiles"
+    image: domigoo/lenovo-lab-web:local
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      APP_NAME: "DOMIGOO Laboratorio Lenovo"
+      API_BASE_URL: "http://api:8080"
+      ADMIN_APP_URL: "http://127.0.0.1:18103"
+      PROXY_SHARED_SECRET: "domigoo-lab-proxy-synthetic-only"
+      NEXT_PUBLIC_MAP_TILES_URL: "https://fixture.public.blob.vercel-storage.com/tocancipa.pmtiles"
+      NODE_OPTIONS: "--import=/opt/domigoo-lenovo/lab-map.mjs"
+    volumes:
+      - ./runtime:/opt/domigoo-lenovo:ro
+    cpus: 0.8
+    mem_limit: 640m
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:8080/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+  admin:
+    <<: *runtime
+    build:
+      <<: *build
+      target: admin
+    image: domigoo/lenovo-lab-admin:local
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      APP_NAME: "DOMIGOO Laboratorio Lenovo"
+      API_BASE_URL: "http://api:8080"
+      PROXY_SHARED_SECRET: "domigoo-lab-proxy-synthetic-only"
+    cpus: 0.7
+    mem_limit: 512m
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:8080/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+  worker:
+    <<: *runtime
+    container_name: domigoo-lenovo-lab-worker
+    networks: [lab-worker]
+    image: domigoo/lenovo-lab-api:local
+    depends_on:
+      api: { condition: service_healthy }
+    environment: *api_environment
+    volumes:
+      - ./runtime:/opt/domigoo-lenovo:ro
+    command: ["node", "/opt/domigoo-lenovo/clock-supervisor.mjs"]
+    cpus: 0.6
+    mem_limit: 384m
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:19081/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+  # Docker Desktop does not publish host ports on the internal network.
+  # Only this fixed-target unprivileged TCP gateway joins the ingress bridge.
+  gateway:
+    <<: *runtime
+    image: domigoo/lenovo-lab-api:local
+    networks: [lab, lab-ingress]
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+      admin: { condition: service_healthy }
+    volumes:
+      - ./runtime/loopback-gateway.mjs:/opt/domigoo-lenovo/loopback-gateway.mjs:ro
+    command: ["node", "/opt/domigoo-lenovo/loopback-gateway.mjs"]
+    read_only: true
+    user: "1000:1000"
+    cpus: 0.25
+    mem_limit: 96m
+    ports: ["127.0.0.1:18101:18101", "127.0.0.1:18102:18102", "127.0.0.1:18103:18103"]
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "Promise.all([fetch('http://127.0.0.1:18101/health'),fetch('http://127.0.0.1:18102/'),fetch('http://127.0.0.1:18103/')]).then(r=>process.exit(r.every(x=>x.ok)?0:1)).catch(()=>process.exit(1))",
+        ]
+
+volumes:
+  lab-data:
+
+networks:
+  lab:
+    internal: true
+  lab-worker:
+    internal: true
+  lab-ingress:
+    driver: bridge

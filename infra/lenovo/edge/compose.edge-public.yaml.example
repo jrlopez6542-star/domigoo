@@ -1,0 +1,42 @@
+# REVIEW ONLY. Not used by the LAB launcher. No host port mappings here.
+# Prerequisite: a separately authorized base validated for Neon and public operation.
+# Replace the lab DNS/CORS/map/auth configs with verified production settings, not with fixture values.
+services:
+  web:
+    # Match the reviewed baseline's private application network before any future use.
+    networks: !override [PRIVATE_APP_NETWORK_TO_CONFIRM, edge-public]
+    environment:
+      ADMIN_APP_URL: "https://${DOMIGOO_PUBLIC_HOST:-no-config.invalid}/administracion"
+  edge-public-review:
+    profiles: [public-edge-review]
+    image: caddy:2.11.9-alpine@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424
+    platform: linux/amd64
+    environment:
+      DOMIGOO_PUBLIC_HOST: "${DOMIGOO_PUBLIC_HOST:-}"
+    # Refuse runtime; future authorization requires a separate reviewed revision.
+    entrypoint: [/bin/sh, -ec]
+    command: ["printf '%s\n' 'Publicacion no habilitada en INFRA-LOCAL-003'; exit 1"]
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 96
+    networks: [edge-public, acme-egress]
+    volumes:
+      - ./edge:/etc/caddy:ro
+      - edge-public-data:/data
+      - edge-public-config:/config
+    logging:
+      driver: json-file
+      options: { max-size: 2m, max-file: "3" }
+networks:
+  PRIVATE_APP_NETWORK_TO_CONFIRM:
+    internal: true
+  edge-public:
+    internal: true
+  acme-egress:
+volumes:
+  edge-public-data:
+  edge-public-config:

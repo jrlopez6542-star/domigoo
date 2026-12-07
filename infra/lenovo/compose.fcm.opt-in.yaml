@@ -1,0 +1,12 @@
+# Opt-in only after approval, valid isolated Neon target, and verified FCM service account.
+# Do not combine with the synthetic lab profile.
+services:
+  worker:
+    environment:
+      FCM_ENABLED: "true"
+      FCM_PROJECT_ID: "${DOMIGOO_FCM_PROJECT_ID:?Set the authorized FCM project}"
+      FCM_SERVICE_ACCOUNT_FILE: /run/secrets/domigoo_fcm_service_account
+    secrets: [domigoo_fcm_service_account]
+secrets:
+  domigoo_fcm_service_account:
+    file: "${DOMIGOO_FCM_SERVICE_ACCOUNT_FILE:?Set the local path to the approved service account file}"

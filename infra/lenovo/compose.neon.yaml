@@ -1,0 +1,155 @@
+name: domigoo-neon
+
+x-build: &build
+  context: ../..
+  dockerfile: infra/cloud-run/Dockerfile
+
+x-runtime: &runtime
+  platform: linux/amd64
+  restart: unless-stopped
+  init: true
+  pids_limit: 192
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  stop_grace_period: 30s
+  logging:
+    driver: json-file
+    options: { max-size: 5m, max-file: "3" }
+
+x-api-env: &api_environment
+  APP_NAME: DOMIGOO
+  DATABASE_URL: "${DOMIGOO_NEON_DATABASE_URL:?Usa un archivo de entorno Neon explícito}"
+  DOMIGOO_NEON_MODE: "${DOMIGOO_NEON_MODE:-}"
+  DOMIGOO_NEON_ENDPOINT: "${DOMIGOO_NEON_ENDPOINT:-}"
+  DOMIGOO_NEON_DATABASE: "${DOMIGOO_NEON_DATABASE:-}"
+  DOMIGOO_NEON_EXCLUDED_ENDPOINTS: "${DOMIGOO_NEON_EXCLUDED_ENDPOINTS:-}"
+  PIN_PEPPER: "${DOMIGOO_NEON_PIN_PEPPER:?Falta secreto PIN}"
+  APP_ENCRYPTION_KEY: "${DOMIGOO_NEON_APP_ENCRYPTION_KEY:?Falta secreto de cifrado}"
+  PROXY_SHARED_SECRET: "${DOMIGOO_NEON_PROXY_SHARED_SECRET:?Falta secreto BFF}"
+  STORAGE_DRIVER: pg
+  BILLING_ENABLED: "${DOMIGOO_NEON_BILLING_ENABLED:-false}"
+  RESEND_ENABLED: "false"
+  DOMIGOO_EXTERNAL_CLOCKS: "1"
+
+x-probe: &probe
+  interval: 12s
+  timeout: 5s
+  retries: 6
+  start_period: 25s
+
+services:
+  api:
+    <<: *runtime
+    profiles: [neon]
+    build:
+      <<: *build
+      target: api
+    image: domigoo/lenovo-neon-api:local
+    environment: *api_environment
+    volumes:
+      - ./runtime:/opt/domigoo-lenovo:ro
+    command: ["node", "/opt/domigoo-lenovo/guard-neon.mjs", "api"]
+    networks: [ui, api-egress]
+    cpus: 1
+    mem_limit: 512m
+    ports: ["127.0.0.1:18101:8080"]
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:8080/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+  web:
+    <<: *runtime
+    profiles: [neon]
+    build:
+      <<: *build
+      target: web
+      args:
+        NEXT_PUBLIC_MAP_TILES_URL: "${DOMIGOO_NEON_MAP_TILES_URL:?Falta una fuente HTTPS de mapa previamente aprobada}"
+    image: domigoo/lenovo-neon-web:local
+    networks: [ui, map-egress]
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      API_BASE_URL: "http://api:8080"
+      ADMIN_APP_URL: "http://127.0.0.1:18103"
+      PROXY_SHARED_SECRET: "${DOMIGOO_NEON_PROXY_SHARED_SECRET:?Falta secreto BFF}"
+      NEXT_PUBLIC_MAP_TILES_URL: "${DOMIGOO_NEON_MAP_TILES_URL:?Falta una fuente HTTPS de mapa previamente aprobada}"
+    cpus: 0.8
+    mem_limit: 640m
+    ports: ["127.0.0.1:18102:8080"]
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:8080/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+  admin:
+    <<: *runtime
+    profiles: [neon]
+    build:
+      <<: *build
+      target: admin
+    image: domigoo/lenovo-neon-admin:local
+    networks: [ui]
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      API_BASE_URL: "http://api:8080"
+      PROXY_SHARED_SECRET: "${DOMIGOO_NEON_PROXY_SHARED_SECRET:?Falta secreto BFF}"
+    cpus: 0.7
+    mem_limit: 512m
+    ports: ["127.0.0.1:18103:8080"]
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:8080/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+  worker:
+    <<: *runtime
+    container_name: domigoo-lenovo-neon-worker
+    profiles: [worker]
+    image: domigoo/lenovo-neon-api:local
+    networks: [worker-egress]
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      <<: *api_environment
+      DOMIGOO_NEON_WORKER_ENABLE: "${DOMIGOO_NEON_WORKER_ENABLE:-}"
+      DOMIGOO_NEON_PUSH_MODE: "${DOMIGOO_NEON_PUSH_MODE:-}"
+
+    volumes:
+      - ./runtime:/opt/domigoo-lenovo:ro
+    command: ["node", "/opt/domigoo-lenovo/guard-neon.mjs", "worker"]
+    cpus: 0.6
+    mem_limit: 384m
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:19081/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+networks:
+  ui:
+    internal: true
+  api-egress:
+  worker-egress:
+  map-egress:

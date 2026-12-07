@@ -1,0 +1,57 @@
+# Candidate for a separate native API origin. Not imported by any existing site.
+# Keep the server guards enabled. Only explicitly listed HTTP methods/routes are proxied.
+(edge_native_api) {
+ log {
+  output stderr
+  import edge_log_format
+ }
+ @native_read {
+  method GET
+  path_regexp native_read ^/v1/(devices/notifications/recent|auth/me|couriers/me|consents/current|offers/available|orders/mine|legal-documents/(acceptance|current(/[A-Z_]{1,64})?))$
+ }
+ @native_write {
+  method POST
+  path_regexp native_write ^/v1/(devices/push-token|auth/(login|register|logout|change-password)|couriers(/me/(vehicle|documents|verification-cases|availability|location))?|consents(/(geolocation|[A-Za-z0-9_-]{1,96})/revoke)?|legal-documents/acceptance|offers/[A-Za-z0-9_-]{1,96}/(accept|decline)|orders/[A-Za-z0-9_-]{1,96}/(cancel|arrive-pickup|at-pickup|at-dropoff|pickup-pin|delivery-pin))$
+ }
+ @native_delete {
+  method DELETE
+  path_regexp native_delete ^/v1/devices/[0-9A-Fa-f-]{36}$
+ }
+ route {
+  header {
+   -Server
+   -X-Powered-By
+   X-Content-Type-Options nosniff
+   Cache-Control no-store
+   Referrer-Policy no-referrer
+  }
+  request_body {
+   max_size 12MiB
+  }
+  reverse_proxy @native_read {$DOMIGOO_NATIVE_UPSTREAM:api:8080} {
+   import edge_native_transport
+  }
+  reverse_proxy @native_write {$DOMIGOO_NATIVE_UPSTREAM:api:8080} {
+   import edge_native_transport
+  }
+  reverse_proxy @native_delete {$DOMIGOO_NATIVE_UPSTREAM:api:8080} {
+   import edge_native_transport
+  }
+  respond 404
+ }
+}
+
+(edge_native_transport) {
+ header_up X-Forwarded-For {remote_host}
+ header_up X-Forwarded-Proto {scheme}
+ header_up X-Forwarded-Host {hostport}
+ header_up -Forwarded
+ header_up -X-Real-IP
+ header_up -X-Domigoo-Client-IP
+ header_up -X-Domigoo-Proxy-Secret
+ header_up -X-Forwarded-Port
+ transport http {
+  dial_timeout 4s
+  response_header_timeout 30s
+ }
+}

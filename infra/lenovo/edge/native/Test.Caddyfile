@@ -1,0 +1,12 @@
+{
+ admin off
+ auto_https off
+}
+import /baseline/EdgeCommon.caddy
+import /candidate/EdgeNative.caddy
+http://:18880 {
+ import edge_native_api
+}
+http://127.0.0.1:18881 {
+ respond "synthetic-backend" 200
+}

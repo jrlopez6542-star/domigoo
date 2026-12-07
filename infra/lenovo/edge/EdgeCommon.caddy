@@ -1,0 +1,51 @@
+(edge_log_format) {
+	format filter {
+		wrap json
+		fields {
+			request>headers delete
+			request>uri delete
+			request>host delete
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			resp_headers delete
+			error delete
+		}
+	}
+}
+
+(edge_public_web) {
+	log {
+		output stderr
+		import edge_log_format
+	}
+	# Rate limiting is implemented in DOMIGOO, not by a third-party Caddy build.
+	@private path_regexp edge_private (?i)^/(?:[.](?:git|env)(?:[./]|$)|(?:admin|administracion|panel|internal|interno|cron|maintenance|tick|metrics|ready|health|openapi(?:[.]json)?|swagger|api-docs|docs|v1|debug)(?:/|$)|api/(?:(?:legal/catalog|internal|admin|cron|ready|health)(?:/|$)|proxy/(?:admin|internal|cron|maintenance|metrics|health|ready|tick)(?:/|$)))
+	route {
+		header {
+			-X-Powered-By
+			-Server
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+		}
+		respond @private 404
+		request_body {
+			max_size 20MiB
+		}
+		reverse_proxy {$DOMIGOO_EDGE_UPSTREAM:web:8080} {
+			# Direct HTTPS only. Do not reuse this trust configuration behind another proxy.
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {hostport}
+			header_up -Forwarded
+			header_up -X-Real-IP
+			header_up -X-Domigoo-Client-IP
+			header_up -X-Domigoo-Proxy-Secret
+			header_up -X-Forwarded-Port
+			transport http {
+				dial_timeout 4s
+				response_header_timeout 30s
+			}
+		}
+	}
+}
