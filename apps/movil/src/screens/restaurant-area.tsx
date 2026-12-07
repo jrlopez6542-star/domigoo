@@ -1,8 +1,10 @@
 import * as SecureStore from "expo-secure-store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { CourierApiClient } from "../api/client";
 import { RestaurantOrdersClient, RestaurantOrdersError } from "../api/restaurant-orders";
+import { RestaurantDraftsClient } from "../api/restaurant-drafts";
+import { RestaurantDraftScreen } from "./restaurant-draft";
 import { RestaurantOrdersScreen } from "./restaurant-orders";
 import { NoticeCenter } from "./notices";
 import { Text, TextInput, useDesign } from "../ui/design";
@@ -11,7 +13,15 @@ import { sessionKeyForOrigin } from "../state/session";
 type Status = "checking" | "login" | "ready" | "offline";
 const invalidSession = (e: unknown) => e instanceof RestaurantOrdersError && e.kind === "access";
 
-export function RestaurantArea({ apiOrigin, onBack }: { apiOrigin: string; onBack: () => void }) {
+export function RestaurantArea({
+  apiOrigin,
+  webOrigin = null,
+  onBack,
+}: {
+  apiOrigin: string;
+  webOrigin?: string | null;
+  onBack: () => void;
+}) {
   const { palette } = useDesign();
   const storageKey = sessionKeyForOrigin(apiOrigin) + "_restaurant";
   const [client] = useState(() => new CourierApiClient(apiOrigin));
@@ -25,6 +35,15 @@ export function RestaurantArea({ apiOrigin, onBack }: { apiOrigin: string; onBac
         allowPrivateLab: apiOrigin === "http://127.0.0.1:18101",
       }),
   );
+  const [drafts] = useState(
+    () =>
+      new RestaurantDraftsClient(apiOrigin, () => Promise.resolve(token.current), undefined, {
+        allowPrivateLab: apiOrigin === "http://127.0.0.1:18101",
+      }),
+  );
+  const [drafting, setDrafting] = useState(false);
+  const [draftSaved, setDraftSaved] = useState(false);
+  const [ordersKey, setOrdersKey] = useState(0);
   const [status, setStatus] = useState<Status>("checking");
   const [feedback, setFeedback] = useState("");
   const [identifier, setIdentifier] = useState("");
@@ -147,7 +166,51 @@ export function RestaurantArea({ apiOrigin, onBack }: { apiOrigin: string; onBac
       </View>
       {status === "ready" ? (
         <>
-          <RestaurantOrdersScreen client={orders} />
+          {drafting ? (
+            <RestaurantDraftScreen
+              client={drafts}
+              onBack={(notice) => {
+                setDrafting(false);
+                setOrdersKey((value) => value + 1);
+                setDraftSaved(Boolean(notice));
+                setFeedback(notice ?? "");
+              }}
+            />
+          ) : (
+            <>
+              <Pressable
+                style={[styles.back, theme.button]}
+                accessibilityRole="button"
+                onPress={() => {
+                  setFeedback("");
+                  setDraftSaved(false);
+                  setDrafting(true);
+                }}
+              >
+                <Text style={{ color: palette.onPrimary, fontWeight: "700" }}>Nuevo domicilio</Text>
+              </Pressable>
+              {draftSaved ? (
+                <View style={[styles.card, theme.panel]}>
+                  <Text>
+                    Para publicar, elige en el mapa el punto de entrega, cotiza la tarifa y confirma
+                    el aviso al cliente desde el portal web del restaurante.
+                  </Text>
+                  {webOrigin ? (
+                    <Pressable
+                      style={[styles.back, theme.neutral]}
+                      accessibilityRole="link"
+                      onPress={() => void Linking.openURL(`${webOrigin}/restaurante`)}
+                    >
+                      <Text>Publicar en el portal web</Text>
+                    </Pressable>
+                  ) : (
+                    <Text>El enlace al portal web no está configurado en esta versión.</Text>
+                  )}
+                </View>
+              ) : null}
+              <RestaurantOrdersScreen key={ordersKey} client={orders} />
+            </>
+          )}
           {showNotices ? <NoticeCenter load={notices} /> : null}
           <View style={styles.top}>
             <Pressable

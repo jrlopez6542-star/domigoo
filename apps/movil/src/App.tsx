@@ -1164,6 +1164,7 @@ function AppContent() {
         <NativeHeader />
         <RestaurantArea
           apiOrigin={API_URL}
+          webOrigin={MOBILE_WEB_BASE_URL}
           onBack={() => {
             setRestaurantArea(false);
           }}
