@@ -75,7 +75,14 @@ describe("OffersRepository.accept (transaccionalidad e idempotencia concurrente)
       }
       if (sql.includes("FROM couriers c")) {
         return {
-          rows: [{ courierId, courierStatus: "APPROVED", availabilityState: "ON_SERVICE" }],
+          rows: [
+            {
+              courierId,
+              courierStatus: "APPROVED",
+              vehicleCommerciallyEligible: true,
+              availabilityState: "ON_SERVICE",
+            },
+          ],
         };
       }
       if (sql.includes("FROM dispatch_offers d")) {
@@ -101,7 +108,14 @@ describe("OffersRepository.accept (transaccionalidad e idempotencia concurrente)
       }
       if (sql.includes("FROM couriers c")) {
         return {
-          rows: [{ courierId, courierStatus: "APPROVED", availabilityState: "ON_SERVICE" }],
+          rows: [
+            {
+              courierId,
+              courierStatus: "APPROVED",
+              vehicleCommerciallyEligible: true,
+              availabilityState: "ON_SERVICE",
+            },
+          ],
         };
       }
       if (sql.includes("FROM dispatch_offers d")) {
@@ -126,7 +140,14 @@ describe("OffersRepository.accept (transaccionalidad e idempotencia concurrente)
       }
       if (sql.includes("FROM couriers c")) {
         return {
-          rows: [{ courierId, courierStatus: "APPROVED", availabilityState: "ON_SERVICE" }],
+          rows: [
+            {
+              courierId,
+              courierStatus: "APPROVED",
+              vehicleCommerciallyEligible: true,
+              availabilityState: "ON_SERVICE",
+            },
+          ],
         };
       }
       if (sql.includes("FROM dispatch_offers d")) {
@@ -160,7 +181,14 @@ describe("OffersRepository.accept (transaccionalidad e idempotencia concurrente)
       }
       if (sql.includes("FROM couriers c")) {
         return {
-          rows: [{ courierId, courierStatus: "APPROVED", availabilityState: "ON_SERVICE" }],
+          rows: [
+            {
+              courierId,
+              courierStatus: "APPROVED",
+              vehicleCommerciallyEligible: true,
+              availabilityState: "ON_SERVICE",
+            },
+          ],
         };
       }
       if (sql.includes("FROM dispatch_offers d")) {
@@ -191,7 +219,14 @@ describe("OffersRepository.accept (transaccionalidad e idempotencia concurrente)
       }
       if (sql.includes("FROM couriers c")) {
         return {
-          rows: [{ courierId, courierStatus: "APPROVED", availabilityState: "ON_SERVICE" }],
+          rows: [
+            {
+              courierId,
+              courierStatus: "APPROVED",
+              vehicleCommerciallyEligible: true,
+              availabilityState: "ON_SERVICE",
+            },
+          ],
         };
       }
       return { rows: [] };
@@ -208,7 +243,14 @@ describe("OffersRepository.accept (transaccionalidad e idempotencia concurrente)
       }
       if (sql.includes("FROM couriers c")) {
         return {
-          rows: [{ courierId, courierStatus: "APPROVED", availabilityState: "ON_SERVICE" }],
+          rows: [
+            {
+              courierId,
+              courierStatus: "APPROVED",
+              vehicleCommerciallyEligible: true,
+              availabilityState: "ON_SERVICE",
+            },
+          ],
         };
       }
       return { rows: [] };
@@ -225,7 +267,14 @@ describe("OffersRepository.accept (transaccionalidad e idempotencia concurrente)
       }
       if (sql.includes("FROM couriers c")) {
         return {
-          rows: [{ courierId, courierStatus: "APPROVED", availabilityState: "ON_SERVICE" }],
+          rows: [
+            {
+              courierId,
+              courierStatus: "APPROVED",
+              vehicleCommerciallyEligible: true,
+              availabilityState: "ON_SERVICE",
+            },
+          ],
         };
       }
       if (sql.includes("FROM dispatch_offers d")) {
@@ -286,7 +335,16 @@ describe("OffersRepository.accept (transaccionalidad e idempotencia concurrente)
                 releaseThisLock = resolveLock;
 
                 const availabilityState = committed ? "ON_SERVICE" : "AVAILABLE";
-                return { rows: [{ courierId, courierStatus: "APPROVED", availabilityState }] };
+                return {
+                  rows: [
+                    {
+                      courierId,
+                      courierStatus: "APPROVED",
+                      vehicleCommerciallyEligible: true,
+                      availabilityState,
+                    },
+                  ],
+                };
               }
               if (sql.includes("FROM dispatch_offers d") && !sql.includes("FOR UPDATE")) {
                 return {
@@ -435,7 +493,16 @@ describe("OffersRepository.accept y decline (ORDEN 017)", () => {
           return { rows: [] };
         }
         if (sql.includes("FROM couriers c")) {
-          return { rows: [{ courierId, courierStatus, availabilityState: "AVAILABLE" }] };
+          return {
+            rows: [
+              {
+                courierId,
+                courierStatus,
+                vehicleCommerciallyEligible: true,
+                availabilityState: "AVAILABLE",
+              },
+            ],
+          };
         }
         return { rows: [] };
       });
@@ -451,13 +518,43 @@ describe("OffersRepository.accept y decline (ORDEN 017)", () => {
     },
   );
 
+  it("no acepta una oferta histórica si el vehículo no está habilitado comercialmente", async () => {
+    const { repo, queries } = makeRepo((sql) => {
+      if (sql.includes("FROM couriers c")) {
+        return {
+          rows: [
+            {
+              courierId,
+              courierStatus: "APPROVED",
+              vehicleCommerciallyEligible: false,
+              availabilityState: "AVAILABLE",
+            },
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+    expect(await repo.accept(offerId, userId, "key-b05-blocked", {})).toBe("conflict");
+    expect(queries).toContain("ROLLBACK");
+    expect(queries.some((sql) => sql.includes("UPDATE orders"))).toBe(false);
+  });
+
   it("accept devuelve conflict sin mutar si la oferta ya está CANCELLED", async () => {
     const { repo, queries, isReleased } = makeRepo((sql) => {
       if (sql.includes("FROM idempotency_keys")) {
         return { rows: [] };
       }
       if (sql.includes("FROM couriers c")) {
-        return { rows: [{ courierId, courierStatus: "APPROVED", availabilityState: "AVAILABLE" }] };
+        return {
+          rows: [
+            {
+              courierId,
+              courierStatus: "APPROVED",
+              vehicleCommerciallyEligible: true,
+              availabilityState: "AVAILABLE",
+            },
+          ],
+        };
       }
       if (sql.includes("FOR UPDATE OF o, d")) {
         return {

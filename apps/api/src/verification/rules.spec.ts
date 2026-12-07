@@ -125,7 +125,7 @@ describe("reglas automáticas", () => {
     expect(requiredDocuments("ELECTRIC")).toEqual(nonMotorTypes);
   });
 
-  it("ORDEN 061: bicicleta y eléctrico con los 3 documentos pasan y marcan placa/SOAT/técnico como NOT_APPLICABLE", () => {
+  it("ORDEN 061: bicicleta pasa; eléctrico declarado no queda habilitado por el expediente preliminar", () => {
     for (const nonMotor of [bicycleVehicle, electricVehicle]) {
       const checks = evaluateRules(
         facts({
@@ -133,9 +133,13 @@ describe("reglas automáticas", () => {
           documents: documents("image/jpeg", 2048, nonMotorTypes),
         }),
       );
-      expect(decideCase(checks)).toBe("PENDING_HUMAN");
+      expect(decideCase(checks)).toBe(
+        nonMotor.type === "ELECTRIC" ? "NEEDS_CHANGES" : "PENDING_HUMAN",
+      );
       expect(checks.find((c) => c.code === "REQUIRED_DOCUMENTS")?.outcome).toBe("PASS");
-      expect(checks.find((c) => c.code === "VEHICLE_TYPE_ALLOWED")?.outcome).toBe("PASS");
+      expect(checks.find((c) => c.code === "VEHICLE_TYPE_ALLOWED")?.outcome).toBe(
+        nonMotor.type === "ELECTRIC" ? "FAIL" : "PASS",
+      );
       expect(checks.find((c) => c.code === "PLATE_UNIQUE")?.outcome).toBe("NOT_APPLICABLE");
       expect(checks.find((c) => c.code === "SOAT_VALID")?.outcome).toBe("NOT_APPLICABLE");
       expect(checks.find((c) => c.code === "TECH_VALID")?.outcome).toBe("NOT_APPLICABLE");

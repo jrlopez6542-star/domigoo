@@ -1,3 +1,4 @@
+import { electricVehicleReview } from "../couriers/vehicle-classification.js";
 import { ALLOWED_DOCUMENT_MIMES, MAX_DOCUMENT_BYTES } from "../storage/object-storage.js";
 
 export const VEHICLE_TYPES = ["MOTORCYCLE", "BICYCLE", "ELECTRIC"] as const;
@@ -24,7 +25,8 @@ export type RuleCode = (typeof RULE_CODES)[number];
 export const RULE_CODE_LABELS: Record<RuleCode, string> = {
   REQUIRED_DOCUMENTS: "Documentos obligatorios completos",
   FILE_BOUNDS: "Formato y tamaño de archivos válidos",
-  VEHICLE_TYPE_ALLOWED: "Vehículo activo de tipo permitido (moto, bicicleta o eléctrico)",
+  VEHICLE_TYPE_ALLOWED:
+    "Vehículo activo de tipo habilitado para operación comercial (moto o bicicleta convencional)",
   VEHICLE_MOTORCYCLE: "Vehículo activo tipo motocicleta (histórico)",
   PLATE_UNIQUE: "Placa única entre vehículos activos",
   SOAT_VALID: "SOAT vigente",
@@ -54,6 +56,7 @@ export type RuleVehicle = {
   plate: string | null;
   status: string;
   soatExpiresOn: string | null;
+  declaredElectricCategory?: string | null;
   techExpiresOn: string | null;
 };
 
@@ -105,10 +108,13 @@ export function evaluateRules(facts: RuleFacts): RuleCheck[] {
     fileBounds(present),
     check(
       "VEHICLE_TYPE_ALLOWED",
-      vehicle !== null && vehicle.status === "ACTIVE" && isVehicleType(vehicle.type)
+      vehicle !== null &&
+        vehicle.status === "ACTIVE" &&
+        isVehicleType(vehicle.type) &&
+        vehicle.type !== "ELECTRIC"
         ? "PASS"
         : "FAIL",
-      {},
+      vehicle?.type === "ELECTRIC" ? electricVehicleReview(vehicle.declaredElectricCategory) : {},
     ),
     !isMotorcycle
       ? check("PLATE_UNIQUE", "NOT_APPLICABLE", {})

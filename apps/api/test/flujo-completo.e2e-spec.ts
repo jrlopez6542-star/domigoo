@@ -10,7 +10,7 @@ import { OutboxRepository } from "../src/notifications/outbox.repository.js";
 import { PUSH_SENDER, RecordingPushSender } from "../src/notifications/push-sender.port.js";
 import { setupOpenApi } from "../src/openapi.js";
 import { migrateDatabase } from "./migrate.js";
-import { resetDatabase } from "./reset-db.js";
+import { resetDatabase, TEST_CONTACT_DECLARATION } from "./reset-db.js";
 import { registerSetupSuperadmin } from "./setup-superadmin.js";
 
 const databaseUrl =
@@ -328,7 +328,7 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
 
   beforeEach(async () => {
     resetLoginThrottle();
-    await resetDatabase(databaseUrl);
+    await resetDatabase(databaseUrl, { seedContactNotice: true });
     currentApp = await createApp(env);
   });
 
@@ -450,7 +450,7 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
           customerName: "Cliente M40",
           customerPhone: "+573007774000",
           dropoffAddress: "Carrera 5 # 12-30",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.92,
           latitude: 4.97,
         })
@@ -506,6 +506,16 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
         .expect(404);
       expect(unassignedStep.body).toEqual(missingStep.body);
 
+      // El mismo pedido que cerrará por PIN se sigue con coordenadas ficticias.
+      const linkRes = await request(server())
+        .post(`/v1/orders/${orderId}/tracking-link`)
+        .set("Cookie", ownerCookie)
+        .expect(201);
+      const trackingToken = String(record(linkRes.body)["token"]);
+      const beforePickup = await request(server()).get(`/v1/tracking/${trackingToken}`).expect(200);
+      expect(record(beforePickup.body)["courierLocation"]).toBeNull();
+      expect(record(beforePickup.body)["deliveryPin"]).toBeUndefined();
+
       // 9. arrive-pickup -> at-pickup -> PIN incorrecto (422) -> PIN correcto de recogida (PICKED_UP)
       await request(server())
         .post(`/v1/orders/${orderId}/arrive-pickup`)
@@ -546,6 +556,40 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
         .expect(201);
       expect(record(pickedUp.body)["status"]).toBe("PICKED_UP");
 
+      await request(server())
+        .post("/v1/couriers/me/location")
+        .set("Authorization", `Bearer ${courier1.token}`)
+        .send({ longitude: -73.91354, latitude: 4.96584, accuracyM: 10 })
+        .expect(201);
+      const firstPoint = await request(server()).get(`/v1/tracking/${trackingToken}`).expect(200);
+      expect(record(firstPoint.body)["status"]).toBe("PICKED_UP");
+      expect(record(firstPoint.body)["courierLocation"]).toMatchObject({
+        longitude: -73.9135,
+        latitude: 4.9658,
+      });
+      await request(server())
+        .post("/v1/couriers/me/location")
+        .set("Authorization", `Bearer ${courier1.token}`)
+        .send({ longitude: -73.91404, latitude: 4.96624, accuracyM: 10 })
+        .expect(201);
+      const coalesced = await request(server()).get(`/v1/tracking/${trackingToken}`).expect(200);
+      expect(record(coalesced.body)["courierLocation"]).toMatchObject({ longitude: -73.9135 });
+      // El servidor conserva un punto por ventana de 10 segundos durante el servicio.
+      await new Promise<void>((resolve) => setTimeout(resolve, 10_250));
+      await request(server())
+        .post("/v1/couriers/me/location")
+        .set("Authorization", `Bearer ${courier1.token}`)
+        .send({ longitude: -73.91404, latitude: 4.96624, accuracyM: 10 })
+        .expect(201);
+      const secondPoint = await request(server()).get(`/v1/tracking/${trackingToken}`).expect(200);
+      expect(record(secondPoint.body)["courierLocation"]).toMatchObject({
+        longitude: -73.914,
+        latitude: 4.9662,
+      });
+      for (const field of ["customerPhone", "dropoffAddress", "courierLastName", "vehiclePlate"]) {
+        expect(record(secondPoint.body)[field]).toBeUndefined();
+      }
+
       // 10. Actualización del trayecto (at-dropoff)
       await request(server())
         .post(`/v1/orders/${orderId}/at-dropoff`)
@@ -553,11 +597,6 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
         .expect(201);
 
       // 11. Enlace de tracking, PIN de entrega incorrecto (422) y validación correcta -> DELIVERED
-      const linkRes = await request(server())
-        .post(`/v1/orders/${orderId}/tracking-link`)
-        .set("Cookie", ownerCookie)
-        .expect(201);
-      const trackingToken = String(record(linkRes.body)["token"]);
 
       const trackDropoff = await request(server()).get(`/v1/tracking/${trackingToken}`).expect(200);
       expect(record(trackDropoff.body)["status"]).toBe("AT_DROPOFF");
@@ -603,6 +642,7 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
         .expect(200);
       expect(record(trackDelivered.body)["status"]).toBe("DELIVERED");
       expect(record(trackDelivered.body)["deliveryPin"]).toBeUndefined();
+      expect(record(trackDelivered.body)["courierLocation"]).toBeNull();
     } finally {
       await pool.end();
     }
@@ -675,7 +715,7 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
           customerName: "Cliente Lock",
           customerPhone: "+573007774001",
           dropoffAddress: "Calle 8 # 9-10",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.92,
           latitude: 4.97,
         })
@@ -840,7 +880,7 @@ describe("flujo completo de punta a punta, casos negativos y concurrencia (M40)"
           customerName: "Cliente Race",
           customerPhone: "+573007774002",
           dropoffAddress: "Avenida 1 # 2-30",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.92,
           latitude: 4.97,
         })

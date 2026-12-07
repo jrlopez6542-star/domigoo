@@ -1,10 +1,15 @@
+import { TEST_CONTACT_NOTICE } from "../../test/reset-db.js";
 import type { Database } from "../database.js";
 import { GeoRepository } from "../geo/geo.repository.js";
 import { SubscriptionRepository } from "../subscriptions/subscription.repository.js";
 import { TariffRepository } from "../tariffs/tariff.repository.js";
 import { PublishRepository } from "./publish.repository.js";
 
-function setupTransactionalPublish(agreedFeeCop = 5500) {
+function setupTransactionalPublish(
+  agreedFeeCop = 5500,
+  withNotice = true,
+  roleTerms: { documentId: string; previouslyAccepted: boolean } | null = null,
+) {
   const clientQueries: string[] = [];
   const clientParams: unknown[][] = [];
   const poolQueries: string[] = [];
@@ -76,6 +81,21 @@ function setupTransactionalPublish(agreedFeeCop = 5500) {
       if (sql.includes(`SELECT "userId" FROM couriers`)) {
         return Promise.resolve({ rows: [{ userId: "user-cour-1" }], rowCount: 1 });
       }
+      if (sql.includes("WITH role_doc AS")) {
+        return Promise.resolve({
+          rows: [
+            {
+              documentId: roleTerms?.documentId ?? null,
+              accepted:
+                roleTerms !== null &&
+                (roleTerms.previouslyAccepted || params?.[1] === roleTerms.documentId),
+            },
+          ],
+        });
+      }
+      if (sql.includes("FROM legal_documents")) {
+        return Promise.resolve({ rows: withNotice ? [TEST_CONTACT_NOTICE] : [] });
+      }
       if (sql.includes("INSERT INTO dispatch_offers")) {
         return Promise.resolve({ rows: [{ id: "offer-1" }], rowCount: 1 });
       }
@@ -118,7 +138,7 @@ describe("PublishRepository transacción sin segunda conexión de pool (ORDEN 01
       longitude: -73.92,
       latitude: 4.97,
       at: new Date("2026-11-24T15:00:00Z"),
-      customerDataDeclaration: {},
+      customerDataDeclaration: { presentedNotice: TEST_CONTACT_NOTICE },
     });
 
     expect(result).toEqual({
@@ -148,7 +168,7 @@ describe("PublishRepository transacción sin segunda conexión de pool (ORDEN 01
       longitude: -73.92,
       latitude: 4.97,
       at: new Date("2026-11-24T15:00:00Z"),
-      customerDataDeclaration: {},
+      customerDataDeclaration: { presentedNotice: TEST_CONTACT_NOTICE },
     });
 
     expect(result).toEqual({
@@ -174,6 +194,72 @@ describe("PublishRepository transacción sin segunda conexión de pool (ORDEN 01
     expect(getReleased()).toBe(true);
   });
 
+  it.each(["DIRECT", "OPEN"] as const)("revierte %s si no hay aviso vigente", async (mode) => {
+    const { publish, clientQueries, getReleased } = setupTransactionalPublish(5500, false);
+    const input = {
+      userId: "owner-1",
+      orderId: "order-1",
+      customerName: "Sintético",
+      customerPhone: "+573001110160",
+      dropoffAddress: "Destino de prueba",
+      longitude: -73.92,
+      latitude: 4.97,
+      at: new Date("2026-11-24T15:00:00Z"),
+      customerDataDeclaration: { presentedNotice: TEST_CONTACT_NOTICE },
+    };
+    await expect(
+      mode === "DIRECT"
+        ? publish.publishDirect({ ...input, courierId: "cour-1" })
+        : publish.publishOpen(input),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(clientQueries.at(-1)).toBe("ROLLBACK");
+    expect(clientQueries).not.toContain("COMMIT");
+    expect(
+      clientQueries.some((q) => q.includes("INSERT INTO order_customer_data_declarations")),
+    ).toBe(false);
+    expect(getReleased()).toBe(true);
+  });
+
+  it.each([
+    ["stale", false, "old-role-id", false],
+    ["new explicit", false, "role-new", true],
+    ["prior current", true, undefined, true],
+  ] as const)("términos de restaurante %s", async (_name, previouslyAccepted, accepted, ok) => {
+    const { publish, clientQueries, clientParams } = setupTransactionalPublish(5500, true, {
+      documentId: "role-new",
+      previouslyAccepted,
+    });
+    const result = publish.publishOpen({
+      orderId: "order-1",
+      userId: "signed-in-member",
+      customerName: "Sintético",
+      customerPhone: "+573001110160",
+      dropoffAddress: "Prueba",
+      longitude: -73.92,
+      latitude: 4.97,
+      at: new Date("2026-11-24T15:00:00Z"),
+      customerDataDeclaration: { presentedNotice: TEST_CONTACT_NOTICE },
+      ...(accepted === undefined ? {} : { acceptedRestaurantTermsId: accepted }),
+    });
+    if (ok) await expect(result).resolves.toMatchObject({ status: "SEEKING_COURIER" });
+    else
+      await expect(result).rejects.toMatchObject({
+        status: 422,
+        response: {
+          code: "RESTAURANT_TERMS_ACCEPTANCE_REQUIRED",
+          currentLegalDocumentId: "role-new",
+        },
+      });
+    const gate = clientQueries.findIndex((sql) => sql.includes("WITH role_doc AS"));
+    expect(gate).toBeGreaterThan(1);
+    expect(clientQueries[gate]).toContain("kind = 'TERMS_RESTAURANT'");
+    expect(clientQueries[gate]).toContain('c."userId" = $1');
+    expect(clientParams[gate]).toEqual(["signed-in-member", accepted ?? null, null, null]);
+    expect(clientQueries.at(-1)).toBe(ok ? "COMMIT" : "ROLLBACK");
+    if (!ok)
+      expect(clientQueries.some((sql) => sql.includes("INSERT INTO dispatch_offers"))).toBe(false);
+  });
+
   describe("ORDEN 040: la tarifa publicada es el mínimo y el valor acordado puede ser mayor", () => {
     const base = {
       userId: "user-owner-1",
@@ -183,7 +269,7 @@ describe("PublishRepository transacción sin segunda conexión de pool (ORDEN 01
       longitude: -73.92,
       latitude: 4.97,
       at: new Date("2026-11-24T15:00:00Z"),
-      customerDataDeclaration: {},
+      customerDataDeclaration: { presentedNotice: TEST_CONTACT_NOTICE },
     };
 
     it("rechaza un valor acordado menor al mínimo sin crear oferta ni cotización (directo)", async () => {

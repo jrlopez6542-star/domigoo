@@ -10,7 +10,7 @@ import { resetLoginThrottle } from "../src/identity/login-throttle.js";
 import { setupOpenApi } from "../src/openapi.js";
 import { activateRestaurantForTest } from "./activate-restaurant.js";
 import { migrateDatabase } from "./migrate.js";
-import { resetDatabase } from "./reset-db.js";
+import { resetDatabase, TEST_CONTACT_DECLARATION } from "./reset-db.js";
 import { registerSetupSuperadmin } from "./setup-superadmin.js";
 
 const databaseUrl =
@@ -124,7 +124,7 @@ describe("oferta abierta", () => {
 
   beforeEach(async () => {
     resetLoginThrottle();
-    await resetDatabase(databaseUrl);
+    await resetDatabase(databaseUrl, { seedContactNotice: true });
     currentApp = await createApp(testEnv({ DATABASE_URL: databaseUrl, APP_NAME: "DOMIGOO" }));
   });
 
@@ -291,7 +291,7 @@ describe("oferta abierta", () => {
         customerName: "Cliente Sintetico",
         customerPhone: "+573009990231",
         dropoffAddress: "Calle sintetica 2",
-        customerDataDeclaration: true,
+        ...TEST_CONTACT_DECLARATION,
         longitude: -73.9132,
         latitude: 4.9655,
       })
@@ -504,7 +504,7 @@ describe("oferta abierta", () => {
         customerName: "Otro Cliente",
         customerPhone: "+573009990232",
         dropoffAddress: "Calle sintetica 3",
-        customerDataDeclaration: true,
+        ...TEST_CONTACT_DECLARATION,
         longitude: -73.9132,
         latitude: 4.9655,
       })
@@ -699,7 +699,7 @@ describe("oferta abierta", () => {
         customerName: "Cliente Concurrente",
         customerPhone: "+573009990999",
         dropoffAddress: "Calle sintetica concurrente 9",
-        customerDataDeclaration: true,
+        ...TEST_CONTACT_DECLARATION,
         longitude: -73.9132,
         latitude: 4.9655,
       })

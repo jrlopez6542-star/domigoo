@@ -1,7 +1,12 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { Database } from "../database.js";
-import { PUSH_SENDER, type PushSender } from "./push-sender.port.js";
+import {
+  InvalidPushTokenError,
+  PUSH_SENDER,
+  PushDeliveryError,
+  type PushSender,
+} from "./push-sender.port.js";
 
 export type NotificationTemplate =
   | {
@@ -31,6 +36,7 @@ export type NotificationTemplate =
       };
     };
 
+export const NO_PUSH_PROVIDER_MARKER = "NO_PUSH_PROVIDER";
 export const NO_PUSH_TOKEN_MARKER = "NO_PUSH_TOKEN" as const;
 
 const MAX_ATTEMPTS = 5;
@@ -61,6 +67,27 @@ export class OutboxRepository {
       throw new Error("No se pudo registrar el token push");
     }
     return { id, platform: "ANDROID" };
+  }
+
+  async revokeDevice(userId: string, id: string): Promise<void> {
+    await this.database.pool.query(
+      'UPDATE device_push_tokens SET "revokedAt" = now() WHERE id = $1::uuid AND "userId" = $2 AND "revokedAt" IS NULL',
+      [id, userId],
+    );
+  }
+
+  async listRecent(
+    userId: string,
+  ): Promise<Array<{ id: string; template: string; createdAt: Date }>> {
+    const result = await this.database.pool.query<{
+      id: string;
+      template: string;
+      createdAt: Date;
+    }>(
+      'SELECT id, template, "createdAt" FROM notification_outbox WHERE "userId" = $1 AND status <> \'CANCELLED\' ORDER BY "createdAt" DESC, id DESC LIMIT 30',
+      [userId],
+    );
+    return result.rows;
   }
 
   async enqueue(userId: string, msg: NotificationTemplate, client?: PoolClient): Promise<void> {
@@ -104,20 +131,37 @@ export class OutboxRepository {
           [item.userId],
         );
 
-        const hasTokens = tokensRes.rows.length > 0;
+        let delivered = false;
         try {
-          for (const t of tokensRes.rows) {
-            await this.sender.send({
-              token: t.token,
-              template: item.template,
-              payload: item.payload,
-            });
+          for (const t of this.sender.enabled === false ? [] : tokensRes.rows) {
+            try {
+              await this.sender.send({
+                token: t.token,
+                template: item.template,
+                payload: item.payload,
+                eventId: item.id,
+              });
+              delivered = true;
+            } catch (error) {
+              if (!(error instanceof InvalidPushTokenError)) throw error;
+              await client.query(
+                'UPDATE device_push_tokens SET "revokedAt" = now() WHERE token = $1 AND "userId" = $2 AND "revokedAt" IS NULL',
+                [t.token, item.userId],
+              );
+            }
           }
           await client.query(
             `UPDATE notification_outbox
              SET status = 'SENT', "sentAt" = now(), "lastError" = $2
              WHERE id = $1`,
-            [item.id, hasTokens ? null : NO_PUSH_TOKEN_MARKER],
+            [
+              item.id,
+              this.sender.enabled === false
+                ? NO_PUSH_PROVIDER_MARKER
+                : delivered
+                  ? null
+                  : NO_PUSH_TOKEN_MARKER,
+            ],
           );
           sent += 1;
         } catch (err) {
@@ -125,15 +169,19 @@ export class OutboxRepository {
           const nextStatus = nextAttempts >= MAX_ATTEMPTS ? "FAILED" : "PENDING";
           const rawMsg = err instanceof Error ? err.message : "Error de envío push";
           const safeError = rawMsg.slice(0, 300);
+          const delaySec = Math.max(
+            Math.min(3600, 60 * 2 ** item.attemptCount),
+            err instanceof PushDeliveryError ? err.retryAfterSeconds : 0,
+          );
 
           await client.query(
             `UPDATE notification_outbox
              SET "attemptCount" = $2,
                  status = $3::"OutboxStatus",
                  "lastError" = $4,
-                 "availableAt" = now()
+                 "availableAt" = now() + make_interval(secs => $5::double precision)
              WHERE id = $1`,
-            [item.id, nextAttempts, nextStatus, safeError],
+            [item.id, nextAttempts, nextStatus, safeError, delaySec],
           );
           if (nextStatus === "FAILED") {
             failed += 1;

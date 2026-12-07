@@ -400,6 +400,7 @@ model Vehicle {
   id            String        @id @default(uuid()) @db.Uuid
   courierId     String        @unique @db.Uuid
   type          VehicleType   @default(MOTORCYCLE)
+  declaredElectricCategory String? @db.VarChar(32)
   plate         String?       @unique @db.VarChar(10)
   soatExpiresOn DateTime?     @db.Date
   techExpiresOn DateTime?     @db.Date
@@ -546,6 +547,8 @@ model VerificationDecision {
 // --- Privacidad (Ley 1581 de 2012) --------------------------------------------
 
 enum LegalDocumentKind {
+  PRIVACY_POLICY
+  DATA_PROCESSING_AUTH
   PRIVACY_NOTICE
   TERMS
   GEOLOCATION_CONSENT

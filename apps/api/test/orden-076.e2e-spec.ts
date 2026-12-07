@@ -10,7 +10,7 @@ import { setupOpenApi } from "../src/openapi.js";
 import { ExpirationRepository } from "../src/orders/expiration.repository.js";
 import { activateRestaurantForTest } from "./activate-restaurant.js";
 import { migrateDatabase } from "./migrate.js";
-import { resetDatabase } from "./reset-db.js";
+import { resetDatabase, TEST_CONTACT_DECLARATION } from "./reset-db.js";
 
 const databaseUrl =
   process.env["DATABASE_URL"] ?? "postgresql://domigoo:domigoo@127.0.0.1:5432/domigoo";
@@ -291,7 +291,7 @@ async function createDirectOffer(input: {
       customerName: "Cliente 076",
       customerPhone: "+573001110799",
       dropoffAddress: "Carrera 7 # 10-76, Tocancipá",
-      customerDataDeclaration: true,
+      ...TEST_CONTACT_DECLARATION,
       longitude: -73.92,
       latitude: 4.97,
     })
@@ -375,7 +375,7 @@ describe("ORDEN 076 — D01c: avisos, motivo seguro, cerrojos y carreras en Post
 
   beforeEach(async () => {
     resetLoginThrottle();
-    await resetDatabase(databaseUrl);
+    await resetDatabase(databaseUrl, { seedContactNotice: true });
     currentApp = await createApp(env);
   });
 
@@ -763,7 +763,7 @@ describe("ORDEN 076 — D01c: avisos, motivo seguro, cerrojos y carreras en Post
           customerName: "Cliente Oleada 076",
           customerPhone: "+573001110764",
           dropoffAddress: "Calle 8 # 4-76, Tocancipá",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.92,
           latitude: 4.97,
         })

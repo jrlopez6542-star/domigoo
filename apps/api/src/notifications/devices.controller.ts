@@ -1,5 +1,10 @@
 import {
   Body,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
   Controller,
   HttpException,
   NotFoundException,
@@ -16,6 +21,21 @@ import { OutboxRepository } from "./outbox.repository.js";
 @UseGuards(SessionGuard)
 export class DevicesController {
   constructor(private readonly outbox: OutboxRepository) {}
+
+  @Get("notifications/recent")
+  async recent(@Req() request: AuthenticatedRequest) {
+    const userId = request.auth?.userId;
+    if (userId === undefined) throw new NotFoundException();
+    return { items: await this.outbox.listRecent(userId) };
+  }
+
+  @Delete(":id")
+  @HttpCode(204)
+  async revoke(@Req() request: AuthenticatedRequest, @Param("id", ParseUUIDPipe) id: string) {
+    const userId = request.auth?.userId;
+    if (userId === undefined) throw new NotFoundException();
+    await this.outbox.revokeDevice(userId, id);
+  }
 
   @Post("push-token")
   @ApiOperation({ summary: "Registra el token Android de notificaciones push para la cuenta" })

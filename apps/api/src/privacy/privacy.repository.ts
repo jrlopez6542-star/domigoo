@@ -1,3 +1,8 @@
+import {
+  findPublicLegalDocument,
+  listLegalAcceptance,
+  recordLegalAcceptance,
+} from "./legal-acceptance.js";
 import { createHash } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
@@ -276,6 +281,18 @@ export class PrivacyRepository {
     }
   }
 
+  getPublicDocument(kind: Parameters<typeof findPublicLegalDocument>[1]) {
+    return findPublicLegalDocument(this.database.pool, kind);
+  }
+
+  getLegalAcceptance(userId: string) {
+    return listLegalAcceptance(this.database.pool, userId);
+  }
+
+  acceptLegalDocument(input: Parameters<typeof recordLegalAcceptance>[1]) {
+    return recordLegalAcceptance(this.database.pool, input);
+  }
+
   async listCurrentDocuments(): Promise<LegalDocument[]> {
     const result = await this.database.pool.query<LegalDocument>(
       SELECT_ALL_CURRENT_LEGAL_DOCUMENTS_SQL,
@@ -403,6 +420,20 @@ export class PrivacyRepository {
       }
       throw error;
     }
+  }
+
+  async revokeCurrentGeolocation(userId: string): Promise<boolean> {
+    // La identidad viene de la sesión. Reutilizar G1 mantiene en una sola transacción
+    // la revocación, el turno, las ofertas y el aviso a operaciones, sin tocar el pedido.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const id = await this.findCurrentConsentId(userId, "GEOLOCATION");
+      if (id === null) {
+        return true; // Reintento idempotente: no genera otro aviso ni otra auditoría.
+      }
+      await this.revoke(id, userId);
+      // Verificar el estado, incluso si otra petición revocó el mismo ID en paralelo.
+    }
+    return !(await this.isCurrent(userId, "GEOLOCATION"));
   }
 
   async revoke(id: string, userId: string): Promise<boolean> {

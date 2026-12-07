@@ -29,6 +29,11 @@ import {
 } from "../storage/object-storage.js";
 import { isVehicleType, type VehicleType } from "../verification/rules.js";
 import { CourierFilesRepository } from "./courier-files.repository.js";
+import {
+  electricVehicleReview,
+  isElectricVehicleCategory,
+  type ElectricVehicleCategory,
+} from "./vehicle-classification.js";
 
 const DOCUMENT_TYPES = [
   "NATIONAL_ID",
@@ -93,7 +98,13 @@ export class CourierFilesController {
   async vehicle(
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
-  ): Promise<{ id: string; type: VehicleType; plate: string | null; status: "ACTIVE" }> {
+  ): Promise<{
+    id: string;
+    type: VehicleType;
+    plate: string | null;
+    status: "ACTIVE";
+    vehicleReview?: ReturnType<typeof electricVehicleReview>;
+  }> {
     const userId = request.auth?.userId;
     if (userId === undefined) {
       throw new NotFoundException();
@@ -119,7 +130,15 @@ export class CourierFilesController {
     if (!isVehicleType(saved.type) || saved.status !== "ACTIVE") {
       throw new Error("El vehículo guardado no tiene un tipo permitido ni estado activo");
     }
-    return { id: saved.id, type: saved.type, plate: saved.plate, status: "ACTIVE" };
+    return {
+      id: saved.id,
+      type: saved.type,
+      plate: saved.plate,
+      status: "ACTIVE",
+      ...(saved.type === "ELECTRIC"
+        ? { vehicleReview: electricVehicleReview(saved.declaredElectricCategory) }
+        : {}),
+    };
   }
 
   @Post("documents")
@@ -217,6 +236,7 @@ type ParsedVehicle =
     }
   | {
       type: "BICYCLE" | "ELECTRIC";
+      declaredElectricCategory?: ElectricVehicleCategory;
       plate: null;
       soatExpiresOn: null;
       techExpiresOn: null;
@@ -236,6 +256,16 @@ function readVehicle(
       message: "Tipo de vehículo no permitido. Usa MOTORCYCLE, BICYCLE o ELECTRIC",
     };
   }
+  const declaredCategory = record["declaredElectricCategory"];
+  if (
+    declaredCategory !== undefined &&
+    (rawType !== "ELECTRIC" || !isElectricVehicleCategory(declaredCategory))
+  ) {
+    return {
+      ok: false,
+      message: "La categoría eléctrica declarada no es válida para este vehículo",
+    };
+  }
   if (rawType === "BICYCLE" || rawType === "ELECTRIC") {
     const hasMotoField =
       (record["plate"] !== undefined && record["plate"] !== null) ||
@@ -244,13 +274,17 @@ function readVehicle(
     if (hasMotoField) {
       return {
         ok: false,
-        message: "Bicicleta y vehículo eléctrico no deben incluir placa, SOAT ni tecnomecánica",
+        message:
+          "Este formulario preliminar no recibe placa, SOAT ni tecnomecánica para bicicleta o eléctrico; no constituye exención legal",
       };
     }
     return {
       ok: true,
       value: {
         type: rawType,
+        ...(isElectricVehicleCategory(declaredCategory)
+          ? { declaredElectricCategory: declaredCategory }
+          : {}),
         plate: null,
         soatExpiresOn: null,
         techExpiresOn: null,

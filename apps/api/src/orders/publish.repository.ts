@@ -1,3 +1,4 @@
+import { requireRestaurantTerms } from "./restaurant-terms-gate.js";
 import { Injectable } from "@nestjs/common";
 import { GeoRepository } from "../geo/geo.repository.js";
 import { SubscriptionRepository } from "../subscriptions/subscription.repository.js";
@@ -65,6 +66,7 @@ export class PublishRepository {
     at: Date;
     /** ORDEN 041: el controlador solo llama aquí si el restaurante marcó la declaración. */
     customerDataDeclaration: CustomerDataDeclarationMeta;
+    acceptedRestaurantTermsId?: string;
   }): Promise<
     PublishedOrder | "missing" | "blocked" | BelowMinimumFee | "ineligible" | "unpriced"
   > {
@@ -102,6 +104,11 @@ export class PublishRepository {
         await client.query("ROLLBACK");
         return "missing";
       }
+      await requireRestaurantTerms(client, {
+        userId: input.userId,
+        acceptedDocumentId: input.acceptedRestaurantTermsId,
+        meta: input.customerDataDeclaration,
+      });
       const allowed = await this.subscriptions.canDispatch(current.restaurantId, input.at, client);
       if (!allowed) {
         await client.query("ROLLBACK");
@@ -291,6 +298,7 @@ export class PublishRepository {
     at: Date;
     /** ORDEN 041: el controlador solo llama aquí si el restaurante marcó la declaración. */
     customerDataDeclaration: CustomerDataDeclarationMeta;
+    acceptedRestaurantTermsId?: string;
   }): Promise<OpenWave | "missing" | "blocked" | BelowMinimumFee | "unpriced"> {
     if (!canTransition("DRAFT", "SEEKING_COURIER")) {
       return "missing";
@@ -325,6 +333,11 @@ export class PublishRepository {
         await client.query("ROLLBACK");
         return "missing";
       }
+      await requireRestaurantTerms(client, {
+        userId: input.userId,
+        acceptedDocumentId: input.acceptedRestaurantTermsId,
+        meta: input.customerDataDeclaration,
+      });
       const allowed = await this.subscriptions.canDispatch(current.restaurantId, input.at, client);
       if (!allowed) {
         await client.query("ROLLBACK");

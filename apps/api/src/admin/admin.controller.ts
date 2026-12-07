@@ -3,6 +3,7 @@ import {
   ConflictException,
   Controller,
   Get,
+  Header,
   HttpException,
   NotFoundException,
   Param,
@@ -14,7 +15,7 @@ import {
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { AdminRoles, forbiddenAdminRole } from "../identity/admin-roles.js";
 import { PlatformRolesGuard, type AdminRequest } from "../identity/admin.guard.js";
-import { AdminRepository, type AdminStats } from "./admin.repository.js";
+import { AdminRepository, type AdminStats, type AdminSystemStatus } from "./admin.repository.js";
 
 @ApiTags("administracion")
 @Controller("v1/admin")
@@ -61,6 +62,13 @@ export class AdminController {
     @Req() request: AdminRequest,
   ): Promise<{ id: string; status: string }> {
     return this.runRestaurantSuspension(id, body, request, false);
+  }
+
+  @Get("system-status")
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({ summary: "Consulta conectividad de API y conteos de versiones legales" })
+  getSystemStatus(): Promise<AdminSystemStatus> {
+    return this.admin.getSystemStatus();
   }
 
   @Get("stats")

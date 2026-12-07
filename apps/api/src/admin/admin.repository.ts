@@ -8,6 +8,21 @@ import {
 
 export { COURIER_SUSPENDED_CANCEL_REASON };
 
+export type LegalVersionCounts = {
+  draft: number;
+  published: number;
+  effective: number;
+  scheduled: number;
+  retired: number;
+};
+
+export type AdminSystemStatus = {
+  checkedAt: string;
+  api: "reachable";
+  legalStore:
+    { status: "reachable"; counts: LegalVersionCounts } | { status: "unavailable"; counts: null };
+};
+
 export type AdminStats = {
   ordersByStatus: Record<string, number>;
   eligibleCouriers: number;
@@ -249,6 +264,38 @@ export class AdminRepository {
     } finally {
       client.release();
     }
+  }
+
+  async getSystemStatus(): Promise<AdminSystemStatus> {
+    let legalStore: AdminSystemStatus["legalStore"] = { status: "unavailable", counts: null };
+    try {
+      const query = {
+        text:
+          "SELECT count(*) FILTER (WHERE status = 'DRAFT')::int AS draft, " +
+          "count(*) FILTER (WHERE status = 'PUBLISHED')::int AS published, " +
+          "count(*) FILTER (WHERE status = 'PUBLISHED' AND \"effectiveFrom\" <= now())::int AS effective, " +
+          "count(*) FILTER (WHERE status = 'PUBLISHED' AND \"effectiveFrom\" > now())::int AS scheduled, " +
+          "count(*) FILTER (WHERE status = 'RETIRED')::int AS retired FROM legal_documents",
+        query_timeout: 3000,
+      };
+      const result = await this.database.pool.query<LegalVersionCounts>(query);
+      const row = result.rows[0];
+      if (row) {
+        legalStore = {
+          status: "reachable",
+          counts: {
+            draft: row.draft,
+            published: row.published,
+            effective: row.effective,
+            scheduled: row.scheduled,
+            retired: row.retired,
+          },
+        };
+      }
+    } catch {
+      // No consultar ni revelar infraestructura, credenciales ni detalles del error.
+    }
+    return { checkedAt: new Date().toISOString(), api: "reachable", legalStore };
   }
 
   async getStats(input: {

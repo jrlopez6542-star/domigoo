@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { Pool } from "pg";
@@ -89,6 +90,65 @@ describe("cuenta y sesión", () => {
     await currentApp?.close();
     currentApp = undefined;
   });
+
+  it.each([
+    ["RESTAURANT", "TERMS_RESTAURANT"],
+    ["COURIER", "TERMS_COURIER"],
+  ] as const)(
+    "registra %s con sus términos vigentes y preserva su versión",
+    async (role, termsKind) => {
+      const pool = new Pool({ connectionString: databaseUrl });
+      try {
+        const documents: Record<string, string> = {};
+        for (const kind of [termsKind, "DATA_PROCESSING_AUTH"]) {
+          const content = `Documento sintético de registro: ${kind}`;
+          const { rows } = await pool.query<{ id: string }>(
+            `INSERT INTO legal_documents (id, kind, version, "contentHash", content, status, "publishedAt", "effectiveFrom")
+           VALUES (gen_random_uuid(), $1::"LegalDocumentKind", 'registro-rol', $2, $3, 'PUBLISHED', now(), now())
+           RETURNING id`,
+            [kind, createHash("sha256").update(content).digest("hex"), content],
+          );
+          const entry = rows[0];
+          if (!entry) throw new Error("Falta documento sintético");
+          documents[kind] = entry.id;
+        }
+        if (role === "COURIER") {
+          const { rows } = await pool.query<{ id: string }>(
+            "SELECT id FROM legal_documents WHERE kind = 'DOCUMENT_PROCESSING'",
+          );
+          const doc = rows[0];
+          if (!doc) throw new Error("Falta el documento de verificación");
+          documents["DOCUMENT_PROCESSING"] = doc.id;
+        }
+        const created = await request(server())
+          .post("/v1/auth/register")
+          .send({
+            email: `registro-${role.toLowerCase()}@example.invalid`,
+            password,
+            client: "WEB",
+            role,
+            consents: {
+              termsAccepted: true,
+              privacyAccepted: true,
+              internationalTransmissionAccepted: true,
+              ...(role === "COURIER" ? { sensitiveDataAccepted: true } : {}),
+              documents,
+            },
+          })
+          .expect(201);
+        expect(record(created.body)["legalVersion"]).toBe("registro-rol");
+        const rows = await pool.query<{ kind: string; version: string }>(
+          `SELECT ld.kind, ld.version
+           FROM consent_records cr JOIN legal_documents ld ON cr."legalDocumentId" = ld.id
+          WHERE cr."userId" = $1 AND cr.purpose = 'TERMS_ACCEPTANCE'`,
+          [record(created.body)["id"]],
+        );
+        expect(rows.rows).toEqual([{ kind: termsKind, version: "registro-rol" }]);
+      } finally {
+        await pool.end();
+      }
+    },
+  );
 
   it("registra, entra, consulta y cierra la sesión web", async () => {
     const agent = request.agent(server());

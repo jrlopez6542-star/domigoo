@@ -1,3 +1,4 @@
+import { TEST_CONTACT_DECLARATION, TEST_CONTACT_NOTICE } from "../test/reset-db.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -132,7 +133,8 @@ describe("L4-B ORDEN 044: casillas separadas y transmisión internacional", () =
     expect(PURPOSE_TO_LEGAL_DOCUMENT_KIND.INTERNATIONAL_TRANSMISSION).toBe("PRIVACY_NOTICE");
     const row = PRIVACY_PURPOSE_MATRIX.find((r) => r.purpose === "INTERNATIONAL_TRANSMISSION");
     expect(row?.requirement).toBe("OBLIGATORIA");
-    expect(row?.personalData).toContain("Estados Unidos");
+    expect(row?.personalData).toContain("destinos y acceso por verificar");
+    expect(row?.controllerAndRecipients).not.toContain("Estados Unidos");
     const marketing = PRIVACY_PURPOSE_MATRIX.find((r) => r.purpose === "MARKETING");
     expect(marketing?.requirement).toBe("OPCIONAL");
     expect(renderPrivacyPurposeMatrixMarkdown()).toContain("ORDEN 044");
@@ -147,6 +149,32 @@ describe("L4-B ORDEN 041: declaración del restaurante por pedido", () => {
       {} as JourneyRepository,
     );
   }
+
+  it("separa los términos afirmativos de la declaración por pedido", async () => {
+    const received: unknown[] = [];
+    const controller = controllerWith({
+      publishDirect: (input) => {
+        received.push(input.acceptedRestaurantTermsId);
+        return Promise.resolve("missing");
+      },
+    });
+    const req = { auth: { userId: "owner-1" }, headers: {} } as unknown as AuthenticatedRequest;
+    for (const restaurantTermsAccepted of ["true", false, true]) {
+      await expect(
+        controller.publish(
+          "ord-1",
+          {
+            ...validPublishBody,
+            ...TEST_CONTACT_DECLARATION,
+            restaurantTermsAccepted,
+            restaurantTermsDocumentId: "shown-version-id",
+          },
+          req,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    }
+    expect(received).toEqual([undefined, undefined, "shown-version-id"]);
+  });
 
   it("hasCustomerDataDeclaration solo acepta true literal", () => {
     expect(hasCustomerDataDeclaration({ customerDataDeclaration: true })).toBe(true);
@@ -182,6 +210,30 @@ describe("L4-B ORDEN 041: declaración del restaurante por pedido", () => {
     expect(called).toBe(0);
   });
 
+  it("rechaza una declaración del restaurante sin versión exacta ni hash del aviso", async () => {
+    const controller = controllerWith({
+      publishDirect: () => {
+        throw new Error("No se debe escribir ni publicar");
+      },
+    });
+    const req = { auth: { userId: "owner-1" }, headers: {} } as unknown as AuthenticatedRequest;
+    for (const customerContactNotice of [
+      undefined,
+      {},
+      { ...TEST_CONTACT_NOTICE, contentHash: "invalido" },
+    ]) {
+      const error = await catchHttp(() =>
+        controller.publish(
+          "ord-1",
+          { ...validPublishBody, customerDataDeclaration: true, customerContactNotice },
+          req,
+        ),
+      );
+      expect(error.getStatus()).toBe(422);
+      expect(error.getResponse()).toMatchObject({ code: "LEGAL_DOCUMENT_NOT_CURRENT" });
+    }
+  });
+
   it("con la declaración pasa la evidencia (IP del proxy confiable no, User-Agent sí) al repositorio", async () => {
     const received: unknown[] = [];
     const controller = controllerWith({
@@ -196,42 +248,57 @@ describe("L4-B ORDEN 041: declaración del restaurante por pedido", () => {
       ip: "203.0.113.7",
     } as unknown as AuthenticatedRequest;
     await expect(
-      controller.publish("ord-1", { ...validPublishBody, customerDataDeclaration: true }, req),
+      controller.publish("ord-1", { ...validPublishBody, ...TEST_CONTACT_DECLARATION }, req),
     ).rejects.toBeInstanceOf(NotFoundException);
-    expect(received).toEqual([{ ip: "203.0.113.7", userAgent: "Navegador de prueba" }]);
+    expect(received).toEqual([
+      { ip: "203.0.113.7", userAgent: "Navegador de prueba", presentedNotice: TEST_CONTACT_NOTICE },
+    ]);
   });
 
-  it("recordCustomerDataDeclaration enlaza solo el ORDER_CONTACT_NOTICE vigente (PUBLISHED) o deja nulo", async () => {
-    for (const noticeRows of [[], [{ id: "notice-1" }]]) {
-      const calls: Array<{ sql: string; params: unknown[] }> = [];
-      const client = {
-        query: (sql: string, params?: unknown[]) => {
-          calls.push({ sql, params: params ?? [] });
-          if (sql.includes("FROM legal_documents")) {
+  it("enlaza solo el ORDER_CONTACT_NOTICE vigente y rechaza la ausencia sin grabar evidencia", async () => {
+    for (const noticeRows of [
+      [],
+      [{ ...TEST_CONTACT_NOTICE, version: "caducada" }],
+      [{ ...TEST_CONTACT_NOTICE, id: "otra-version" }],
+      [{ ...TEST_CONTACT_NOTICE, contentHash: "0".repeat(64) }],
+      [TEST_CONTACT_NOTICE],
+    ]) {
+      const calls: { sql: string; params?: unknown[] }[] = [];
+      const record = recordCustomerDataDeclaration(
+        {
+          query: (sql, params) => {
+            calls.push({ sql, ...(params === undefined ? {} : { params }) });
             return Promise.resolve({ rows: noticeRows });
-          }
-          return Promise.resolve({ rows: [] as unknown[] });
+          },
         },
-      };
-      await recordCustomerDataDeclaration(client, {
-        orderId: "ord-1",
-        branchId: "branch-1",
-        userId: "owner-1",
-        meta: { userAgent: "UA" },
-      });
-      expect(calls[0]?.sql).toContain(`status = 'PUBLISHED'`);
+        {
+          orderId: "ord-1",
+          branchId: "branch-1",
+          userId: "owner-1",
+          meta: { userAgent: "UA", presentedNotice: TEST_CONTACT_NOTICE },
+        },
+      );
+      if (noticeRows[0] !== TEST_CONTACT_NOTICE) {
+        await expect(record).rejects.toMatchObject({
+          status: 422,
+          response: { code: "LEGAL_DOCUMENT_NOT_CURRENT" },
+        });
+        expect(calls).toHaveLength(1);
+      } else {
+        await record;
+        expect(calls[1]?.sql).toContain("INSERT INTO order_customer_data_declarations");
+        expect(calls[1]?.params).toEqual([
+          "ord-1",
+          "branch-1",
+          "owner-1",
+          TEST_CONTACT_NOTICE.id,
+          CUSTOMER_DATA_DECLARATION_STATEMENT_VERSION,
+          null,
+          "UA",
+        ]);
+      }
+      expect(calls[0]?.sql).toContain("status = 'PUBLISHED'");
       expect(calls[0]?.params).toEqual(["ORDER_CONTACT_NOTICE"]);
-      expect(calls[1]?.sql).toContain("INSERT INTO order_customer_data_declarations");
-      expect(calls[1]?.sql).toContain(`'WHATSAPP'`);
-      expect(calls[1]?.params).toEqual([
-        "ord-1",
-        "branch-1",
-        "owner-1",
-        noticeRows[0]?.id ?? null,
-        CUSTOMER_DATA_DECLARATION_STATEMENT_VERSION,
-        null,
-        "UA",
-      ]);
     }
   });
 });

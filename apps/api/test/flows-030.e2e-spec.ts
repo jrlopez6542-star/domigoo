@@ -9,7 +9,7 @@ import { resetLoginThrottle } from "../src/identity/login-throttle.js";
 import { setupOpenApi } from "../src/openapi.js";
 import { activateRestaurantForTest } from "./activate-restaurant.js";
 import { migrateDatabase } from "./migrate.js";
-import { resetDatabase } from "./reset-db.js";
+import { resetDatabase, TEST_CONTACT_DECLARATION } from "./reset-db.js";
 
 const databaseUrl =
   process.env["DATABASE_URL"] ?? "postgresql://domigoo:domigoo@127.0.0.1:5432/domigoo";
@@ -251,7 +251,7 @@ async function createAcceptedOrder(input: {
       customerName: "Cliente 030",
       customerPhone: "+573001110399",
       dropoffAddress: "Carrera 7 # 10-30, Tocancipá",
-      customerDataDeclaration: true,
+      ...TEST_CONTACT_DECLARATION,
       longitude: -73.92,
       latitude: 4.97,
     })
@@ -289,7 +289,7 @@ describe("ORDEN 030 — D01c: suspender courier cancela entregas no recogidas y 
 
   beforeEach(async () => {
     resetLoginThrottle();
-    await resetDatabase(databaseUrl);
+    await resetDatabase(databaseUrl, { seedContactNotice: true });
     currentApp = await createApp(env);
   });
 

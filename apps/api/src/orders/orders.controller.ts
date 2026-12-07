@@ -37,6 +37,7 @@ import {
   CUSTOMER_DATA_DECLARATION_REQUIRED_CODE,
   CUSTOMER_DATA_DECLARATION_REQUIRED_MESSAGE,
   hasCustomerDataDeclaration,
+  readCustomerContactNoticeReference,
   type CustomerDataDeclarationMeta,
 } from "./customer-data-declaration.js";
 import { PublishRepository, type OpenWave, type PublishedOrder } from "./publish.repository.js";
@@ -118,7 +119,27 @@ export class OrdersController {
         422,
       );
     }
-    const customerDataDeclaration: CustomerDataDeclarationMeta = evidenceMetaFromRequest(request);
+    const presentedNotice = readCustomerContactNoticeReference(body);
+    if (presentedNotice === null) {
+      throw new HttpException(
+        {
+          code: "LEGAL_DOCUMENT_NOT_CURRENT",
+          message: "Carga y revisa la versión vigente de la autorización de contacto por pedido.",
+        },
+        422,
+      );
+    }
+    const customerDataDeclaration: CustomerDataDeclarationMeta = {
+      ...evidenceMetaFromRequest(request),
+      presentedNotice,
+    };
+    const restaurantTerms = body as Record<string, unknown>;
+    const acceptedRestaurantTermsId =
+      restaurantTerms["restaurantTermsAccepted"] === true &&
+      typeof restaurantTerms["restaurantTermsDocumentId"] === "string"
+        ? restaurantTerms["restaurantTermsDocumentId"]
+        : undefined;
+    const terms = acceptedRestaurantTermsId === undefined ? {} : { acceptedRestaurantTermsId };
     const coverage = validateTocancipaCoverage({
       longitude: parsed.longitude,
       latitude: parsed.latitude,
@@ -138,6 +159,7 @@ export class OrdersController {
             latitude: parsed.latitude,
             at: new Date(),
             customerDataDeclaration,
+            ...terms,
           })
         : await this.publisher.publishDirect({
             orderId: id,
@@ -150,6 +172,7 @@ export class OrdersController {
             latitude: parsed.latitude,
             at: new Date(),
             customerDataDeclaration,
+            ...terms,
           });
     if (published === "missing") {
       throw new NotFoundException();

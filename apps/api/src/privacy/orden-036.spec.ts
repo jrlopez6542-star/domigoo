@@ -107,6 +107,7 @@ describe("ORDEN 036 - D19 P1 + P2 + P5 (modelo, matriz de finalidades, borrador/
     expect(hasLegalDocumentDraftMarkers("Este es un BORRADOR interno")).toBe(true);
     expect(hasLegalDocumentDraftMarkers("Versión borrador inicial")).toBe(true);
     expect(hasLegalDocumentDraftMarkers("Legal DRAFT copy")).toBe(true);
+    expect(hasLegalDocumentDraftMarkers("OFICIAL INTERNO · No vigente públicamente")).toBe(true);
     expect(hasLegalDocumentDraftMarkers("TODO: completar cláusula")).toBe(true);
     expect(hasLegalDocumentDraftMarkers("todo por revisar")).toBe(true);
 

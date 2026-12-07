@@ -76,6 +76,9 @@ function getDummyPasswordHash(): Promise<string> {
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ALLOWED_REGISTRATION_DOCUMENT_KINDS = new Set<string>([
   "TERMS",
+  "TERMS_RESTAURANT",
+  "TERMS_COURIER",
+  "DATA_PROCESSING_AUTH",
   "PRIVACY_NOTICE",
   "DOCUMENT_PROCESSING",
   "MARKETING_CONSENT",
@@ -127,6 +130,7 @@ export class IdentityService {
           email: input.email,
           phoneE164: input.phoneE164,
           passwordHash,
+          role: input.role,
           consents: {
             ...input.consents,
             channel: input.client,
@@ -421,7 +425,7 @@ export function parseRegistrationInput(body: unknown): RegistrationInput {
   if (!internationalTransmissionAccepted) {
     throw new AuthError(
       422,
-      "Debes autorizar por separado la transmisión internacional de tus datos (se alojan en servidores de Estados Unidos) para registrarte",
+      "Debes autorizar por separado la transmisión internacional de tus datos conforme al documento vigente para registrarte",
     );
   }
   if (role === "COURIER" && !sensitiveDataAccepted) {
@@ -450,22 +454,27 @@ export function parseRegistrationInput(body: unknown): RegistrationInput {
       }
       parsedDocs[key as RegistrationDocumentKind] = value;
     }
-    const requiredKinds: RegistrationDocumentKind[] = ["TERMS", "PRIVACY_NOTICE"];
-    if (sensitiveDataAccepted) {
-      requiredKinds.push("DOCUMENT_PROCESSING");
+    const roleKind =
+      role === "RESTAURANT" ? "TERMS_RESTAURANT" : role === "COURIER" ? "TERMS_COURIER" : "TERMS";
+    const allowedKinds: RegistrationDocumentKind[] = [
+      "TERMS",
+      roleKind,
+      "PRIVACY_NOTICE",
+      "DATA_PROCESSING_AUTH",
+    ];
+    if (sensitiveDataAccepted) allowedKinds.push("DOCUMENT_PROCESSING");
+    if (marketingAccepted) allowedKinds.push("MARKETING_CONSENT");
+    if (
+      Object.keys(parsedDocs).some((key) => !allowedKinds.includes(key as RegistrationDocumentKind))
+    ) {
+      throw new AuthError(422, "Los documentos legales enviados no son válidos");
     }
-    const allowedKinds: RegistrationDocumentKind[] = marketingAccepted
-      ? [...requiredKinds, "MARKETING_CONSENT"]
-      : requiredKinds;
-    for (const key of Object.keys(parsedDocs)) {
-      if (!allowedKinds.includes(key as RegistrationDocumentKind)) {
-        throw new AuthError(422, "Los documentos legales enviados no son válidos");
-      }
-    }
-    for (const kind of requiredKinds) {
-      if (parsedDocs[kind] === undefined) {
-        throw new AuthError(422, "Faltan documentos legales requeridos para completar el registro");
-      }
+    if (
+      !(parsedDocs[roleKind] ?? parsedDocs.TERMS) ||
+      !(parsedDocs.DATA_PROCESSING_AUTH ?? parsedDocs.PRIVACY_NOTICE) ||
+      (sensitiveDataAccepted && !parsedDocs.DOCUMENT_PROCESSING)
+    ) {
+      throw new AuthError(422, "Faltan documentos legales requeridos para completar el registro");
     }
     requestedDocuments = parsedDocs;
   }

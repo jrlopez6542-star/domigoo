@@ -63,7 +63,7 @@ export class VerificationRepository {
         [owner.id],
       );
       const vehicles = await client.query<RuleVehicle>(
-        `SELECT type::text AS type, plate, status::text AS status,
+        `SELECT type::text AS type, plate, status::text AS status, "declaredElectricCategory",
                 to_char("soatExpiresOn", 'YYYY-MM-DD') AS "soatExpiresOn",
                 to_char("techExpiresOn", 'YYYY-MM-DD') AS "techExpiresOn"
          FROM vehicles WHERE "courierId" = $1`,

@@ -414,7 +414,7 @@ describe("ORDEN 061 — vehículos bicicleta y eléctrico (DB CHECKs, API, verif
     }
   });
 
-  it("Candidatos PostGIS e isEligible: bici/eléctrico <= 2.5 km y no a 3 km con oleada 6 km; moto sigue a 3.5 km; sin docs no elegible", async () => {
+  it("Candidatos PostGIS: excluye eléctrico histórico aunque esté disponible y aprobado; conserva radios de moto y bicicleta", async () => {
     const setupSuperadmin = await registerSetupSuperadmin(
       server(),
       databaseUrl,
@@ -497,7 +497,7 @@ describe("ORDEN 061 — vehículos bicicleta y eléctrico (DB CHECKs, API, verif
       docLegalId,
       geoLegalId,
       reviewer,
-      vehicle: { type: "ELECTRIC" },
+      vehicle: { type: "BICYCLE" },
       point: point2Km,
     });
     const biciFar = await approveAndLocate({
@@ -536,6 +536,10 @@ describe("ORDEN 061 — vehículos bicicleta y eléctrico (DB CHECKs, API, verif
     // Vencemos/rechazamos la foto del vehículo de biciNoDocs para simular falta de documento vigente
     const pool2 = new Pool({ connectionString: databaseUrl });
     try {
+      // Simula expediente ELECTRIC aprobado con las reglas anteriores, no otorga aprobación nueva.
+      await pool2.query(`UPDATE vehicles SET type = 'ELECTRIC' WHERE "courierId" = $1`, [
+        electricNear.courierId,
+      ]);
       await pool2.query(
         `UPDATE courier_documents SET status = 'EXPIRED'
          WHERE "courierId" = $1 AND type = 'VEHICLE_PHOTO'`,
@@ -546,7 +550,7 @@ describe("ORDEN 061 — vehículos bicicleta y eléctrico (DB CHECKs, API, verif
     }
 
     // Consulta HTTP con oleada de 6 km (6000 m):
-    // - biciNear (~1.5 km) y electricNear (~2.0 km) SÍ entran (<= 2.5 km)
+    // - biciNear (~1.5 km) entra; electricNear (~2.0 km) no entra aunque esté aprobado con reglas históricas
     // - motoFar (~3.5 km) SÍ entra (<= 6 km)
     // - biciFar (~3.0 km) NO entra (tope 2.5 km aunque oleada sea 6 km)
     // - biciNoDocs (~1.0 km) NO entra (le falta VEHICLE_PHOTO ACCEPTED)
@@ -561,7 +565,7 @@ describe("ORDEN 061 — vehículos bicicleta y eléctrico (DB CHECKs, API, verif
       distanceBucketMeters: number;
     }>;
     const ids = candidates.map((row) => row.courierId);
-    expect(candidates.map((row) => row.vehicleType)).toEqual(["BICYCLE", "ELECTRIC", "MOTORCYCLE"]);
+    expect(candidates.map((row) => row.vehicleType)).toEqual(["BICYCLE", "MOTORCYCLE"]);
     for (const row of candidates) {
       expect(Object.keys(row).sort()).toEqual(
         ["courierId", "displayName", "vehicleType", "distanceBucketMeters"].sort(),
@@ -569,7 +573,7 @@ describe("ORDEN 061 — vehículos bicicleta y eléctrico (DB CHECKs, API, verif
       expect(row.displayName).toMatch(/^\S+ \p{L}\.$/u);
       expect(row.distanceBucketMeters % 100).toBe(0);
     }
-    expect(ids).toEqual([biciNear.courierId, electricNear.courierId, motoFar.courierId]);
+    expect(ids).toEqual([biciNear.courierId, motoFar.courierId]);
     expect(ids).not.toContain(biciFar.courierId);
     expect(ids).not.toContain(biciNoDocs.courierId);
 
@@ -579,7 +583,7 @@ describe("ORDEN 061 — vehículos bicicleta y eléctrico (DB CHECKs, API, verif
     }
     const geo = currentApp.get(GeoRepository);
     expect(await geo.isEligible(branchId, biciNear.courierId, 6000)).toBe(true);
-    expect(await geo.isEligible(branchId, electricNear.courierId, 6000)).toBe(true);
+    expect(await geo.isEligible(branchId, electricNear.courierId, 6000)).toBe(false);
     expect(await geo.isEligible(branchId, motoFar.courierId, 6000)).toBe(true);
     expect(await geo.isEligible(branchId, biciFar.courierId, 6000)).toBe(false);
     expect(await geo.isEligible(branchId, biciNoDocs.courierId, 6000)).toBe(false);

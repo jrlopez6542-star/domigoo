@@ -1,3 +1,4 @@
+import { TEST_CONTACT_NOTICE } from "../../test/reset-db.js";
 import type { Database } from "../database.js";
 import { GeoRepository } from "../geo/geo.repository.js";
 import { SubscriptionRepository } from "../subscriptions/subscription.repository.js";
@@ -33,6 +34,11 @@ function setupPublishForStatuses(restaurantStatus: RestaurantStatus, branchStatu
 
   const client = {
     query: (sql: string) => {
+      if (sql.includes("WITH role_doc AS"))
+        return Promise.resolve({ rows: [{ documentId: null, accepted: false }], rowCount: 1 });
+      if (sql.includes("FROM legal_documents"))
+        return Promise.resolve({ rows: [TEST_CONTACT_NOTICE], rowCount: 1 });
+
       clientQueries.push(sql);
       if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") {
         return Promise.resolve({ rows: [], rowCount: 0 });
@@ -217,7 +223,7 @@ describe("Compuerta de estado ACTIVE en restaurante y sucursal (ORDEN 017)", () 
           longitude: -73.92,
           latitude: 4.97,
           at: new Date("2026-11-24T15:00:00Z"),
-          customerDataDeclaration: {},
+          customerDataDeclaration: { presentedNotice: TEST_CONTACT_NOTICE },
         });
 
         const lockQuery = clientQueries.find(
@@ -267,7 +273,7 @@ describe("Compuerta de estado ACTIVE en restaurante y sucursal (ORDEN 017)", () 
           longitude: -73.92,
           latitude: 4.97,
           at: new Date("2026-11-24T15:00:00Z"),
-          customerDataDeclaration: {},
+          customerDataDeclaration: { presentedNotice: TEST_CONTACT_NOTICE },
         });
 
         const lockQuery = clientQueries.find(

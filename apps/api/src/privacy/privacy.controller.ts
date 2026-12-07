@@ -1,3 +1,5 @@
+import { evidenceMetaFromRequest } from "./evidence-meta.js";
+import { ACCEPTANCE_PURPOSES, ACCEPTANCE_ROLES, PUBLIC_LEGAL_KINDS } from "./legal-acceptance.js";
 import {
   Body,
   Controller,
@@ -64,6 +66,62 @@ export class PrivacyController {
     documents: Array<{ id: string; kind: string; version: string; contentHash: string }>;
   }> {
     return { documents: await this.privacy.listCurrentDocuments() };
+  }
+
+  @Get("legal-documents/current/:kind")
+  async getPublicDocument(@Param("kind") kind: string) {
+    const allowed = PUBLIC_LEGAL_KINDS.find((value) => value === kind);
+    if (!allowed) throw new NotFoundException();
+    const doc = await this.privacy.getPublicDocument(allowed);
+    if (!doc) throw new NotFoundException();
+    return doc;
+  }
+
+  @Get("legal-documents/acceptance")
+  @UseGuards(SessionGuard)
+  async getLegalAcceptance(@Req() request: AuthenticatedRequest) {
+    const userId = request.auth?.userId;
+    if (!userId) throw new NotFoundException();
+    return { requirements: await this.privacy.getLegalAcceptance(userId) };
+  }
+
+  @Post("legal-documents/acceptance")
+  @UseGuards(SessionGuard)
+  async acceptLegalDocument(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
+    const userId = request.auth?.userId;
+    if (!userId) throw new NotFoundException();
+    const payload =
+      typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+    const role = ACCEPTANCE_ROLES.find((value) => value === payload["role"]);
+    const purpose = ACCEPTANCE_PURPOSES.find((value) => value === payload["purpose"]);
+    const channel = (["WEB", "MOBILE"] as const).find((value) => value === payload["channel"]);
+    const legalDocumentId = payload["legalDocumentId"];
+    if (
+      payload["accepted"] !== true ||
+      !role ||
+      !purpose ||
+      !channel ||
+      typeof legalDocumentId !== "string" ||
+      !UUID_PATTERN.test(legalDocumentId)
+    ) {
+      throw new HttpException({ code: "LEGAL_ACCEPTANCE_INVALID" }, 422);
+    }
+    const saved = await this.privacy.acceptLegalDocument({
+      userId,
+      role,
+      purpose,
+      channel,
+      legalDocumentId,
+      ...evidenceMetaFromRequest(request),
+    });
+    if (!saved?.allowed) throw new HttpException({ code: "LEGAL_SCOPE_FORBIDDEN" }, 403);
+    if (!saved.id || !saved.legalDocumentId) {
+      throw new HttpException(
+        { code: LEGAL_DOCUMENT_NOT_CURRENT_CODE, currentLegalDocumentId: saved.currentId },
+        422,
+      );
+    }
+    return { id: saved.id, legalDocumentId: saved.legalDocumentId };
   }
 
   @Post("legal-documents")
@@ -365,6 +423,23 @@ export class PrivacyController {
       );
     }
     return saved;
+  }
+
+  @Post("consents/geolocation/revoke")
+  @UseGuards(SessionGuard)
+  @ApiOperation({ summary: "Revoca la geolocalización de la cuenta autenticada, sin enviar un ID" })
+  async revokeCurrentGeolocation(@Req() request: AuthenticatedRequest): Promise<{ revoked: true }> {
+    const userId = request.auth?.userId;
+    if (userId === undefined) {
+      throw new NotFoundException();
+    }
+    if (!(await this.privacy.revokeCurrentGeolocation(userId))) {
+      throw new HttpException(
+        { message: "No se pudo confirmar la revocación. Inténtalo de nuevo." },
+        409,
+      );
+    }
+    return { revoked: true };
   }
 
   @Post("consents/:id/revoke")

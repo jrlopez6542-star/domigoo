@@ -297,6 +297,11 @@ describe("ORDEN 007 - Correcciones API auditoría 006", () => {
       expect(memberOrder?.status).toBe("SEEKING_COURIER");
     });
     it("publishDirect inserta una sola notificación direct_offer en notification_outbox", async () => {
+      const notice = {
+        id: "00000000-0000-4000-8000-000000000077",
+        version: "test-contact",
+        contentHash: "a".repeat(64),
+      };
       const { db, queries } = createMockDb((text) => {
         if (text.includes("FROM orders o")) {
           return {
@@ -312,6 +317,9 @@ describe("ORDEN 007 - Correcciones API auditoría 006", () => {
             ],
           };
         }
+        if (text.includes("WITH role_doc AS"))
+          return { rows: [{ documentId: null, accepted: false }] };
+        if (text.includes("FROM legal_documents")) return { rows: [notice] };
         if (text.includes("FROM operations_policies")) {
           return { rows: [{ id: "pol-1", radius: 5000, seeking: 180, directTtl: 90 }] };
         }
@@ -349,7 +357,7 @@ describe("ORDEN 007 - Correcciones API auditoría 006", () => {
         longitude: -73.92,
         latitude: 4.97,
         at: new Date(),
-        customerDataDeclaration: {},
+        customerDataDeclaration: { presentedNotice: notice },
       });
       const outboxInserts = queries.filter((q) =>
         q.text.includes("INSERT INTO notification_outbox"),

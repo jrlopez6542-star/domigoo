@@ -1,3 +1,4 @@
+import { useInProcessClock } from "../maintenance/external-clock.js";
 import { Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { ExpirationRepository } from "./expiration.repository.js";
 
@@ -10,7 +11,7 @@ export class OrderClock implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly expirations: ExpirationRepository) {}
 
   onModuleInit(): void {
-    if (process.env["NODE_ENV"] === "test") {
+    if (!useInProcessClock()) {
       return;
     }
     this.timer = setInterval(() => {

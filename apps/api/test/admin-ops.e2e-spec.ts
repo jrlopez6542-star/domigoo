@@ -9,7 +9,7 @@ import { resetLoginThrottle } from "../src/identity/login-throttle.js";
 import { setupOpenApi } from "../src/openapi.js";
 import { activateRestaurantForTest } from "./activate-restaurant.js";
 import { migrateDatabase } from "./migrate.js";
-import { resetDatabase } from "./reset-db.js";
+import { resetDatabase, TEST_CONTACT_DECLARATION } from "./reset-db.js";
 const databaseUrl =
   process.env["DATABASE_URL"] ?? "postgresql://domigoo:domigoo@127.0.0.1:5432/domigoo";
 const password = "clave-de-prueba-12";
@@ -45,7 +45,7 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
   });
   beforeEach(async () => {
     resetLoginThrottle();
-    await resetDatabase(databaseUrl);
+    await resetDatabase(databaseUrl, { seedContactNotice: true });
     currentApp = await createApp(env);
   });
   afterEach(async () => {
@@ -313,7 +313,7 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
           customerName: "Cliente M35",
           customerPhone: "+573001110355",
           dropoffAddress: "Calle 10 # 2-3",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.9135,
           latitude: 4.9658,
         })
@@ -327,7 +327,7 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
           customerName: "Cliente M35 Open",
           customerPhone: "+573001110356",
           dropoffAddress: "Calle 11 # 2-3",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.9135,
           latitude: 4.9658,
         })
@@ -359,7 +359,7 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
           customerName: "Cliente M35",
           customerPhone: "+573001110355",
           dropoffAddress: "Calle 10 # 2-3",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.9135,
           latitude: 4.9658,
         })
@@ -372,7 +372,7 @@ describe("suspensión y estadísticas operativas (M35 y M36)", () => {
           customerName: "Cliente M35 Open",
           customerPhone: "+573001110356",
           dropoffAddress: "Calle 11 # 2-3",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.9135,
           latitude: 4.9658,
         })

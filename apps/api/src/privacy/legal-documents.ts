@@ -1,5 +1,7 @@
 export const LEGAL_DOCUMENT_KINDS = [
   "PRIVACY_NOTICE",
+  "PRIVACY_POLICY",
+  "DATA_PROCESSING_AUTH",
   "TERMS",
   "GEOLOCATION_CONSENT",
   "DOCUMENT_PROCESSING",
@@ -150,12 +152,12 @@ export const PRIVACY_PURPOSE_MATRIX: readonly PrivacyPurposeMatrixRow[] = [
     purpose: "INTERNATIONAL_TRANSMISSION",
     legalDocumentKind: "PRIVACY_NOTICE",
     personalData:
-      "Todos los datos de la cuenta y de la operación, alojados y procesados en Estados Unidos por los proveedores de infraestructura (alojamiento y base de datos).",
+      "Datos necesarios de cuenta y operación para infraestructura; categorías, destinos y acceso por verificar antes de publicar.",
     requirement: "OBLIGATORIA",
     legalBasis:
-      "Autorización separada, previa, expresa e informada de la transmisión internacional mientras no existan los contratos de transmisión con los proveedores (PENDIENTE revisión jurídica).",
+      "Evidencia separada exigida en el registro candidato; no sustituye un contrato de transmisión conforme ni define el mecanismo de transferencia. (PENDIENTE revisión jurídica del flujo).",
     controllerAndRecipients:
-      "Responsable: DOMIGOO. Destinatarios: proveedores de alojamiento y base de datos en Estados Unidos, como encargados.",
+      "Responsable: DOMIGOO. Destinatarios y funciones según inventario y evidencia contractual efectiva.",
     evidenceRetained:
       "Registro propio en consent_records (purpose INTERNATIONAL_TRANSMISSION) vinculado a la versión PUBLISHED vigente de PRIVACY_NOTICE, separado del registro ACCOUNT.",
   },
@@ -175,7 +177,7 @@ const DRAFT_MARKER_REGEX = /\[\s*pendiente|\bborrador\b|\bdraft\b|\btodo\b/i;
  * ("[PENDIENTE", "BORRADOR", "DRAFT", "TODO"), sin distinguir mayúsculas/minúsculas.
  */
 export function hasLegalDocumentDraftMarkers(content: string): boolean {
-  return DRAFT_MARKER_REGEX.test(content);
+  return DRAFT_MARKER_REGEX.test(content) || /\bno\s+vigente\s+p[uú]blicamente\b/iu.test(content);
 }
 
 /**

@@ -1,3 +1,4 @@
+import { TEST_CONTACT_DECLARATION, TEST_CONTACT_NOTICE } from "../../test/reset-db.js";
 import type { Database } from "../database.js";
 import { GeoRepository } from "../geo/geo.repository.js";
 import { SubscriptionRepository } from "../subscriptions/subscription.repository.js";
@@ -63,6 +64,11 @@ describe("ORDEN 058 — cálculos de oleadas y contratos unitarios", () => {
     const clientQueries: string[] = [];
     const client = {
       query: (sql: string) => {
+        if (sql.includes("WITH role_doc AS"))
+          return Promise.resolve({ rows: [{ documentId: null, accepted: false }], rowCount: 1 });
+        if (sql.includes("FROM legal_documents"))
+          return Promise.resolve({ rows: [TEST_CONTACT_NOTICE], rowCount: 1 });
+
         clientQueries.push(sql);
         if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") {
           return Promise.resolve({ rows: [], rowCount: 0 });
@@ -169,7 +175,7 @@ describe("ORDEN 058 — cálculos de oleadas y contratos unitarios", () => {
       longitude: -73.92,
       latitude: 4.97,
       at: new Date("2026-12-02T15:00:00.000Z"),
-      customerDataDeclaration: {},
+      customerDataDeclaration: { presentedNotice: TEST_CONTACT_NOTICE },
     });
 
     expect(result).toEqual({
@@ -210,7 +216,7 @@ describe("ORDEN 058 — cálculos de oleadas y contratos unitarios", () => {
           dropoffAddress: "Carrera 4 # 10-10",
           longitude: -73.9132,
           latitude: 4.9655,
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
         },
         { auth: { userId: "owner-1" }, headers: {}, ip: "127.0.0.1" } as never,
       ),

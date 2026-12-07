@@ -8,7 +8,7 @@ import { applyHttpSecurity } from "../src/http.js";
 import { resetLoginThrottle } from "../src/identity/login-throttle.js";
 import { setupOpenApi } from "../src/openapi.js";
 import { migrateDatabase } from "./migrate.js";
-import { resetDatabase } from "./reset-db.js";
+import { resetDatabase, TEST_CONTACT_DECLARATION } from "./reset-db.js";
 
 const databaseUrl =
   process.env["DATABASE_URL"] ?? "postgresql://domigoo:domigoo@127.0.0.1:5432/domigoo";
@@ -236,7 +236,7 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
 
   beforeEach(async () => {
     resetLoginThrottle();
-    await resetDatabase(databaseUrl);
+    await resetDatabase(databaseUrl, { seedContactNotice: true });
     currentApp = await createApp(env);
   });
 
@@ -441,7 +441,7 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
         customerName: "Cliente Directo 017",
         customerPhone: "+573001110178",
         dropoffAddress: "Carrera 7 # 12-10",
-        customerDataDeclaration: true,
+        ...TEST_CONTACT_DECLARATION,
         longitude: -73.92,
         latitude: 4.97,
       };
@@ -450,7 +450,7 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
         customerName: "Cliente Abierto 017",
         customerPhone: "+573001110179",
         dropoffAddress: "Carrera 7 # 12-20",
-        customerDataDeclaration: true,
+        ...TEST_CONTACT_DECLARATION,
         longitude: -73.92,
         latitude: 4.97,
       };
@@ -639,7 +639,7 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
           customerName: "Cliente Direct 017",
           customerPhone: "+573001110173",
           dropoffAddress: "Carrera 8 # 10-10",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.92,
           latitude: 4.97,
         })
@@ -666,7 +666,7 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
           customerName: "Cliente Open 017",
           customerPhone: "+573001110174",
           dropoffAddress: "Carrera 8 # 10-20",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.92,
           latitude: 4.97,
         })
@@ -830,7 +830,7 @@ describe("compuerta ACTIVE+ACTIVE y cancelación de ofertas PENDING al suspender
           customerName: "Cliente Aceptado 017",
           customerPhone: "+573001110175",
           dropoffAddress: "Carrera 9 # 14-05",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.92,
           latitude: 4.97,
         })

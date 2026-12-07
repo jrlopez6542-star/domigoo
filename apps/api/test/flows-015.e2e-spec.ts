@@ -8,7 +8,7 @@ import { applyHttpSecurity } from "../src/http.js";
 import { resetLoginThrottle } from "../src/identity/login-throttle.js";
 import { setupOpenApi } from "../src/openapi.js";
 import { migrateDatabase } from "./migrate.js";
-import { resetDatabase } from "./reset-db.js";
+import { resetDatabase, TEST_CONTACT_DECLARATION } from "./reset-db.js";
 
 const databaseUrl =
   process.env["DATABASE_URL"] ?? "postgresql://domigoo:domigoo@127.0.0.1:5432/domigoo";
@@ -117,7 +117,7 @@ describe("ofertas de domiciliario suspendido y nota en acknowledge (ORDEN 015)",
 
   beforeEach(async () => {
     resetLoginThrottle();
-    await resetDatabase(databaseUrl);
+    await resetDatabase(databaseUrl, { seedContactNotice: true });
     currentApp = await createApp(env);
   });
 
@@ -320,7 +320,7 @@ describe("ofertas de domiciliario suspendido y nota en acknowledge (ORDEN 015)",
           customerName: "Cliente 015",
           customerPhone: "+573001110159",
           dropoffAddress: "Carrera 8 # 11-20",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.92,
           latitude: 4.97,
         })

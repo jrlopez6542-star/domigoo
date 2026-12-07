@@ -1,10 +1,12 @@
 import { Injectable } from "@nestjs/common";
 import { Database } from "../database.js";
+import type { ElectricVehicleCategory } from "./vehicle-classification.js";
 
 export type SavedVehicle = {
   id: string;
   type: string;
   plate: string | null;
+  declaredElectricCategory?: ElectricVehicleCategory | null;
   status: string;
 };
 
@@ -19,6 +21,7 @@ export type SaveVehicleInput =
   | {
       courierId: string;
       type: "BICYCLE" | "ELECTRIC";
+      declaredElectricCategory?: ElectricVehicleCategory;
       plate: null;
       soatExpiresOn: null;
       techExpiresOn: null;
@@ -67,12 +70,24 @@ export class CourierFilesRepository {
         return "missing";
       }
 
-      const existingVehicle = await client.query<{ type: string }>(
-        `SELECT type::text AS type FROM vehicles WHERE "courierId" = $1 FOR UPDATE`,
+      const existingVehicle = await client.query<{
+        type: string;
+        declaredElectricCategory: string | null;
+      }>(
+        `SELECT type::text AS type, "declaredElectricCategory" FROM vehicles WHERE "courierId" = $1 FOR UPDATE`,
         [input.courierId],
       );
       const previousType = existingVehicle.rows[0]?.type;
-      if (previousType !== undefined && previousType !== input.type) {
+      const previousCategory = existingVehicle.rows[0]?.declaredElectricCategory ?? null;
+      const declaredCategory =
+        input.type === "ELECTRIC"
+          ? (input.declaredElectricCategory ??
+            (previousType === "ELECTRIC" ? previousCategory : null))
+          : null;
+      if (
+        previousType !== undefined &&
+        (previousType !== input.type || previousCategory !== declaredCategory)
+      ) {
         const openCase = await client.query(
           `SELECT 1
            FROM verification_cases
@@ -105,19 +120,27 @@ export class CourierFilesRepository {
 
       const result = await client.query<SavedVehicle>(
         `INSERT INTO vehicles (
-           id, "courierId", type, plate, "soatExpiresOn", "techExpiresOn", status, "createdAt", "updatedAt"
+           id, "courierId", type, plate, "soatExpiresOn", "techExpiresOn", "declaredElectricCategory", status, "createdAt", "updatedAt"
          ) VALUES (
-           gen_random_uuid(), $1, $2::"VehicleType", $3, $4::date, $5::date, 'ACTIVE', now(), now()
+           gen_random_uuid(), $1, $2::"VehicleType", $3, $4::date, $5::date, $6, 'ACTIVE', now(), now()
          )
          ON CONFLICT ("courierId") DO UPDATE SET
            type = EXCLUDED.type,
            plate = EXCLUDED.plate,
            "soatExpiresOn" = EXCLUDED."soatExpiresOn",
            "techExpiresOn" = EXCLUDED."techExpiresOn",
+           "declaredElectricCategory" = EXCLUDED."declaredElectricCategory",
            status = 'ACTIVE',
            "updatedAt" = now()
-         RETURNING id, type::text AS type, plate, status::text AS status`,
-        [input.courierId, input.type, input.plate, input.soatExpiresOn, input.techExpiresOn],
+         RETURNING id, type::text AS type, plate, "declaredElectricCategory", status::text AS status`,
+        [
+          input.courierId,
+          input.type,
+          input.plate,
+          input.soatExpiresOn,
+          input.techExpiresOn,
+          declaredCategory,
+        ],
       );
       const row = result.rows[0];
       if (row === undefined) {

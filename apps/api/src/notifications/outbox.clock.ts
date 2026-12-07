@@ -1,3 +1,4 @@
+import { useInProcessClock } from "../maintenance/external-clock.js";
 import { Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { OutboxRepository } from "./outbox.repository.js";
 
@@ -10,7 +11,7 @@ export class OutboxClock implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly outbox: OutboxRepository) {}
 
   onModuleInit(): void {
-    if (process.env["NODE_ENV"] === "test") {
+    if (!useInProcessClock()) {
       return;
     }
     this.timer = setInterval(() => {

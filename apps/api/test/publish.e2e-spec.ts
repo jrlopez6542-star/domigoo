@@ -10,7 +10,7 @@ import { resetLoginThrottle } from "../src/identity/login-throttle.js";
 import { setupOpenApi } from "../src/openapi.js";
 import { activateRestaurantForTest } from "./activate-restaurant.js";
 import { migrateDatabase } from "./migrate.js";
-import { resetDatabase } from "./reset-db.js";
+import { resetDatabase, TEST_CONTACT_DECLARATION } from "./reset-db.js";
 import { registerSetupSuperadmin } from "./setup-superadmin.js";
 
 const databaseUrl =
@@ -127,7 +127,7 @@ describe("publicación directa", () => {
 
   beforeEach(async () => {
     resetLoginThrottle();
-    await resetDatabase(databaseUrl);
+    await resetDatabase(databaseUrl, { seedContactNotice: true });
     currentApp = await createApp(testEnv({ DATABASE_URL: databaseUrl, APP_NAME: "DOMIGOO" }));
   });
 
@@ -302,7 +302,7 @@ describe("publicación directa", () => {
       customerName,
       customerPhone,
       dropoffAddress: "Calle sintetica 10",
-      customerDataDeclaration: true,
+      ...TEST_CONTACT_DECLARATION,
       longitude: -73.9132,
       latitude: 4.9655,
     };
@@ -407,7 +407,7 @@ describe("publicación directa", () => {
       .expect(201);
 
     // ORDEN 041: evidencia por pedido con quién, cuándo, sucursal, canal y versión de la
-    // declaración. Sin ORDER_CONTACT_NOTICE publicado (sigue en borrador), el aviso queda nulo.
+    // declaración y referencia al aviso exacto publicado mostrado en la prueba.
     const declared = new Pool({ connectionString: databaseUrl });
     const declarationRows = await declared.query<{
       declaredById: string;
@@ -431,8 +431,8 @@ describe("publicación directa", () => {
     expect(declarationRows.rows).toHaveLength(1);
     expect(declarationRows.rows[0]).toMatchObject({
       branchId,
-      noticeLegalDocumentId: null,
-      statementVersion: "l4b-041-v1",
+      noticeLegalDocumentId: TEST_CONTACT_DECLARATION.customerContactNotice.id,
+      statementVersion: "legal-implement-001-v2",
       channel: "WHATSAPP",
       recent: true,
       userAgent: "Navegador de prueba L4-B",

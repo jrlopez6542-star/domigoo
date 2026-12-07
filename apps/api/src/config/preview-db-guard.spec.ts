@@ -224,7 +224,7 @@ echo "$*" >> "${logFile}"
 if [ "\${DATABASE_URL:-}" = "\${DATABASE_URL_UNPOOLED:-}" ]; then echo "unpooled" >> "${dbLogFile}"; else echo "otra" >> "${dbLogFile}"; fi
 case "$*" in
   *preview-db-guard-cli.ts*)
-    "${apiDir}/node_modules/.bin/tsx" "${apiDir}/src/config/preview-db-guard-cli.ts"
+    TSX_TSCONFIG_PATH="${apiDir}/tsconfig.json" node --import "${apiDir}/node_modules/tsx/dist/loader.mjs" "${apiDir}/src/config/preview-db-guard-cli.ts"
     exit $?
     ;;
   *)

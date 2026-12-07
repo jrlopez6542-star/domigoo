@@ -10,7 +10,7 @@ import { OutboxRepository } from "../src/notifications/outbox.repository.js";
 import { PUSH_SENDER, RecordingPushSender } from "../src/notifications/push-sender.port.js";
 import { setupOpenApi } from "../src/openapi.js";
 import { migrateDatabase } from "./migrate.js";
-import { resetDatabase } from "./reset-db.js";
+import { resetDatabase, TEST_CONTACT_DECLARATION } from "./reset-db.js";
 import { registerSetupSuperadmin } from "./setup-superadmin.js";
 
 const databaseUrl =
@@ -64,7 +64,7 @@ describe("recorrido de punta a punta (M38)", () => {
 
   beforeEach(async () => {
     resetLoginThrottle();
-    await resetDatabase(databaseUrl);
+    await resetDatabase(databaseUrl, { seedContactNotice: true });
     currentApp = await createApp(env);
   });
 
@@ -311,7 +311,7 @@ describe("recorrido de punta a punta (M38)", () => {
           customerName: "Cliente M38",
           customerPhone: "+573007778899",
           dropoffAddress: "Carrera 4 # 8-12",
-          customerDataDeclaration: true,
+          ...TEST_CONTACT_DECLARATION,
           longitude: -73.92,
           latitude: 4.97,
         })

@@ -3,6 +3,19 @@ import { Pool } from "pg";
 
 export const TEST_LEGAL_VERSION = "2026-test-1";
 
+// This fixed notice and its digest are synthetic and never available in app seed scripts.
+const CONTACT_NOTICE_BODY =
+  "Aviso sintético exclusivo para pruebas automatizadas de contacto por pedido";
+export const TEST_CONTACT_NOTICE = {
+  id: "1c3f1dd2-0472-4e80-ac63-5e305e3e34e6",
+  version: TEST_LEGAL_VERSION,
+  contentHash: createHash("sha256").update(CONTACT_NOTICE_BODY, "utf8").digest("hex"),
+};
+export const TEST_CONTACT_DECLARATION = {
+  customerDataDeclaration: true,
+  customerContactNotice: TEST_CONTACT_NOTICE,
+};
+
 const TEST_PUBLISHED_LEGAL_DOCUMENTS: ReadonlyArray<{
   kind: "TERMS" | "PRIVACY_NOTICE" | "DOCUMENT_PROCESSING";
   content: string;
@@ -26,7 +39,7 @@ export async function seedPublishedTestLegalDocuments(pool: Pool): Promise<void>
 
 export async function resetDatabase(
   databaseUrl: string,
-  options?: { seedLegalDocuments?: boolean },
+  options?: { seedLegalDocuments?: boolean; seedContactNotice?: boolean },
 ): Promise<void> {
   const pool = new Pool({ connectionString: databaseUrl });
   try {
@@ -78,6 +91,18 @@ export async function resetDatabase(
     await pool.query(`DELETE FROM users`);
     if (options?.seedLegalDocuments !== false) {
       await seedPublishedTestLegalDocuments(pool);
+    }
+    if (options?.seedContactNotice === true) {
+      await pool.query(
+        `INSERT INTO legal_documents (id, kind, version, "contentHash", content, status, "publishedAt", "effectiveFrom")
+        VALUES ($1, 'ORDER_CONTACT_NOTICE'::"LegalDocumentKind", $2, $3, $4, 'PUBLISHED'::"LegalDocumentStatus", now(), now())`,
+        [
+          TEST_CONTACT_NOTICE.id,
+          TEST_CONTACT_NOTICE.version,
+          TEST_CONTACT_NOTICE.contentHash,
+          CONTACT_NOTICE_BODY,
+        ],
+      );
     }
   } finally {
     await pool.end();

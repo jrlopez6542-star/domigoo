@@ -10,7 +10,7 @@ import { setupOpenApi } from "../src/openapi.js";
 import { ExpirationRepository } from "../src/orders/expiration.repository.js";
 import { activateRestaurantForTest } from "./activate-restaurant.js";
 import { migrateDatabase } from "./migrate.js";
-import { resetDatabase } from "./reset-db.js";
+import { resetDatabase, TEST_CONTACT_DECLARATION } from "./reset-db.js";
 import { registerSetupSuperadmin } from "./setup-superadmin.js";
 import { testEnv } from "./test-env.js";
 
@@ -158,7 +158,7 @@ describe("ORDEN 058 — búsqueda abierta por oleadas + oferta de 3 minutos", ()
 
   beforeEach(async () => {
     resetLoginThrottle();
-    await resetDatabase(databaseUrl);
+    await resetDatabase(databaseUrl, { seedContactNotice: true });
     currentApp = await createApp(testEnv({ DATABASE_URL: databaseUrl, APP_NAME: "DOMIGOO" }));
   });
 
@@ -353,7 +353,7 @@ describe("ORDEN 058 — búsqueda abierta por oleadas + oferta de 3 minutos", ()
         dropoffAddress: "Calle 8 # 4-15, Tocancipá",
         longitude: DROPOFF_LON,
         latitude: DROPOFF_LAT,
-        customerDataDeclaration: true,
+        ...TEST_CONTACT_DECLARATION,
       })
       .expect(201);
 
@@ -514,7 +514,7 @@ describe("ORDEN 058 — búsqueda abierta por oleadas + oferta de 3 minutos", ()
         dropoffAddress: "Calle 5 # 2-10, Tocancipá",
         longitude: DROPOFF_LON,
         latitude: DROPOFF_LAT,
-        customerDataDeclaration: true,
+        ...TEST_CONTACT_DECLARATION,
       })
       .expect(422);
     expect(record(directFailed.body)["message"]).toBe(
@@ -544,7 +544,7 @@ describe("ORDEN 058 — búsqueda abierta por oleadas + oferta de 3 minutos", ()
         dropoffAddress: "Calle 6 # 3-11, Tocancipá",
         longitude: DROPOFF_LON,
         latitude: DROPOFF_LAT,
-        customerDataDeclaration: true,
+        ...TEST_CONTACT_DECLARATION,
       })
       .expect(201);
     const createdOffers = record(pubCancel.body)["offers"] as Record<string, unknown>[];
@@ -603,7 +603,7 @@ describe("ORDEN 058 — búsqueda abierta por oleadas + oferta de 3 minutos", ()
         dropoffAddress: "Calle 7 # 4-12, Tocancipá",
         longitude: DROPOFF_LON,
         latitude: DROPOFF_LAT,
-        customerDataDeclaration: true,
+        ...TEST_CONTACT_DECLARATION,
       })
       .expect(201);
     const acceptOfferId = String(

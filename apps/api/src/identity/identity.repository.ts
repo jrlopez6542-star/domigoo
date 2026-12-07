@@ -32,7 +32,13 @@ export type StoredSession = {
 };
 
 export type RegistrationDocumentKind =
-  "TERMS" | "PRIVACY_NOTICE" | "DOCUMENT_PROCESSING" | "MARKETING_CONSENT";
+  | "TERMS"
+  | "TERMS_RESTAURANT"
+  | "TERMS_COURIER"
+  | "PRIVACY_NOTICE"
+  | "DATA_PROCESSING_AUTH"
+  | "DOCUMENT_PROCESSING"
+  | "MARKETING_CONSENT";
 
 export type RegistrationDocumentsMap = Partial<Record<RegistrationDocumentKind, string>>;
 
@@ -137,6 +143,7 @@ export class IdentityRepository {
     phoneE164: string | null;
     passwordHash: string;
     consents: RegistrationConsentInput;
+    role?: "CUSTOMER" | "RESTAURANT" | "COURIER";
   }): Promise<{
     user: PublicUser;
     consentPurposes: string[];
@@ -163,9 +170,45 @@ export class IdentityRepository {
       if (input.consents.marketingAccepted) {
         purposes.push("MARKETING");
       }
+      const roleTerms =
+        input.role === "RESTAURANT"
+          ? "TERMS_RESTAURANT"
+          : input.role === "COURIER"
+            ? "TERMS_COURIER"
+            : null;
+      const roleDocument =
+        roleTerms === null
+          ? undefined
+          : (
+              await client.query<{ id: string }>(SELECT_CURRENT_LEGAL_DOCUMENT_BY_KIND_SQL, [
+                roleTerms,
+              ])
+            ).rows[0];
+      const accountDocument =
+        input.role === undefined
+          ? undefined
+          : (
+              await client.query<{ id: string }>(SELECT_CURRENT_LEGAL_DOCUMENT_BY_KIND_SQL, [
+                "DATA_PROCESSING_AUTH",
+              ])
+            ).rows[0];
+      const strictDocs = roleDocument !== undefined || accountDocument !== undefined;
+      if (
+        strictDocs &&
+        (input.consents.requestedDocuments === undefined ||
+          accountDocument === undefined ||
+          (roleTerms !== null && roleDocument === undefined))
+      ) {
+        throw new LegalDocumentNotCurrentError();
+      }
       const entries: Array<{ kind: LegalDocumentKind; purpose: MappedConsentPurpose }> =
         purposes.map((purpose) => ({
-          kind: PURPOSE_TO_LEGAL_DOCUMENT_KIND[purpose],
+          kind:
+            purpose === "TERMS_ACCEPTANCE" && roleDocument !== undefined && roleTerms !== null
+              ? roleTerms
+              : strictDocs && (purpose === "ACCOUNT" || purpose === "INTERNATIONAL_TRANSMISSION")
+                ? "DATA_PROCESSING_AUTH"
+                : PURPOSE_TO_LEGAL_DOCUMENT_KIND[purpose],
           purpose,
         }));
 
@@ -359,9 +402,9 @@ export class IdentityRepository {
         });
       }
 
-      const termsDoc = docsByKind.get("TERMS");
+      const termsDoc = recordedConsents.find(({ purpose }) => purpose === "TERMS_ACCEPTANCE");
       if (termsDoc === undefined) {
-        throw new Error("No se pudo resolver el documento legal TERMS");
+        throw new Error("No se pudo registrar la aceptación de los términos");
       }
 
       await client.query("COMMIT");

@@ -1,3 +1,4 @@
+import { useInProcessClock } from "../maintenance/external-clock.js";
 import { Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { SubscriptionRepository } from "./subscription.repository.js";
 
@@ -10,7 +11,7 @@ export class SubscriptionClock implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly subscriptions: SubscriptionRepository) {}
 
   onModuleInit(): void {
-    if (process.env["NODE_ENV"] === "test") {
+    if (!useInProcessClock()) {
       return;
     }
     this.timer = setInterval(() => {

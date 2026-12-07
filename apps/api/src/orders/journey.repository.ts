@@ -1,3 +1,4 @@
+import { enqueueOrderPush } from "../notifications/order-push.js";
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { APP_ENV, defaultPinEnv, type AppEnv } from "../config/env.js";
 import { Database } from "../database.js";
@@ -104,6 +105,7 @@ export class JourneyRepository {
         [input.userId, input.orderId, JSON.stringify(diff)],
       );
 
+      await enqueueOrderPush(client, input.orderId, "ORDER_STATUS", false);
       await client.query("COMMIT");
       return {
         id: input.orderId,
@@ -273,6 +275,12 @@ export class JourneyRepository {
           [input.userId, order.id, JSON.stringify(diff)],
         );
 
+        await enqueueOrderPush(
+          client,
+          order.id,
+          targetStatus === "PICKED_UP" ? "ORDER_PICKED_UP" : "ORDER_DELIVERED",
+          false,
+        );
         await client.query("COMMIT");
         return {
           kind: "ok",

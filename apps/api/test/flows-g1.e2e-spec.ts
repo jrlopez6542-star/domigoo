@@ -15,7 +15,7 @@ import {
 } from "../src/privacy/privacy.repository.js";
 import { activateRestaurantForTest } from "./activate-restaurant.js";
 import { migrateDatabase } from "./migrate.js";
-import { resetDatabase } from "./reset-db.js";
+import { resetDatabase, TEST_CONTACT_DECLARATION } from "./reset-db.js";
 
 const databaseUrl =
   process.env["DATABASE_URL"] ?? "postgresql://domigoo:domigoo@127.0.0.1:5432/domigoo";
@@ -227,7 +227,7 @@ async function createAcceptedOrder(input: {
       customerName: `Cliente ${input.label}`,
       customerPhone: "+573109100001",
       dropoffAddress: "Carrera 4 # 10-20, Tocancipá",
-      customerDataDeclaration: true,
+      ...TEST_CONTACT_DECLARATION,
       longitude: -73.9135,
       latitude: 4.9658,
     })
@@ -275,7 +275,7 @@ describe("ORDEN G1V1 (G1-a): revocación de geolocalización de domiciliario en 
 
   beforeEach(async () => {
     resetLoginThrottle();
-    await resetDatabase(databaseUrl);
+    await resetDatabase(databaseUrl, { seedContactNotice: true });
   });
 
   afterAll(async () => {
@@ -334,12 +334,21 @@ describe("ORDEN G1V1 (G1-a): revocación de geolocalización de domiciliario en 
     expect(record(beforePickup.body)["courierLocation"]).toBeNull();
     expect(record(beforePickup.body)["locationState"]).toBe("NOT_STARTED");
 
-    // 1) Revocación SIEMPRE permitida en servicio
+    // Una sesión restaurada solo conoce el token, no el ID de autorización.
+    await request(server()).post("/v1/consents/geolocation/revoke").expect(401);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await request(server())
+        .post("/v1/consents/geolocation/revoke")
+        .set("Authorization", `Bearer ${courier.token}`)
+        .send({ userId: otherCourier.userId, consentId: otherCourier.geoConsentId })
+        .expect(201)
+        .expect({ revoked: true });
+    }
     await request(server())
-      .post(`/v1/consents/${courier.geoConsentId}/revoke`)
-      .set("Authorization", `Bearer ${courier.token}`)
-      .expect(201)
-      .expect({ revoked: true });
+      .get("/v1/consents/current?purpose=GEOLOCATION")
+      .set("Authorization", `Bearer ${otherCourier.token}`)
+      .expect(200)
+      .expect({ active: true });
 
     // Consentimiento quedó revocado y disponibilidad pasó a OFFLINE con ubicación limpia
     const availAfter = await pool.query<{
@@ -421,7 +430,7 @@ describe("ORDEN G1V1 (G1-a): revocación de geolocalización de domiciliario en 
         customerName: "Cliente Dos",
         customerPhone: "+573109100002",
         dropoffAddress: "Carrera 5 # 11-30, Tocancipá",
-        customerDataDeclaration: true,
+        ...TEST_CONTACT_DECLARATION,
         longitude: -73.9134,
         latitude: 4.9656,
       })
@@ -535,7 +544,7 @@ describe("ORDEN G1V1 (G1-a): revocación de geolocalización de domiciliario en 
     );
     const ops = await createAdmin(pool, "ops-g1-pick@example.invalid", "OPERATIONS");
 
-    const { orderId, pickupPin } = await createAcceptedOrder({
+    const { orderId, trackingToken, pickupPin } = await createAcceptedOrder({
       ownerToken: owner.token,
       branchId,
       courierToken: courier.token,
@@ -557,6 +566,17 @@ describe("ORDEN G1V1 (G1-a): revocación de geolocalización de domiciliario en 
       .set("Authorization", `Bearer ${courier.token}`)
       .send({ pin: pickupPin })
       .expect(201);
+
+    await request(server())
+      .post("/v1/couriers/me/location")
+      .set("Authorization", `Bearer ${courier.token}`)
+      .send({ longitude: -73.9135, latitude: 4.9658, accuracyM: 10 })
+      .expect(201);
+    const trackedBefore = await request(server()).get(`/v1/tracking/${trackingToken}`).expect(200);
+    expect(record(trackedBefore.body)["courierLocation"]).toMatchObject({
+      longitude: -73.9135,
+      latitude: 4.9658,
+    });
 
     // Revocar vía solicitud DSR REVOCATION (auto-revocación del titular)
     const dsr = await request(server())
@@ -596,6 +616,27 @@ describe("ORDEN G1V1 (G1-a): revocación de geolocalización de domiciliario en 
       .set("Authorization", `Bearer ${courier.token}`)
       .send({ longitude: -73.9135, latitude: 4.9658, accuracyM: 10 })
       .expect(422);
+
+    const trackedRevoked = await request(server()).get(`/v1/tracking/${trackingToken}`).expect(200);
+    expect(record(trackedRevoked.body)["courierLocation"]).toBeNull();
+
+    // Una nueva autorización no puede volver a publicar una lectura previa.
+    const doc = await pool.query<{ id: string }>(
+      `SELECT "legalDocumentId" AS id FROM consent_records WHERE id = $1`,
+      [courier.geoConsentId],
+    );
+    await request(server())
+      .post("/v1/consents")
+      .set("Authorization", `Bearer ${courier.token}`)
+      .send({ purpose: "GEOLOCATION", channel: "MOBILE", legalDocumentId: doc.rows[0]?.id })
+      .expect(201);
+    const regranted = await request(server()).get(`/v1/tracking/${trackingToken}`).expect(200);
+    expect(record(regranted.body)["courierLocation"]).toBeNull();
+    // Mantener la revocación para la prueba de cierre y OFFLINE existente.
+    await request(server())
+      .post("/v1/consents/geolocation/revoke")
+      .set("Authorization", `Bearer ${courier.token}`)
+      .expect(201);
 
     // D10a: tras PICKED_UP el restaurante NO puede cancelar; solo operaciones/superadmin puede cerrar
     await request(server())

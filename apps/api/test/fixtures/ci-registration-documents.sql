@@ -11,9 +11,11 @@ END $$;
 WITH fixture(kind, content) AS (
   VALUES
     ('TERMS', 'Términos sintéticos: solo prueba automatizada de registro.'),
+    ('TERMS_RESTAURANT', E'# Términos de prueba para restaurante\n\n| Aspecto | Valor |\n| --- | --- |\n| Alcance | Solo CI |'),
+    ('TERMS_COURIER', 'Términos de prueba para domiciliario.'),
+    ('DATA_PROCESSING_AUTH', 'Autorización sintética de tratamiento.'),
     ('PRIVACY_NOTICE', 'Aviso sintético: solo prueba automatizada de registro.'),
-    ('DOCUMENT_PROCESSING', 'Autorización sintética: solo prueba automatizada de registro.'),
-    ('GEOLOCATION_CONSENT', 'Autorización GPS sintética: solo prueba automatizada de entrega.')
+    ('DOCUMENT_PROCESSING', 'Autorización sintética: solo prueba automatizada de registro.')
 )
 INSERT INTO legal_documents (id, kind, version, content, "contentHash", status, "publishedAt", "effectiveFrom")
 SELECT gen_random_uuid(), kind::"LegalDocumentKind", 'ci-registration-v1', content,
