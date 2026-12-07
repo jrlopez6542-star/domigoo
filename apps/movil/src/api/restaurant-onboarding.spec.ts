@@ -119,6 +119,10 @@ describe("registro nativo de restaurante (decisión 7)", () => {
       { weekday: 1, opensMinute: 480, closesMinute: 1230 },
       { weekday: 3, opensMinute: 480, closesMinute: 1230 },
     ]);
+    expect(buildHoursSlots({ weekdays: [7], opens: "00:00", closes: "23:59" })).toEqual([
+      { weekday: 7, opensMinute: 0, closesMinute: 1439 },
+    ]);
+    expect(() => buildHoursSlots({ weekdays: [0], opens: "08:00", closes: "20:00" })).toThrow();
     expect(() => buildHoursSlots({ weekdays: [], opens: "08:00", closes: "20:00" })).toThrow();
     expect(() => buildHoursSlots({ weekdays: [1], opens: "20:00", closes: "08:00" })).toThrow();
   });
@@ -141,6 +145,7 @@ describe("registro nativo de restaurante (decisión 7)", () => {
           { status: 201, body: { id: "u", token: "tok" } },
           { status: 201, body: { id: R, branchId: B, status: "DRAFT" } },
           { status: 200, body: { replaced: 1 } },
+          { status: 201, body: { status: "ACTIVE" } },
           { status: 201, body: { status: "PENDING_REVIEW" } },
         ],
         calls,
@@ -161,12 +166,14 @@ describe("registro nativo de restaurante (decisión 7)", () => {
     );
     await expect(client.createSite(token, site)).resolves.toEqual({ restaurantId: R, branchId: B });
     await client.saveHours(token, B, { weekdays: [1], opens: "08:00", closes: "20:00" });
+    await client.activateBranch(token, B);
     await client.submit(token, R);
     expect(calls.map((c) => `${c.method ?? ""} ${c.url.replace(origin, "")}`)).toEqual([
       "GET /v1/legal-documents/current",
       "POST /v1/auth/register",
       "POST /v1/restaurants",
       `PUT /v1/branches/${B}/hours`,
+      `POST /v1/branches/${B}/activate`,
       `POST /v1/restaurants/${R}/submit`,
     ]);
     expect(calls[2]?.body).toMatchObject({

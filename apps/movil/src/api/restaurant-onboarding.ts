@@ -161,7 +161,8 @@ export function buildHoursSlots(input: HoursInput) {
   const opens = TIME.exec(input.opens.trim());
   const closes = TIME.exec(input.closes.trim());
   const days = [...new Set(input.weekdays)].filter(
-    (day) => Number.isInteger(day) && day >= 0 && day <= 6,
+    // ISO 8601, como la API y el portal web: 1 = lunes … 7 = domingo.
+    (day) => Number.isInteger(day) && day >= 1 && day <= 7,
   );
   if (!opens || !closes || days.length === 0) throw new OnboardingError("invalid");
   const opensMinute = Number(opens[1]) * 60 + Number(opens[2]);
@@ -300,6 +301,19 @@ export class RestaurantOnboardingClient {
       { slots },
     );
     if (status === 200) return;
+    if (status === 401 || status === 403) throw new OnboardingError("access");
+    throw new OnboardingError(status === 422 || status === 404 ? "invalid" : "unavailable");
+  }
+
+  /** Activa la sucursal (punto + horario listos), como hacen el portal web y el smoke. */
+  async activateBranch(token: string, branchId: string): Promise<void> {
+    const { status } = await this.call(
+      `/v1/branches/${encodeURIComponent(branchId)}/activate`,
+      "POST",
+      token,
+      {},
+    );
+    if (status === 200 || status === 201) return;
     if (status === 401 || status === 403) throw new OnboardingError("access");
     throw new OnboardingError(status === 422 || status === 404 ? "invalid" : "unavailable");
   }

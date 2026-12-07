@@ -22,7 +22,7 @@ const WEEKDAYS = [
   { day: 4, label: "Jue" },
   { day: 5, label: "Vie" },
   { day: 6, label: "Sáb" },
-  { day: 0, label: "Dom" },
+  { day: 7, label: "Dom" },
 ] as const;
 const FIELD_LABELS: Record<string, string> = {
   legalName: "Razón social",
@@ -174,6 +174,7 @@ export function RestaurantRegisterScreen({
     run(async () => {
       if (token.current === null || ids.current === null) throw new OnboardingError("access");
       await client.saveHours(token.current, ids.current.branchId, { weekdays, opens, closes });
+      await client.activateBranch(token.current, ids.current.branchId);
       setStep("review");
     });
 
