@@ -1235,7 +1235,13 @@ function AppContent() {
           ) : null}
         </SafeAreaView>
       </Modal>
-      <ScrollView contentContainerStyle={styles.content}>
+      {/* Con el teclado del PIN abierto, el primer toque en "Validar PIN" debe llegar al botón
+          (no solo cerrar el teclado y redimensionar la vista), y arrastrar cierra el teclado. */}
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
         {!restoring && state.screen !== "LOGIN" && state.screen !== "CHANGE_PASSWORD" ? (
           <View style={styles.card}>
             <Button
