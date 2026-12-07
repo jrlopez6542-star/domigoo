@@ -24,7 +24,19 @@ export function NativeHeader({ home = false }: { home?: boolean }) {
   return (
     <View style={[styles.header, home && styles.hero]}>
       <View style={styles.headerInner}>
-        {home ? <Text style={styles.city}>{BRAND_IDENTITY.city.toUpperCase()}</Text> : null}
+        <View style={styles.headerControls}>
+          {home ? <Text style={styles.city}>{BRAND_IDENTITY.city.toUpperCase()}</Text> : null}
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel={dark ? "Tema claro" : "Tema oscuro"}
+            accessibilityState={{ checked: dark }}
+            hitSlop={4}
+            onPress={toggle}
+            style={({ pressed }) => [styles.theme, pressed && styles.themePressed]}
+          >
+            <ThemeGlyph sun={dark} />
+          </Pressable>
+        </View>
         <Image
           accessibilityRole="image"
           accessibilityLabel={`${BRAND_IDENTITY.name}. ${BRAND_IDENTITY.slogan}`}
@@ -43,15 +55,6 @@ export function NativeHeader({ home = false }: { home?: boolean }) {
             Domicilios locales en un solo lugar
           </Text>
         ) : null}
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityLabel="Tema oscuro"
-          accessibilityState={{ checked: dark }}
-          onPress={toggle}
-          style={styles.theme}
-        >
-          <Text style={styles.themeText}>{dark ? "Tema claro" : "Tema oscuro"}</Text>
-        </Pressable>
       </View>
       {home ? (
         <Image
@@ -62,6 +65,36 @@ export function NativeHeader({ home = false }: { home?: boolean }) {
           style={styles.wave}
         />
       ) : null}
+    </View>
+  );
+}
+
+const sunAngles = [0, 45, 90, 135, 180, 225, 270, 315] as const;
+
+function ThemeGlyph({ sun }: { sun: boolean }) {
+  return (
+    <View
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+      style={styles.themeGlyph}
+    >
+      {sun ? (
+        <>
+          <View style={styles.sunCore} />
+          {sunAngles.map((angle) => (
+            <View
+              key={angle}
+              style={[styles.sunRayArm, { transform: [{ rotate: `${String(angle)}deg` }] }]}
+            >
+              <View style={styles.sunRay} />
+            </View>
+          ))}
+        </>
+      ) : (
+        <View style={styles.moonDisk}>
+          <View style={styles.moonCutout} />
+        </View>
+      )}
     </View>
   );
 }
@@ -85,7 +118,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 2,
     borderBottomColor: BRAND_COLORS.turquoise,
   },
-  hero: { backgroundColor: BRAND_COLORS.indigoDeep, borderBottomWidth: 0, paddingBottom: 31 },
+  hero: { backgroundColor: BRAND_COLORS.indigoDeep, borderBottomWidth: 0, paddingBottom: 38 },
   headerInner: {
     alignItems: "center",
     gap: 5,
@@ -93,9 +126,18 @@ const styles = StyleSheet.create({
     maxWidth: 560,
     alignSelf: "center",
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingTop: 8,
+    paddingBottom: 8,
+  },
+  headerControls: {
+    width: "100%",
+    minHeight: 44,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 50,
   },
   city: {
+    flexShrink: 1,
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderWidth: 1,
@@ -113,12 +155,39 @@ const styles = StyleSheet.create({
     fontFamily: "DomigooMontserratBold",
     textAlign: "center",
   },
-  theme: { minHeight: 44, minWidth: 90, alignItems: "center", justifyContent: "center", zIndex: 1 },
-  themeText: {
-    color: BRAND_COLORS.turquoise,
-    textDecorationLine: "underline",
-    textAlign: "center",
-    fontSize: 12,
+  theme: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: BRAND_COLORS.indigoSoft,
+    borderWidth: 1,
+    borderColor: "#79D5D080",
+  },
+  themePressed: { opacity: 0.75 },
+  themeGlyph: { width: 24, height: 24, alignItems: "center", justifyContent: "center" },
+  sunCore: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    borderColor: BRAND_COLORS.turquoise,
+    borderWidth: 1.7,
+  },
+  sunRayArm: { position: "absolute", width: 24, height: 24, alignItems: "center" },
+  sunRay: { width: 1.6, height: 4, borderRadius: 1, backgroundColor: BRAND_COLORS.turquoise },
+  moonDisk: { width: 17, height: 17, borderRadius: 9, backgroundColor: BRAND_COLORS.turquoise },
+  moonCutout: {
+    position: "absolute",
+    width: 15,
+    height: 15,
+    borderRadius: 8,
+    top: -3,
+    right: -4,
+    backgroundColor: BRAND_COLORS.indigoSoft,
   },
   wave: { position: "absolute", bottom: 0, width: "100%", height: 41 },
   icon: {

@@ -8,7 +8,8 @@
     "start": "expo start --android",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest",
-    "config:public": "expo config --type public"
+    "config:public": "expo config --type public",
+    "test:node": "node --test plugins/*.test.mjs"
   },
   "dependencies": {
     "@domigoo/brand": "workspace:*",
