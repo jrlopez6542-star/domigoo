@@ -326,8 +326,10 @@ async function assertPublicTrackingStep(
     ? [
         "cancelReasonCode",
         "courierFirstName",
+        "courierLocation",
         "deliveryPin",
         "events",
+        "locationState",
         "referenceCode",
         "restaurantName",
         "status",
@@ -335,13 +337,17 @@ async function assertPublicTrackingStep(
     : [
         "cancelReasonCode",
         "courierFirstName",
+        "courierLocation",
         "events",
+        "locationState",
         "referenceCode",
         "restaurantName",
         "status",
       ];
   expect(Object.keys(body).sort()).toEqual(expectedKeys);
   expect(body["cancelReasonCode"]).toBeNull();
+  expect(body["courierLocation"]).toBeNull();
+  expect(body["locationState"]).toBe(expectsDeliveryPin ? "UNAVAILABLE" : "NOT_STARTED");
 
   const serialized = JSON.stringify(body);
   expect(serialized).not.toContain("+573001110129");

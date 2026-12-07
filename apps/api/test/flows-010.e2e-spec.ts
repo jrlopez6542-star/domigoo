@@ -498,13 +498,17 @@ describe("ORDEN 010 - flujos E2E completos e aislamiento", () => {
       expect(Object.keys(trackBody).sort()).toEqual([
         "cancelReasonCode",
         "courierFirstName",
+        "courierLocation",
         "deliveryPin",
         "events",
+        "locationState",
         "referenceCode",
         "restaurantName",
         "status",
       ]);
       expect(trackBody["status"]).toBe("PICKED_UP");
+      expect(trackBody["courierLocation"]).toBeNull();
+      expect(trackBody["locationState"]).toBe("UNAVAILABLE");
       expect(trackBody["cancelReasonCode"]).toBeNull();
       const serializedTrack = JSON.stringify(trackBody);
       expect(serializedTrack).not.toContain("Cliente Directo 010");
