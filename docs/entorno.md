@@ -84,3 +84,18 @@ Las pruebas usan valores ficticios (`example.invalid`, `+573000000000`).
 ## Comando de retención (ORDEN 046, L4-C)
 
 `pnpm --filter @domigoo/api retention:dry-run` imprime un informe JSON con conteos por categoría de la matriz `apps/api/src/retention/retention-matrix.ts`. No usa variables nuevas: lee `DATABASE_URL` y se niega a correr si `DATABASE_URL` no apunta a un host local (`127.0.0.1`, `localhost`, `::1`), si `VERCEL` o `VERCEL_ENV` están definidas o si `NODE_ENV=production`. El modo destructivo exige `-- --execute --confirm-database=<nombre exacto de la base local>` y solo aplica las categorías con purga implementada (pings GPS, accesos al seguimiento y anonimización de datos del cliente en pedidos cerrados). Los plazos son propuestas, no plazos legales aprobados. No hay cron ni tarea de Vercel que lo invoque.
+
+## Variables de la Fase 2 (7 de diciembre de 2026)
+
+Ninguna es secreta. **No se crean en Vercel, Neon ni otro servicio sin autorización expresa del propietario.**
+
+| Variable | Finalidad | Ámbito | Formato esperado |
+| --- | --- | --- | --- |
+| `NEXT_PUBLIC_MAP_TILES_URL` | Archivo `tocancipa.pmtiles` con las teselas del mapa (esquema Protomaps). La web lo lee por rangos a través de `/api/mapa/tocancipa.pmtiles`; el navegador nunca ve otro origen | Web (cliente y servidor), cualquier entorno. Se incrusta al compilar | URL `https://<almacén>.public.blob.vercel-storage.com/.../tocancipa.pmtiles`, sin `?` ni `#`, sin credenciales. Vacía: «Mapa no disponible» y pin por coordenadas |
+| `OSRM_URL` | Servidor `osrm-routed` con el perfil `car` (motos) para rutas por calles y ETA | API, servidor | `http(s)://host:puerto`, sin credenciales ni consulta. Vacía: rutas desactivadas («Ruta no disponible») |
+| `OSRM_BICYCLE_URL` | Servidor con el perfil `bicycle` (bicicletas y eléctricos) | API, servidor | Igual que `OSRM_URL`. Vacía: se usa `OSRM_URL` |
+| `OSRM_TIMEOUT_MS` | Tiempo máximo por consulta a OSRM | API, servidor | Entero de 200 a 15000 (por defecto 2500) |
+| `STAGING_OPERATIONS_EMAIL` | Cuenta sintética con rol OPERATIONS que hace los pasos de operaciones del smoke de 12 pasos | Solo `scripts/smoke-staging.mjs` (local, CI o quien corra el smoke); la app no la lee | `usuario@dominio` ficticio (CI usa `operations-ci@example.com`). Vacía: usa `STAGING_ADMIN_EMAIL` |
+| `DOMIGOO_ENABLE_ANDROID_APP_LINKS` | Activa el alias de Android que abre `https://<web>/tracking/<token>` en la app | Compilación de la APK (plugin `with-tracking-app-links`) | Solo `true` lo activa; exige `EXPO_PUBLIC_WEB_URL` como origen HTTPS público. Por defecto desactivado |
+
+Más detalle: [mapas](mapas.md), [rutas OSRM](rutas-osrm.md) y `apps/movil/SEGUIMIENTO-ENLACE.md`.

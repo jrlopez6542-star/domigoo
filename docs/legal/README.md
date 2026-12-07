@@ -18,6 +18,7 @@ Plataforma web y móvil de domicilios en Tocancipá, Cundinamarca, Colombia (cli
 | `consentimiento-geolocalizacion.md` | Pantallas de consentimiento de ubicación (domiciliarios y clientes) y revocatoria | Antes del permiso de ubicación del sistema |
 | `terminos-domiciliarios.md` | Términos para domiciliarios independientes | Registro de domiciliarios |
 | `terminos-restaurantes.md` | Términos para restaurantes | Registro de restaurantes |
+| `adenda-ubicacion-rutas-0.2.md` | Cambios de ubicación, seguimiento y rutas para la próxima versión de la política y del consentimiento (los 0.1 tienen hash registrado y no se editan) | Insumo para la versión 0.2/v1.0 |
 
 ## Marcadores que el propietario debe completar
 
