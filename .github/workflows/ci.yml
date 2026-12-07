@@ -210,12 +210,21 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ms-playwright-${{ runner.os }}-${{ steps.playwright_version.outputs.version }}-chromium
 
+      # Playwright 1.55.1 se cuelga al extraer Chromium con Node 26.
+      - name: Node 24 para instalar Chromium
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+
       - name: Instalar Chromium para Playwright
         timeout-minutes: 10
+        working-directory: apps/web
         run: |
+          # Resolver el paquete instalado sin pnpm: el monorepo exige Node 26.
+          PLAYWRIGHT_CLI="$(node -p 'require.resolve("@playwright/test/cli")')" || exit 1
           for attempt in 1 2 3; do
             echo "Intento $attempt de 3: playwright install --with-deps chromium"
-            if timeout 180 pnpm --filter @domigoo/web exec playwright install --with-deps chromium; then
+            if timeout 180 node "$PLAYWRIGHT_CLI" install --with-deps chromium; then
               exit 0
             fi
             echo "Falló el intento $attempt" >&2
@@ -224,10 +233,24 @@ jobs:
           echo "No se pudo instalar Chromium tras 3 intentos" >&2
           exit 1
 
+      - name: Restaurar Node 26 para build y pruebas
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
       - name: Migrar base de pruebas
         run: pnpm --filter @domigoo/api exec prisma migrate deploy
         env:
           DATABASE_URL: postgresql://domigoo:domigoo@127.0.0.1:5432/domigoo
+
+      - name: Crear documentos sintéticos para el registro de prueba
+        env:
+          POSTGIS_SERVICE_ID: ${{ job.services.postgis.id }}
+        run: |
+          test -n "$POSTGIS_SERVICE_ID"
+          docker exec -i -e PGOPTIONS='-c domigoo.fixture_scope=github-actions-playwright' \
+            "$POSTGIS_SERVICE_ID" psql --set ON_ERROR_STOP=1 --username domigoo --dbname domigoo \
+            < apps/api/test/fixtures/ci-registration-documents.sql
 
       - name: Build API, Web y Admin
         run: |
@@ -269,6 +292,7 @@ jobs:
           pnpm --filter @domigoo/admin test:e2e
 
           STAGING_PASS="stg-$(openssl rand -hex 12)"
+          echo "::add-mask::$STAGING_PASS"
           echo "=== Seed Staging (Ejecución 1) ==="
           DOMIGOO_ENV=staging \
           STAGING_SEED_CONFIRM=yes \
@@ -285,7 +309,15 @@ jobs:
           STAGING_SEED_PASSWORD="$STAGING_PASS" \
           pnpm --filter @domigoo/api seed:staging
 
+          echo "=== Preparar operador sintético de CI ==="
+          POSTGIS_SERVICE_ID=${{ job.services.postgis.id }}
+          test -n "$POSTGIS_SERVICE_ID"
+          docker exec -i -e PGOPTIONS='-c domigoo.fixture_scope=github-actions-playwright' \
+            "$POSTGIS_SERVICE_ID" psql --set ON_ERROR_STOP=1 --username domigoo --dbname domigoo \
+            < apps/api/test/fixtures/ci-smoke-operations.sql
+
           echo "=== Smoke Staging (12 pasos HTTP) ==="
+          STAGING_OPERATIONS_EMAIL=operations-ci@example.com \
           STAGING_API_URL=http://127.0.0.1:3001 \
           STAGING_ALLOWED_HOSTS=127.0.0.1 \
           STAGING_SEED_PASSWORD="$STAGING_PASS" \
@@ -340,5 +372,6 @@ jobs:
           STAGING_ALLOWED_HOSTS: ${{ steps.wait_preview.outputs.preview_host }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           STAGING_SEED_PASSWORD: ${{ secrets.STAGING_SEED_PASSWORD }}
+          STAGING_OPERATIONS_EMAIL: ${{ vars.STAGING_OPERATIONS_EMAIL }}
           SMOKE_REPORT_PATH: /tmp/smoke-vercel-preview-report.json
         run: pnpm smoke:staging

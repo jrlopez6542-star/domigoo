@@ -1,8 +1,17 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { Database } from "../database.js";
+import {
+  restaurantCourierView,
+  type RestaurantCourierView,
+} from "../couriers/restaurant-courier-view.js";
 import { DEFAULT_NON_MOTOR_OFFER_RADIUS_METERS } from "../orders/wave-search.js";
-import { CANDIDATE_SQL } from "./candidate-query.js";
+import { CANDIDATE_SQL, RESTAURANT_CANDIDATES_SQL } from "./candidate-query.js";
+
+export type RestaurantCourierCandidate = RestaurantCourierView & {
+  courierId: string;
+  distanceBucketMeters: number;
+};
 
 export type PingInput = {
   userId: string;
@@ -76,43 +85,79 @@ export class GeoRepository {
   }
 
   async recordPing(input: PingInput): Promise<"ok" | "missing" | "needs-consent" | "unavailable"> {
-    const courierId = await this.courierId(input.userId);
-    if (courierId === null) {
-      return "missing";
+    const client = await this.database.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const courierResult = await client.query<{ id: string }>(
+        `SELECT id FROM couriers WHERE "userId" = $1`,
+        [input.userId],
+      );
+      const courierId = courierResult.rows[0]?.id;
+      if (courierId === undefined) {
+        await client.query("ROLLBACK");
+        return "missing";
+      }
+      // La revocación toma primero el consentimiento y después el domiciliario.
+      const consent = await client.query<{ id: string }>(
+        `SELECT id FROM consent_records
+         WHERE "userId" = $1 AND purpose = 'GEOLOCATION' AND "revokedAt" IS NULL
+         ORDER BY "grantedAt" DESC
+         LIMIT 1 FOR SHARE`,
+        [input.userId],
+      );
+      const consentId = consent.rows[0]?.id;
+      if (consentId === undefined) {
+        await client.query("ROLLBACK");
+        return "needs-consent";
+      }
+      // Serializa pings del mismo domiciliario para que el límite de 10 s no tenga carreras.
+      await client.query(`SELECT id FROM couriers WHERE id = $1 FOR UPDATE`, [courierId]);
+      const orderResult = await client.query<{ id: string }>(
+        `SELECT id FROM orders
+         WHERE "assignedCourierId" = $1
+           AND status IN ('ACCEPTED', 'ARRIVING_PICKUP', 'AT_PICKUP', 'PICKED_UP', 'AT_DROPOFF')
+         ORDER BY "updatedAt" DESC, id DESC LIMIT 1`,
+        [courierId],
+      );
+      const orderId = orderResult.rows[0]?.id ?? null;
+      const updated = await client.query(
+        `UPDATE courier_availabilities
+         SET location = ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography,
+             "recordedAt" = now(), "accuracyM" = $4, "consentId" = $5, "updatedAt" = now()
+         WHERE "courierId" = $1 AND state = 'AVAILABLE'`,
+        [courierId, input.longitude, input.latitude, input.accuracyM, consentId],
+      );
+      if ((updated.rowCount ?? 0) === 0 && orderId === null) {
+        await client.query("ROLLBACK");
+        return "unavailable";
+      }
+      await client.query(
+        `INSERT INTO location_pings (id, "courierId", "orderId", purpose, location, "accuracyM", "recordedAt")
+         SELECT gen_random_uuid(), $1, $5::uuid,
+           CASE WHEN $5::uuid IS NULL THEN 'AVAILABILITY'::"LocationPurpose" ELSE 'ACTIVE_SERVICE'::"LocationPurpose" END,
+           ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography, $4, now()
+         WHERE $5::uuid IS NULL OR NOT EXISTS (
+           SELECT 1 FROM location_pings
+           WHERE "orderId" = $5::uuid AND "courierId" = $1 AND purpose = 'ACTIVE_SERVICE'
+             AND "recordedAt" > now() - interval '10 seconds'
+         )`,
+        [courierId, input.longitude, input.latitude, input.accuracyM, orderId],
+      );
+      await client.query("COMMIT");
+      return "ok";
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
     }
-    const consentId = await this.geolocationConsent(input.userId);
-    if (consentId === null) {
-      return "needs-consent";
-    }
-    const updated = await this.database.pool.query(
-      `UPDATE courier_availabilities
-       SET location = ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography,
-           "recordedAt" = now(),
-           "accuracyM" = $4,
-           "consentId" = $5,
-           "updatedAt" = now()
-       WHERE "courierId" = $1 AND state = 'AVAILABLE'`,
-      [courierId, input.longitude, input.latitude, input.accuracyM, consentId],
-    );
-    if ((updated.rowCount ?? 0) === 0) {
-      return "unavailable";
-    }
-    await this.database.pool.query(
-      `INSERT INTO location_pings (id, "courierId", purpose, location, "accuracyM", "recordedAt")
-       VALUES (
-         gen_random_uuid(), $1, 'AVAILABILITY',
-         ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography, $4, now()
-       )`,
-      [courierId, input.longitude, input.latitude, input.accuracyM],
-    );
-    return "ok";
   }
 
   async candidates(
     branchId: string,
     userId: string,
-    radiusMeters: number,
-  ): Promise<{ ids: string[] } | "hidden"> {
+    radiusMeters: number | undefined,
+  ): Promise<RestaurantCourierCandidate[] | "hidden"> {
     const member = await this.database.pool.query(
       `SELECT 1
        FROM branches b
@@ -124,7 +169,35 @@ export class GeoRepository {
     if ((member.rowCount ?? 0) === 0) {
       return "hidden";
     }
-    return { ids: await this.idsInRadius(branchId, radiusMeters) };
+    const policy = await this.database.pool.query<{
+      radius: number;
+      freshness: number;
+      nonMotorRadius: number;
+    }>(
+      `SELECT "offerRadiusMeters" AS radius, "locationFreshnessSeconds" AS freshness,
+              "nonMotorOfferRadiusMeters" AS "nonMotorRadius"
+       FROM operations_policies WHERE status = 'PUBLISHED' LIMIT 1`,
+    );
+    const config = policy.rows[0];
+    if (config === undefined && radiusMeters === undefined) return [];
+    const result = await this.database.pool.query<{
+      id: string;
+      firstName: string;
+      lastName: string;
+      vehicleType: string;
+      distanceBucketMeters: number;
+    }>(RESTAURANT_CANDIDATES_SQL, [
+      branchId,
+      config?.freshness ?? 120,
+      radiusMeters ?? config?.radius,
+      config?.nonMotorRadius ?? DEFAULT_NON_MOTOR_OFFER_RADIUS_METERS,
+    ]);
+    return result.rows.flatMap((row) => {
+      const profile = restaurantCourierView(row.firstName, row.lastName, row.vehicleType);
+      return profile === null
+        ? []
+        : [{ courierId: row.id, ...profile, distanceBucketMeters: row.distanceBucketMeters }];
+    });
   }
 
   async isEligible(
@@ -214,29 +287,5 @@ export class GeoRepository {
       nonMotorRadius,
     ]);
     return result.rows.map((row) => row.id);
-  }
-
-  private async courier(userId: string): Promise<{ id: string; status: string } | null> {
-    const result = await this.database.pool.query<{ id: string; status: string }>(
-      `SELECT id, status::text AS status FROM couriers WHERE "userId" = $1`,
-      [userId],
-    );
-    return result.rows[0] ?? null;
-  }
-
-  private async courierId(userId: string): Promise<string | null> {
-    const found = await this.courier(userId);
-    return found?.id ?? null;
-  }
-
-  private async geolocationConsent(userId: string): Promise<string | null> {
-    const result = await this.database.pool.query<{ id: string }>(
-      `SELECT id FROM consent_records
-       WHERE "userId" = $1 AND purpose = 'GEOLOCATION' AND "revokedAt" IS NULL
-       ORDER BY "grantedAt" DESC
-       LIMIT 1`,
-      [userId],
-    );
-    return result.rows[0]?.id ?? null;
   }
 }

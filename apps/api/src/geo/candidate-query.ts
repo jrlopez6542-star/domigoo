@@ -4,8 +4,7 @@
 //   $2 = freshnessSeconds (int)
 //   $3 = radio de la oleada en metros (moto)
 //   $4 = nonMotorOfferRadiusMeters en metros (tope para bicicleta y eléctrico)
-export const CANDIDATE_SQL = `
-SELECT c.id
+const CANDIDATE_FILTER_SQL = `
 FROM courier_availabilities a
 JOIN couriers c ON c.id = a."courierId"
 JOIN branches b ON b.id = $1
@@ -59,3 +58,9 @@ WHERE c.status = 'APPROVED'
   )
 ORDER BY ST_Distance(a.location, b.location)
 `;
+
+export const CANDIDATE_SQL = `SELECT c.id${CANDIDATE_FILTER_SQL}`;
+export const RESTAURANT_CANDIDATES_SQL = `
+SELECT c.id, c."firstName", c."lastName", v.type::text AS "vehicleType",
+       (ROUND(ST_Distance(a.location, b.location) / 100) * 100)::int AS "distanceBucketMeters"
+${CANDIDATE_FILTER_SQL}`;

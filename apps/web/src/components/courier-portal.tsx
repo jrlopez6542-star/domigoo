@@ -260,6 +260,12 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
   // Refs para controladores en vivo (ORDEN 060)
   const soundEnabledRef = useRef(false);
   const availabilityRef = useRef<"AVAILABLE" | "OFFLINE">("OFFLINE");
+  const hasActiveServiceRef = useRef(false);
+  const hasActiveService =
+    orderView !== null &&
+    ["ACCEPTED", "ARRIVING_PICKUP", "AT_PICKUP", "PICKED_UP", "AT_DROPOFF"].includes(
+      orderView.status,
+    );
   const geoConsentActiveRef = useRef(false);
   const sessionActiveRef = useRef(false);
   const baseTitleRef = useRef("DOMIGOO");
@@ -486,7 +492,7 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
     const liveLocation = createCourierLiveLocationController({
       shouldSend: () =>
         sessionActiveRef.current &&
-        availabilityRef.current === "AVAILABLE" &&
+        (availabilityRef.current === "AVAILABLE" || hasActiveServiceRef.current) &&
         geoConsentActiveRef.current,
       sendLocation: async (coords) => {
         await callProxy<{ recorded: true }>("couriers/me/location", "POST", coords);
@@ -496,6 +502,7 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
         setGeoConsentActive(false);
       },
       onAvailabilityInactive: () => {
+        hasActiveServiceRef.current = false;
         availabilityRef.current = "OFFLINE";
         setAvailability("OFFLINE");
         offerPollerRef.current?.sync();
@@ -568,6 +575,11 @@ export function CourierPortalShell({ children }: { children: ReactNode }) {
       setNewOfferIds(new Set());
     }
   }, [sessionUser, availability, geoConsentActive]);
+
+  useEffect(() => {
+    hasActiveServiceRef.current = hasActiveService;
+    liveLocationRef.current?.sync();
+  }, [hasActiveService, orderView?.status]);
 
   // Reloj de 1 s para cuentas regresivas de ofertas («Vence en mm:ss») y «última hace Xs»
   const needsTick =

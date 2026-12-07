@@ -4,7 +4,7 @@ import { GeoRepository } from "./geo.repository.js";
 function mockDatabase(
   courierRow: { id: string; status: string } | null,
   consentId: string | null = "consent-geo-1",
-  options: { failOnUpsert?: boolean } = {},
+  options: { failOnUpsert?: boolean; activeOrder?: string; available?: boolean } = {},
 ): { db: Database; queries: string[]; clientQueries: string[]; getReleased: () => boolean } {
   const queries: string[] = [];
   const clientQueries: string[] = [];
@@ -23,6 +23,15 @@ function mockDatabase(
         rows: courierRow === null ? [] : [courierRow],
         rowCount: courierRow === null ? 0 : 1,
       });
+    }
+    if (sql.includes("FROM orders")) {
+      return Promise.resolve({
+        rows: options.activeOrder ? [{ id: options.activeOrder }] : [],
+        rowCount: options.activeOrder ? 1 : 0,
+      });
+    }
+    if (sql.includes("UPDATE courier_availabilities") && options.available === false) {
+      return Promise.resolve({ rows: [], rowCount: 0 });
     }
     if (sql.includes("FROM consent_records")) {
       return Promise.resolve({
@@ -163,7 +172,10 @@ describe("GeoRepository disponibilidad según couriers.status (ORDEN 013 / ORDEN
   });
 
   it("no bloquea recordPing por estado de domiciliario", async () => {
-    const { db, queries } = mockDatabase({ id: "cour-1", status: "SUSPENDED" }, "consent-geo-1");
+    const { db, clientQueries } = mockDatabase(
+      { id: "cour-1", status: "SUSPENDED" },
+      "consent-geo-1",
+    );
     const repo = new GeoRepository(db);
 
     const res = await repo.recordPing({
@@ -174,6 +186,59 @@ describe("GeoRepository disponibilidad según couriers.status (ORDEN 013 / ORDEN
     });
 
     expect(res).toBe("ok");
-    expect(queries.some((q) => q.includes("INSERT INTO location_pings"))).toBe(true);
+    expect(clientQueries.some((q) => q.includes("INSERT INTO location_pings"))).toBe(true);
+  });
+
+  it.each([
+    { activeOrder: "pedido-ficticio", available: false, expected: "ok" },
+    { activeOrder: undefined, available: false, expected: "unavailable" },
+  ])(
+    "solo guarda el servicio asignado cuando disponibilidad = $available",
+    async ({ activeOrder, available, expected }) => {
+      const { db, clientQueries } = mockDatabase(
+        { id: "cour-1", status: "APPROVED" },
+        "consent-geo-1",
+        {
+          ...(activeOrder ? { activeOrder } : {}),
+          available,
+        },
+      );
+      const result = await new GeoRepository(db).recordPing({
+        userId: "user-1",
+        longitude: -73.9135,
+        latitude: 4.9658,
+        accuracyM: 10,
+      });
+      expect(result).toBe(expected);
+      const query = clientQueries.find((q) => q.includes("INSERT INTO location_pings"));
+      if (activeOrder) {
+        expect(query).toContain("'ACTIVE_SERVICE'");
+        expect(query).toContain("interval '10 seconds'");
+        expect(clientQueries.find((q) => q.includes("UPDATE courier_availabilities"))).toContain(
+          "state = 'AVAILABLE'",
+        );
+      } else {
+        expect(query).toBeUndefined();
+      }
+    },
+  );
+
+  it("no almacena coordenadas si el consentimiento ya no está vigente", async () => {
+    const { db, clientQueries } = mockDatabase({ id: "cour-1", status: "APPROVED" }, null, {
+      activeOrder: "pedido-ficticio",
+    });
+    const result = await new GeoRepository(db).recordPing({
+      userId: "user-1",
+      longitude: -73.9135,
+      latitude: 4.9658,
+      accuracyM: 10,
+    });
+    expect(result).toBe("needs-consent");
+    expect(
+      clientQueries.some(
+        (q) =>
+          q.includes("INSERT INTO location_pings") || q.includes("UPDATE courier_availabilities"),
+      ),
+    ).toBe(false);
   });
 });

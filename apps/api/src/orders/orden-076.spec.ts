@@ -241,7 +241,7 @@ describe("ORDEN 076 — D01c: avisos ORDER_CANCELLED, motivo seguro, cerrojos y 
         ({
           pool: {
             query: (sql: string) => {
-              if (sql.includes("FROM tracking_links")) {
+              if (sql.includes('WHERE "tokenHash" = $1')) {
                 return Promise.resolve({
                   rows: [
                     {

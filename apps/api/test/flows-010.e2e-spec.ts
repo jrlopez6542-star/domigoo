@@ -106,13 +106,20 @@ async function setupCourierCandidate(params: {
       .post("/v1/couriers/me/documents")
       .set("Authorization", `Bearer ${token}`)
       .field("type", type)
-      .attach("file", pdf, { filename: "sintetico.pdf", contentType: "application/pdf" })
+      .attach("file", pdf, {
+        filename: "sintetico.pdf",
+        contentType: "application/pdf",
+      })
       .expect(201);
   }
   await request(server())
     .post("/v1/couriers/me/vehicle")
     .set("Authorization", `Bearer ${token}`)
-    .send({ plate: params.plate, soatExpiresOn: "2028-04-01", techExpiresOn: "2028-08-01" })
+    .send({
+      plate: params.plate,
+      soatExpiresOn: "2028-04-01",
+      techExpiresOn: "2028-08-01",
+    })
     .expect(201);
   const vCase = await request(server())
     .post("/v1/couriers/me/verification-cases")
@@ -311,7 +318,11 @@ describe("ORDEN 010 - flujos E2E completos e aislamiento", () => {
         await request(server())
           .post(`/v1/admin/verification-cases/${item.caseId}/decision`)
           .set("Authorization", `Bearer ${reviewerToken}`)
-          .send({ outcome: "APPROVED", reasonCode: "DOCS_VERIFIED", comment: "Aprobado 010" })
+          .send({
+            outcome: "APPROVED",
+            reasonCode: "DOCS_VERIFIED",
+            comment: "Aprobado 010",
+          })
           .expect(201);
         const cStatus = await pool.query<{ status: string }>(
           `SELECT status::text AS status FROM couriers WHERE id = $1`,
@@ -495,13 +506,17 @@ describe("ORDEN 010 - flujos E2E completos e aislamiento", () => {
       expect(Object.keys(trackBody).sort()).toEqual([
         "cancelReasonCode",
         "courierFirstName",
+        "courierLocation",
         "deliveryPin",
         "events",
+        "locationState",
         "referenceCode",
         "restaurantName",
         "status",
       ]);
       expect(trackBody["status"]).toBe("PICKED_UP");
+      expect(trackBody["courierLocation"]).toBeNull();
+      expect(trackBody["locationState"]).toBe("UNAVAILABLE");
       expect(trackBody["cancelReasonCode"]).toBeNull();
       const serializedTrack = JSON.stringify(trackBody);
       expect(serializedTrack).not.toContain("Cliente Directo 010");
@@ -514,7 +529,10 @@ describe("ORDEN 010 - flujos E2E completos e aislamiento", () => {
       const invalidTrackRes = await request(server())
         .get("/v1/tracking/token-invalido-010")
         .expect(404);
-      expect(invalidTrackRes.body).toEqual({ statusCode: 404, message: "Not Found" });
+      expect(invalidTrackRes.body).toEqual({
+        statusCode: 404,
+        message: "Not Found",
+      });
       expect(invalidTrackRes.headers["cache-control"] ?? "").toContain("no-store");
       // Llega y entrega con PIN incorrecto (maxAttempts + pin_attempts) y PIN correcto
       await request(server())

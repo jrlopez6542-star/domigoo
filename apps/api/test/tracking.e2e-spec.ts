@@ -204,15 +204,67 @@ describe("enlace público de tracking (M27)", () => {
       expect(JSON.stringify(bodyAcc)).not.toContain("80027001");
       expect(JSON.stringify(bodyAcc)).not.toContain("+573001127001");
 
+      expect(bodyAcc["courierLocation"]).toBeNull();
+      expect(bodyAcc["locationState"]).toBe("NOT_STARTED");
+
+      const geoConsent = await db.query<{ id: string }>(
+        `WITH doc AS (
+          INSERT INTO legal_documents (id, kind, version, "contentHash", content, status, "publishedAt", "effectiveFrom")
+          VALUES (gen_random_uuid(), 'GEOLOCATION_CONSENT', 'geo-m27', repeat('a', 64),
+                  'Documento sintético para seguimiento.', 'PUBLISHED', now(), now())
+          RETURNING id
+        )
+        INSERT INTO consent_records (id, "userId", purpose, "legalDocumentId", channel, "grantedAt")
+        SELECT gen_random_uuid(), c."userId", 'GEOLOCATION', doc.id, 'WEB', now()
+        FROM doc CROSS JOIN couriers c WHERE c.id = $1
+        RETURNING id`,
+        [courierId],
+      );
+      const geoConsentId = geoConsent.rows[0]?.id;
+      if (!geoConsentId) throw new Error("No se creó el consentimiento de prueba");
+      const courierToken = String(record(courierRes.body)["token"]);
+      await request(server())
+        .post("/v1/couriers/me/location")
+        .set("Authorization", `Bearer ${courierToken}`)
+        .send({ latitude: 4.965578, longitude: -73.913241, accuracyM: 20 })
+        .expect(201)
+        .expect({ recorded: true });
+
       // En PICKED_UP sí devuelve deliveryPin
       await db.query(`UPDATE orders SET status = 'PICKED_UP' WHERE id = $1`, [orderId]);
       const publicPicked = await request(server()).get(`/v1/tracking/${token}`).expect(200);
       expect(record(publicPicked.body)["deliveryPin"]).toBe(deliveryPin);
+      expect(record(publicPicked.body)["locationState"]).toBe("LIVE");
+      const publicLocation = record(record(publicPicked.body)["courierLocation"]);
+      expect(Object.keys(publicLocation).sort()).toEqual(
+        ["ageSeconds", "latitude", "longitude", "recordedAt", "state"].sort(),
+      );
+      expect(publicLocation).toMatchObject({
+        latitude: 4.9656,
+        longitude: -73.9132,
+        state: "LIVE",
+      });
+      expect(publicPicked.headers["cache-control"]).toBe("no-store, private");
 
       // En AT_DROPOFF sí devuelve deliveryPin
       await db.query(`UPDATE orders SET status = 'AT_DROPOFF' WHERE id = $1`, [orderId]);
       const publicDropoff = await request(server()).get(`/v1/tracking/${token}`).expect(200);
       expect(record(publicDropoff.body)["deliveryPin"]).toBe(deliveryPin);
+      await request(server())
+        .post(`/v1/consents/${geoConsentId}/revoke`)
+        .set("Authorization", `Bearer ${courierToken}`)
+        .expect(201);
+      const afterRevocation = await request(server()).get(`/v1/tracking/${token}`).expect(200);
+      expect(record(afterRevocation.body)).toMatchObject({
+        deliveryPin,
+        locationState: "UNAVAILABLE",
+        courierLocation: null,
+      });
+      const retained = await db.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM location_pings WHERE "orderId" = $1 AND purpose = 'ACTIVE_SERVICE'`,
+        [orderId],
+      );
+      expect(retained.rows[0]?.count).toBe("1");
 
       // En DELIVERED ya no devuelve deliveryPin
       await db.query(`UPDATE orders SET status = 'DELIVERED' WHERE id = $1`, [orderId]);

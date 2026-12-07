@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { LiveCourierMap } from "@/components/live-courier-map";
+import { readLiveTracking } from "@/lib/maps/live-tracking";
 import { TrackingRefreshButton } from "@/components/tracking-refresh-button";
 import { getWebServerConfig } from "@/lib/env";
 import { orderStatusLabel } from "@/lib/order-status";
@@ -31,6 +33,8 @@ type TrackingPayload = {
   courierFirstName: string | null;
   cancelReasonCode?: string | null;
   deliveryPin?: string;
+  locationState?: string;
+  courierLocation?: unknown;
   events?: Array<{ fromStatus: string | null; toStatus: string; createdAt: string }>;
 };
 
@@ -215,6 +219,7 @@ export default async function TrackingPage({ params }: { params: Promise<{ token
     );
   }
 
+  const liveTracking = readLiveTracking(tracking);
   const statusLabel = orderStatusLabel(tracking.status);
   const isCourierUnavailable =
     tracking.status === "CANCELLED_ADMIN" && tracking.cancelReasonCode === "COURIER_UNAVAILABLE";
@@ -287,6 +292,8 @@ export default async function TrackingPage({ params }: { params: Promise<{ token
           <strong>Domiciliario:</strong> {tracking.courierFirstName}
         </p>
       ) : null}
+
+      {liveTracking ? <LiveCourierMap key={token} token={token} initial={liveTracking} /> : null}
 
       {tracking.deliveryPin ? (
         <section

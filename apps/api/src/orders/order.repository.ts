@@ -1,3 +1,7 @@
+import {
+  restaurantCourierView,
+  type RestaurantCourierView,
+} from "../couriers/restaurant-courier-view.js";
 import { randomBytes } from "node:crypto";
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { APP_ENV, defaultPinEnv, type AppEnv } from "../config/env.js";
@@ -50,6 +54,7 @@ export type RestaurantOrderView = {
   customerPhone: string | null;
   dropoffAddress: string | null;
   pickupPin?: string;
+  courier?: RestaurantCourierView | null;
   /** ORDEN 076: código seguro de cancelación ("COURIER_UNAVAILABLE" o null; sin datos internos). */
   cancelReasonCode: PublicCancelReasonCode | null;
   /** ORDEN 058: estado de búsqueda por oleadas, solo presente cuando status === "SEEKING_COURIER". */
@@ -96,6 +101,7 @@ export type MyOrderSummary = {
   dropoffLongitude?: number;
   dropoffLatitude?: number;
   pickupPin?: string;
+  courier?: RestaurantCourierView | null;
   /** ORDEN 076: código seguro de cancelación ("COURIER_UNAVAILABLE" o null), solo en vista de restaurante. */
   cancelReasonCode?: PublicCancelReasonCode | null;
   /** ORDEN 058: estado de búsqueda por oleadas, solo en vista de restaurante y status === "SEEKING_COURIER". */
@@ -275,6 +281,26 @@ export class OrderRepository {
     return row;
   }
 
+  private restaurantCourier(row: {
+    status: string;
+    courierFirstName?: string | null;
+    courierLastName?: string | null;
+    courierVehicleType?: string | null;
+  }): RestaurantCourierView | null {
+    if (
+      ![
+        "ACCEPTED",
+        "ARRIVING_PICKUP",
+        "AT_PICKUP",
+        "PICKED_UP",
+        "AT_DROPOFF",
+        "DELIVERED",
+      ].includes(row.status)
+    )
+      return null;
+    return restaurantCourierView(row.courierFirstName, row.courierLastName, row.courierVehicleType);
+  }
+
   async findOrderView(id: string, userId: string): Promise<OrderViewResult> {
     const orderResult = await this.database.pool.query<{
       id: string;
@@ -286,6 +312,9 @@ export class OrderRepository {
       deliveryFeeCop: number;
       paymentMethod: string | null;
       assignedCourierId: string | null;
+      courierFirstName?: string | null;
+      courierLastName?: string | null;
+      courierVehicleType?: string | null;
       customerName: string | null;
       customerPhoneE164: string | null;
       dropoffAddress: string | null;
@@ -315,6 +344,8 @@ export class OrderRepository {
       `SELECT o.id, o."referenceCode", o."restaurantId", o.status::text AS status,
               o."dispatchMode"::text AS "dispatchMode",
               o."foodAmountCop", o."deliveryFeeCop", o."paymentMethod"::text AS "paymentMethod",
+              c."firstName" AS "courierFirstName", c."lastName" AS "courierLastName",
+              v.type::text AS "courierVehicleType",
               o."assignedCourierId", o."customerName", o."customerPhoneE164", o."dropoffAddress",
               o."pickupPinCiphertext", o."deliveryFeeSetById", o."deliveryFeeSetAt",
               (SELECT q."deliveryFeeCop" FROM tariff_quotes q WHERE q."orderId" = o.id) AS "minimumDeliveryFeeCop",
@@ -335,6 +366,8 @@ export class OrderRepository {
        FROM orders o
        LEFT JOIN branches b ON b.id = o."branchId"
        LEFT JOIN restaurants r ON r.id = o."restaurantId"
+       LEFT JOIN couriers c ON c.id = o."assignedCourierId"
+       LEFT JOIN vehicles v ON v."courierId" = c.id
        LEFT JOIN operations_policies p ON p.id = o."operationsPolicyId"
        WHERE o.id = $1`,
       [id],
@@ -388,6 +421,7 @@ export class OrderRepository {
           dropoffAddress: order.dropoffAddress,
           ...(pickupPin !== undefined ? { pickupPin } : {}),
           cancelReasonCode: mapPublicCancelReasonCode(order.cancelReason),
+          courier: this.restaurantCourier(order),
           ...(search !== undefined ? { search } : {}),
           events,
         },
@@ -550,6 +584,9 @@ export class OrderRepository {
         status: string;
         dispatchMode?: string | null;
         branchName: string;
+        courierFirstName?: string | null;
+        courierLastName?: string | null;
+        courierVehicleType?: string | null;
         foodAmountCop: number;
         deliveryFeeCop: number;
         paymentMethod: string | null;
@@ -574,6 +611,8 @@ export class OrderRepository {
            o.status::text AS status,
            o."dispatchMode"::text AS "dispatchMode",
            b.name AS "branchName",
+           c."firstName" AS "courierFirstName", c."lastName" AS "courierLastName",
+           v.type::text AS "courierVehicleType",
            o."foodAmountCop",
            o."deliveryFeeCop",
            o."paymentMethod"::text AS "paymentMethod",
@@ -595,6 +634,8 @@ export class OrderRepository {
          FROM orders o
          JOIN branches b ON b.id = o."branchId"
          JOIN restaurant_memberships m ON m."restaurantId" = o."restaurantId"
+         LEFT JOIN couriers c ON c.id = o."assignedCourierId"
+         LEFT JOIN vehicles v ON v."courierId" = c.id
          LEFT JOIN operations_policies p ON p.id = o."operationsPolicyId"
          WHERE m."userId" = $1 AND m.status = 'ACTIVE'
          ORDER BY o."createdAt" DESC, o.id DESC
@@ -635,6 +676,7 @@ export class OrderRepository {
             dropoffAddress: row.dropoffAddress,
             ...(pickupPin !== undefined ? { pickupPin } : {}),
             cancelReasonCode: mapPublicCancelReasonCode(row.cancelReason),
+            courier: this.restaurantCourier(row),
             ...(search !== undefined ? { search } : {}),
             createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
           };

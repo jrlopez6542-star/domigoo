@@ -18,8 +18,10 @@ const ALLOWED_PREFIXES = ["consents", "couriers", "offers/", "orders", "tracking
 // Formas exactas con un solo segmento de id (ORDEN 020): alta del restaurante desde la web.
 const ALLOWED_ID_ROUTES: ReadonlyArray<{ collection: string; action: string; method: string }> = [
   { collection: "branches", action: "hours", method: "PUT" },
+  { collection: "branches", action: "couriers", method: "GET" },
   { collection: "branches", action: "activate", method: "POST" },
   { collection: "restaurants", action: "submit", method: "POST" },
+  { collection: "restaurants", action: "site", method: "GET" },
 ];
 
 const ID_SEGMENT = /^[A-Za-z0-9_-]{1,64}$/;

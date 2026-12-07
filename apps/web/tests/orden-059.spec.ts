@@ -1,9 +1,9 @@
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 const SHOTS_DIR =
-  process.env["ORDEN_059_SHOTS_DIR"] ??
-  "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/c1526502-fd9a-444a-8116-357470842a52";
+  process.env["ORDEN_059_SHOTS_DIR"] ?? path.join(process.cwd(), "test-results", "orden-059");
 
 const SEARCH_ORDER_ID = "ord-059-seeking";
 const EXPIRED_ORDER_ID = "ord-059-expired";
@@ -70,6 +70,8 @@ async function setupOrden059Mocks(
       });
     }
 
+    if (pathname.endsWith("/site"))
+      return json({ branchId: "branch-059", longitude: -73.9125, latitude: 4.9652 });
     if (pathname.endsWith("/tariffs/quote") && method === "POST") {
       return json({ deliveryFeeCop: 6000, distanceMeters: 1600 });
     }
@@ -234,6 +236,9 @@ test.describe("ORDEN 059 — Restaurante: buscando domiciliario por oleadas y re
 
       // 1) Paso de publicación: texto de ayuda sin cifras inventadas y navegación a Pedidos
       await page.goto("/restaurante/nuevo-domicilio", { waitUntil: "domcontentloaded" });
+      await page.getByLabel("Pega las coordenadas de Google Maps").fill("4.9701, -73.9180");
+      await page.getByRole("button", { name: "Ubicar coordenadas" }).click();
+      await page.getByRole("button", { name: "Confirmar ubicación" }).click();
       await page.getByTestId("wizard-step-2").click();
       await page.getByRole("button", { name: "Crear borrador" }).click();
       await expect(page.getByText("Borrador creado.")).toBeVisible();
@@ -284,6 +289,7 @@ test.describe("ORDEN 059 — Restaurante: buscando domiciliario por oleadas y re
 
       // Captura tarjeta buscando domiciliario (sin ofertas, oleada 1)
       await assertNoHorizontalOverflow(page, viewport.width);
+      mkdirSync(SHOTS_DIR, { recursive: true });
       await page.screenshot({
         path: path.join(SHOTS_DIR, `orden-059-buscando-${String(viewport.width)}px.png`),
         fullPage: false,
@@ -342,6 +348,7 @@ test.describe("ORDEN 059 — Restaurante: buscando domiciliario por oleadas y re
       expect(republishBox.width).toBeGreaterThanOrEqual(44);
 
       await assertNoHorizontalOverflow(page, viewport.width);
+      mkdirSync(SHOTS_DIR, { recursive: true });
       await page.screenshot({
         path: path.join(SHOTS_DIR, `orden-059-vencido-${String(viewport.width)}px.png`),
         fullPage: false,

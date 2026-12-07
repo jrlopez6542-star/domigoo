@@ -316,6 +316,24 @@ describe("ORDEN G1V1 (G1-a): revocación de geolocalización de domiciliario en 
     );
     expect(availBefore.rows[0]?.state).toBe("ON_SERVICE");
 
+    // GPS del servicio (068): no convierte ON_SERVICE en disponibilidad ni duplica pings.
+    for (let i = 0; i < 2; i++) {
+      await request(server())
+        .post("/v1/couriers/me/location")
+        .set("Authorization", `Bearer ${courier.token}`)
+        .send({ longitude: -73.91325, latitude: 4.96551, accuracyM: 12 })
+        .expect(201)
+        .expect({ recorded: true });
+    }
+    const servicePings = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM location_pings WHERE "orderId" = $1 AND purpose = 'ACTIVE_SERVICE'`,
+      [orderId],
+    );
+    expect(servicePings.rows[0]?.count).toBe("1");
+    const beforePickup = await request(server()).get(`/v1/tracking/${trackingToken}`).expect(200);
+    expect(record(beforePickup.body)["courierLocation"]).toBeNull();
+    expect(record(beforePickup.body)["locationState"]).toBe("NOT_STARTED");
+
     // 1) Revocación SIEMPRE permitida en servicio
     await request(server())
       .post(`/v1/consents/${courier.geoConsentId}/revoke`)
@@ -378,7 +396,7 @@ describe("ORDEN G1V1 (G1-a): revocación de geolocalización de domiciliario en 
       .set("Authorization", `Bearer ${owner.token}`)
       .expect(200);
     const candidateIds = Array.isArray(candidatesRes.body)
-      ? candidatesRes.body.map((item) => String(record(item)["id"]))
+      ? candidatesRes.body.map((item) => String(record(item)["courierId"]))
       : [];
     expect(candidateIds).not.toContain(courier.courierId);
     expect(candidateIds).toContain(otherCourier.courierId);
